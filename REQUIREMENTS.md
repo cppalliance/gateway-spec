@@ -57,7 +57,7 @@ A library the existing Gateway does not use may be added when no listed one does
 ## 3. Licenses
 
 ### R-9 The Gateway's own license
-The Gateway is released under the Boost Software License 1.0: a `LICENSE` file with the license's text, `license = "BSL-1.0"` in `[workspace.package]`, and every crate inheriting it. The copyright line is the existing Gateway's ("The C++ Alliance, Inc.") unless the owner says otherwise.
+The Gateway is released under the Boost Software License 1.0: a `LICENSE` file with the license's text, `license = "BSL-1.0"` in `[workspace.package]`, and every crate inheriting it. The copyright holder is "The C++ Alliance, Inc.", like the other Runvil repositories (the owner's decision); their `LICENSE` files read `Copyright (c) 2024-2026 The C++ Alliance, Inc. (https://cppalliance.org)`, and the Gateway's uses the same line.
 
 ### R-10 Licenses every library must have
 Every library the Gateway depends on (direct and indirect, with all features and all targets) is under one of these licenses, or offers one of them as a choice: BSL-1.0, MIT, MIT-0, Apache-2.0, Apache-2.0 WITH LLVM-exception, BSD-2-Clause, BSD-3-Clause, ISC, Zlib, 0BSD, Unicode-3.0, CC0-1.0, Unlicense, and CDLA-Permissive-2.0 (for data files such as certificate lists).
