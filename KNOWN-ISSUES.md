@@ -337,7 +337,7 @@ These are the Gateway's own behavior as SPEC.md describes it. They are not bugs 
 ### K-50 Adapters: checks and duplicates
 
 - **Related:** S-15.4, S-15.5, S-15.6, S-15.20
-- **What it is:** an adapter a load route call names is not checked before the model server starts, so a bad path fails only after other models were unloaded to make room and a running copy of the same model was stopped (owner question 20). The same adapter twice is judged from spellings only: two names for one file through a link or a Windows short (8.3) name are not caught, and the model server applies it twice. `--spec-default` is added to every `auto` load without checking the build lists it; on a model server without it every `auto` load fails until the model is set to `off`.
+- **What it is:** an adapter a load route call names was not checked before the model server started, so a bad path failed only after other models were unloaded to make room and a running copy of the same model was stopped; the owner's decision fixes this (S-15.4, planned). The same adapter twice is judged from spellings only: two names for one file through a link or a Windows short (8.3) name are not caught, and the model server applies it twice. `--spec-default` is added to every `auto` load without checking the build lists it; on a model server without it every `auto` load fails until the model is set to `off`.
 - **Rewrite:** Kept as specified.
 
 ### K-51 Disk checks ask for more room than used

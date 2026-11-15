@@ -5019,14 +5019,14 @@ The limits (0 to 2, at most 8, each once): **Flag: only source is Studio (for th
 **Errors.** `LoRA '<path>' is a network or device path; only files on this computer's drives may be named (Windows would contact the computer it names)`; `LoRA '<path>' is inside another app's private folder, which the Gateway never reads or writes.` Statuses: a problem of S-2.4 in `gateway.toml` or a staged edit; 400 `invalid_load_settings` on the load route; 400 `invalid_adapter` before any other load.
 **Related.** S-2.18, S-2.19, S-3.2, S-3.6, S-15.1, S-15.4, S-15.5.
 
-### S-15.4 Adapters a load route call names go to the model server as given
+### S-15.4 Adapters a load route call names are checked first
 
-**Status:** built and tested with a real model
-**What it does.** An adapter named in the call to `POST /admin/load-model` (or `POST /models/load`) that starts this load is not looked at before the model server starts: beyond S-15.1 to S-15.3 and S-15.6, nothing checks that the file exists or is an adapter (only its size is read for the memory estimate, S-12.24). A path that is not a usable adapter (missing, a folder, unreadable, not a GGUF file, another kind of adapter) is passed to the model server, which fails to start; the load fails as any failed start does (502 `model_load_failed`, S-10.28), with the error text of S-15.8. Models unloaded to make room for it stay unloaded, and a running copy of the same model was stopped first (S-10.7). One exception: a path the adapter list (S-15.11) shows as a PEFT folder gets S-15.12's refusal before anything is stopped.
+**Status:** planned, not yet built
+**What it does.** The owner's decision (a bug fix): an adapter named in the call to `POST /admin/load-model` (or `POST /models/load`) that starts this load gets the checks of S-15.5, in the same order and with the same messages, before anything is unloaded to make room and before a running copy of the same model is stopped (S-10.7). So a path that is not a usable adapter (missing, a folder, unreadable, not a GGUF file, another kind of adapter) is refused while every loaded model is still running. A path the adapter list (S-15.11) shows as a PEFT folder gets S-15.12's refusal, also before anything is stopped. Beyond these, S-15.1 to S-15.3 and S-15.6 apply; a file that passes and still fails at the model server's start fails the load as any failed start does (S-10.28, S-15.8).
 **Inputs.** The load route call's `adapters`.
-**Outputs.** The model server's options, unchecked.
-**Errors.** A failed start: 502 `model_load_failed` (S-10.28, S-15.8).
-**Related.** S-10.5, S-10.7, S-10.28, S-12.24, S-15.5, S-15.8, S-15.12.
+**Outputs.** The adapters accepted, or the first problem.
+**Errors.** A refused adapter: 400 `invalid_adapter` (S-15.10). A failed start: 502 `model_load_failed` (S-10.28, S-15.8).
+**Related.** S-10.5, S-10.7, S-10.28, S-12.24, S-15.5, S-15.8, S-15.10, S-15.12.
 
 ### S-15.5 Adapters set in an entry are checked
 
@@ -5037,7 +5037,7 @@ The limits (0 to 2, at most 8, each once): **Flag: only source is Studio (for th
 3. a file that cannot be opened for reading: `LoRA '<path>' can't be read`;
 4. its GGUF header's key-value part cannot be read whole, or does not say `general.type` = `adapter`: `LoRA '<path>' is not a GGUF LoRA adapter (its header doesn't say general.type = adapter)`;
 5. its header does not say `adapter.type` = `lora`, the only kind the model server loads: `LoRA '<path>' is not a LoRA adapter llama-server can load (its header doesn't say adapter.type = lora)`.
-A file cut off after the header's key-value part passes and is refused by the model server at start (S-15.8). The header keys are llama.cpp's own (GGUF specification, https://github.com/ggml-org/ggml/blob/master/docs/gguf.md; llama.cpp's adapter loading).
+Adapters a load route call names get the same checks (S-15.4). A file cut off after the header's key-value part passes and is refused by the model server at start (S-15.8). The header keys are llama.cpp's own (GGUF specification, https://github.com/ggml-org/ggml/blob/master/docs/gguf.md; llama.cpp's adapter loading).
 **Inputs.** The adapters of a staged edit or of the model's entry.
 **Outputs.** The adapters accepted, or the first problem per adapter.
 **Errors.** When staging: 422 `config_write_rejected` with the messages (S-2.7). Before a load: 400 `invalid_adapter` (S-15.10).
@@ -5082,7 +5082,7 @@ A file cut off after the header's key-value part passes and is refused by the mo
 ### S-15.10 Statuses and codes of adapter refusals
 
 **Status:** planned, not yet built
-**What it does.** Refusals of adapters use the contract's envelope (C-11.1) and S-4.19's rule for statuses: in `gateway.toml` at start-up, a problem of S-2.4 (start-up stops); when staging or applying, 422 `config_write_rejected`; on the load route (and `POST /models/load`), the list's own problems (S-15.1 to S-15.3, S-15.6) are 400 `invalid_load_settings`; any other refusal before a load (S-15.2, S-15.3, S-15.5 to S-15.7, S-15.12), on the load route or a request that loads, is 400, type `invalid_request_error`, code `invalid_adapter`, and leaves the model's state as it was (not `failed`). A start the model server refuses is 502 `model_load_failed` (S-10.28). On the Anthropic routes these come in Anthropic's shape (S-4.8).
+**What it does.** Refusals of adapters use the contract's envelope (C-11.1) and S-4.19's rule for statuses: in `gateway.toml` at start-up, a problem of S-2.4 (start-up stops); when staging or applying, 422 `config_write_rejected`; on the load route (and `POST /models/load`), the list's own problems (S-15.1 to S-15.3, S-15.6) are 400 `invalid_load_settings`; any other refusal before a load (S-15.2 to S-15.7, S-15.12), on the load route or a request that loads, is 400, type `invalid_request_error`, code `invalid_adapter`, and leaves the model's state as it was (not `failed`). A start the model server refuses is 502 `model_load_failed` (S-10.28). On the Anthropic routes these come in Anthropic's shape (S-4.8).
 **Inputs.** None.
 **Outputs.** None of its own.
 **Errors.** As above.
