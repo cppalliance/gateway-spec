@@ -380,7 +380,7 @@ The values in effect can differ from `config` when the file was changed by hand 
 
 **Status:** planned, not yet built
 **What it does.** Checks an edited configuration and keeps it as a staged edit; nothing takes effect until it is applied (S-2.9).
-**Inputs.** A body of the same shape as `GET /admin/config`'s answer; only `config` is read, and it is the whole configuration, not a part of it. Secret settings in it:
+**Inputs.** A body of the same shape as `GET /admin/config`'s answer; `config` is read, and it is the whole configuration, not a part of it. The one other field read is `force`, used only when choosing the embedding model (S-15.39). Secret settings in it:
 - `"***"` keeps the current key (staged or applied);
 - a `${NAME}` string is written to the file as a reference;
 - any other text is a new key: it is held encrypted in `gateway.secrets.toml.next` (S-2.13), and the staged file gets no value for that setting;
@@ -5385,3 +5385,614 @@ At apply, a helper that no longer matches is removed (S-15.37).
 **Outputs.** `--reranking` on the command line.
 **Errors.** None.
 **Related.** S-9.2, S-9.16, S-10.24, S-11.3, S-11.16, S-15.43.
+
+## 16. Online providers
+
+This section covers models served by online providers and by other OpenAI-compatible servers (another computer's model server, Ollama, LM Studio): connections (`[[endpoint]]`) and online models (`[[model]]`) in the existing Gateway's format (C-12.3), how each kind of request reaches a provider and how its reply comes back, the translation of OpenAI chats to and from Anthropic's and Google's own formats, provider keys, the endpoint routes the Settings page uses, and the Runvil cloud model sheet (C-14.1, C-14.2). Requests to online models pass their fields through unchanged (owner's decision). Who may use online models is section 3's (S-3.6, S-3.7), where keys are stored section 2's (S-2.12 to S-2.14), keep-alives, early streams, time limits and a provider's "try again in N seconds" section 8's (S-8.1, S-8.2, S-8.5, S-8.6, S-8.9, S-8.31), and the model list's rows section 9's (S-9.3). S-16.33 to S-16.54 are planned and not yet built: the provider catalogue, managing connections, address safety, readable errors, and the features that need paid keys to try.
+
+### S-16.1 Connections: `[[endpoint]]`
+
+**Status:** built, tested with the fake server only
+**What it does.** Each `[[endpoint]]` entry is one connection to a provider, with these keys:
+- `id`: text, not empty, unique among endpoints;
+- `protocol`: `openai` (the default), `anthropic` or `gemini`. `openai` covers every OpenAI-compatible server (OpenAI, OpenRouter, Groq, Ollama, LM Studio, vLLM, another llama-server or Gateway);
+- `base_url`: for `openai`, the address that `/chat/completions` hangs off, usually ending in `/v1` (`https://api.openai.com/v1`); for `anthropic`, `https://api.anthropic.com/v1`; for `gemini`, `https://generativelanguage.googleapis.com/v1beta`. A trailing `/` is removed. Checked as S-16.24 says;
+- `api_key` (optional): a literal, a `${VAR}` reference (S-2.3), or none in the file and a key saved from the Settings page, stored encrypted (S-2.13); which value wins: S-2.2. It is a secret (S-2.12);
+- `headers` (optional): a table of header name to text, sent with every request to this endpoint;
+- `dominion`: accepted and kept, with no effect (S-2.5).
+For `anthropic`, the header `anthropic-version: 2023-06-01` (Anthropic's API version, https://docs.anthropic.com/en/api/versioning) is sent unless `headers` sets `anthropic-version` itself. Changes take effect at apply (S-2.9).
+**Inputs.** `[[endpoint]]` entries.
+**Outputs.** The connections in effect.
+**Errors.** Problems of S-2.4: `an [[endpoint]] has an empty id`; `endpoint id "<id>" is used more than once`; `endpoint "<id>".protocol: one of openai, anthropic, gemini`; `endpoint "<id>": bad header name "<name>"`; `endpoint "<id>": bad value for header "<name>"`; the address problems of S-16.24; a `${VAR}` that is not set (S-2.3).
+**Related.** C-12.3, S-2.2 to S-2.5, S-2.9, S-2.12, S-2.13, S-2.27, S-16.24.
+
+### S-16.2 Online models: `[[model]]`
+
+**Status:** planned, not yet built
+**What it does.** Each `[[model]]` entry is one online model, with the existing format's keys (C-12.3):
+- `name`: the public name requests use (unique among every model's name, S-2.4);
+- `kind`: `chat`, `embedding`, `classifier` or `speech`;
+- `description`: text;
+- `context`: a whole number from 1 up (tokens);
+- `thinking`: `never`, `always` or `switchable` (chat models only);
+- `upstream`: the provider's own name for the model; when left out, `name`;
+- `endpoints`: a list of endpoint ids, at least one. The first serves every request; the others are accepted and kept, and not used;
+- the capability fields `max_output`, `default_temperature`, `images`, `parallel_tool_calls`, `effort_levels`, `default_effort`, `adaptive_thinking`, `voices` and `provider`, written in the entry (or in a `[model.capabilities]` table, the existing format's other spelling). They are shown in the model list (S-9.3) and do not change requests.
+`default_max_tokens` and `tool_dialect` are accepted and kept with no effect. `tool_dialect = "gemma3_tool_code"` (the existing Gateway's emulated tools for models without a tool list) is on the "later" list: a log line at start-up says, once per model, that it is ignored. A `speech` model is accepted and kept, but not listed and not served (speech output is on the "later" list, C-15.3).
+**Inputs.** `[[model]]` entries.
+**Outputs.** The online models in effect.
+**Errors.** Problems of S-2.4: `model "<name>" has no endpoints`; `model "<name>" names endpoint "<id>", which is not defined`; `model "<name>".kind: one of chat, embedding, classifier, speech`; `model "<name>".context: a whole number from 1 up`; `model "<name>".thinking: one of never, always, switchable`; `model "<name>".thinking: only chat models have it`; `model "<name>".default_effort: needs effort_levels`; `model "<name>".default_effort: must be one of effort_levels`; `model "<name>": effort fields need thinking other than never`; `model "<name>".max_output: not above context`; `model "<name>".provider: lower-case letters, digits, ".", "_" and "-" only`; `model "<name>".voices: only speech models have it`. A name used twice: S-2.4.
+**Related.** C-5.1, C-12.3, C-15.3, S-2.4, S-2.5, S-9.3.
+
+### S-16.3 Which online models can answer now
+
+**Status:** built, tested with the fake server only
+**What it does.** Every `[[model]]` of kind `chat`, `embedding` or `classifier` can answer now, and is listed in `GET /v1/models` (S-9.1, S-9.3) with `owned_by` set to the id of the endpoint that serves it, whether or not its provider is reachable and whether or not its key can be read (S-16.13). Building the list never contacts a provider. An online model needs no load: it is never in `/admin/status`'s `loading_models`, the load and unload routes refuse it (S-10), and a profile cannot name it (S-2.5). Keyless callers see online models in the list too (S-3.7). (A connection turned off: S-16.39.)
+**Inputs.** `[[model]]` and `[[endpoint]]` in effect.
+**Outputs.** The online models' entries in the list.
+**Errors.** None of its own.
+**Related.** C-5.1, S-2.5, S-3.7, S-9.1, S-9.3, S-10, S-16.39.
+
+### S-16.4 Which routes an online model serves
+
+**Status:** built, tested with the fake server only
+**What it does.** A request whose chosen model (S-4.1) is online goes by its endpoint's `protocol`:
+
+| Route (`POST`) | `openai` | `anthropic` | `gemini` |
+|---|---|---|---|
+| `/v1/chat/completions` | passed on (S-16.6) | translated (S-16.15 to S-16.17) | translated (S-16.18 to S-16.20) |
+| `/v1/completions`, `/v1/embeddings`, `/v1/responses` | passed on (S-16.6) | refused | refused |
+| `/v1/messages`, `/v1/messages/count_tokens` | refused (planned: S-16.44) | passed on natively (S-16.14) | refused |
+| `/v1/rerank` | passed on (S-16.5) | refused | refused |
+
+Routes for local models only (`/tokenize`, `/detokenize`, `/props`, `/metrics`, `/slots`, the router routes) answer as S-4.10 to S-4.13 say; the load routes as S-10 says.
+**Inputs.** The route; the model's endpoint and its `protocol`.
+**Outputs.** The request goes on, or the refusal.
+**Errors.** A refused route: 400, type `invalid_request_error`, code `route_unsupported`, `` `<path>` is not available for the online model `<name>` ``, before anything is sent. Local-only routes: 400 `model_not_local` (S-4.19).
+**Related.** S-4.1, S-4.10 to S-4.13, S-4.19, S-10, S-16.5, S-16.6, S-16.14 to S-16.20, S-16.44.
+
+### S-16.5 Kinds, embeddings and rerank for online models
+
+**Status:** planned, not yet built
+**What it does.** An online model answers only the routes of its `kind`: chat completions, old-style completions, Anthropic messages and token counting, and Responses need `chat`; `POST /v1/embeddings` needs `embedding`; `POST /v1/rerank` needs `classifier` (C-15.1, C-15.2, C-11.3). The kind is checked after S-16.4's route check and before anything is sent. On embeddings, S-15.31's input checks come first; the request is then passed on as S-16.6 says, `truncate`, `dimensions` and every other field unchanged. On rerank, S-15.43's checks come first; the request is passed to `<base_url>/rerank` as S-16.6 says, and the answer is checked and has its `model` set as S-15.43 says.
+**Inputs.** The route; the model's `kind`.
+**Outputs.** The request goes on, or the refusal.
+**Errors.** A model of another kind: 400, type `invalid_request_error`, code `kind_mismatch`, `` The model `<name>` is a <kind> model; this route needs a <kind> model.`` (C-11.2, C-11.3).
+**Related.** C-11.2, C-11.3, C-15.1, C-15.2, S-15.31, S-15.43, S-16.4, S-16.6.
+
+### S-16.6 The request sent to an OpenAI-compatible endpoint
+
+**Status:** built and tested with a real model
+**What it does.** For a route an `openai` endpoint passes on (S-16.4):
+- **Address:** `base_url` plus the route's path with its leading `/v1` dropped: `https://api.openai.com/v1` and `/v1/chat/completions` give `https://api.openai.com/v1/chat/completions`; `http://localhost:11434/v1` and `/v1/embeddings` give `http://localhost:11434/v1/embeddings`.
+- **Body:** the request's JSON with `model` replaced by the model's `upstream` and the Gateway's own fields of S-8.17 removed; every other field is passed on unchanged (S-16.8), keys in the caller's order (S-5.16).
+- **Headers:** `Content-Type: application/json`, the endpoint's `headers`, and its key in the endpoint's style: `openai` `Authorization: Bearer <key>`, `anthropic` `x-api-key: <key>`, `gemini` `x-goog-api-key: <key>`; no key header when the endpoint has no usable key (S-16.13). Nothing from the caller's headers is sent (S-16.11).
+- **Connection:** requests to providers use the system's proxy settings (`HTTPS_PROXY`, `HTTP_PROXY`, `NO_PROXY` and their lower-case forms); requests to model servers never do. Connecting has 10 seconds; then the time limits of S-8.5 and S-8.6 apply.
+**Inputs.** The request; the model's `upstream`; the endpoint.
+**Outputs.** The request sent to the provider.
+**Errors.** Body checks: S-4.2. Failures reaching the provider: S-16.21.
+**Related.** S-4.2, S-5.16, S-8.5, S-8.6, S-8.17, S-16.4, S-16.8, S-16.11, S-16.13, S-16.21.
+
+### S-16.7 The reply from an OpenAI-compatible endpoint
+
+**Status:** built and tested with a real model
+**What it does.** A 2xx reply is passed on as it arrives: the provider's status and `Content-Type` are kept and its other headers are not (S-3.12); an event-stream reply also gets `Cache-Control: no-cache` and `X-Accel-Buffering: no`; every reply carries the headers of S-3.20 and the request id of S-8.17. The body is passed on byte for byte, so its `model` is the provider's own name for the model, not the Gateway's. A reply that is not 2xx: S-16.21.
+**Inputs.** The provider's reply.
+**Outputs.** The reply, relayed.
+**Errors.** S-16.21.
+**Related.** C-4.2, S-3.12, S-3.20, S-8.17, S-16.21.
+
+### S-16.8 Fields pass through unchanged
+
+**Status:** built, tested with the fake server only
+**What it does.** The owner's decision: a request to an online model keeps every field it was sent with. None of the clean-up for local models applies: no fixed field list (S-5.13), default reply length or seed handling (S-5.14, S-5.15), schema rules (S-5.17 to S-5.20), history tidying, prefill or control words (S-5.21 to S-5.26), sampling or thinking fill-in (section 6), tool-call repair or second tries (section 7), picture, audio and video handling (section 14), or shortening a conversation that is too long (S-8.23 to S-8.30). Fields named like the Gateway's local-model extensions (`tool_call_repair`, `tool_call_retry`, `trim_context`) are not read for online models and pass on like any other field. The only changes are `model` (S-16.6), the fields of S-8.17, the refusals of S-16.9, Anthropic `system` turns (S-5.7), and the translations of S-16.15 and S-16.18. The Harness client's fields (C-4.1) all reach the provider.
+**Inputs.** A request to an online model.
+**Outputs.** The same fields at the provider.
+**Errors.** None of its own.
+**Related.** C-4.1, S-5.7, S-5.13 to S-5.26, S-6, S-7, S-8.17, S-8.23 to S-8.30, S-14, S-16.6, S-16.9, S-16.15, S-16.18.
+
+### S-16.9 Checks on a chat to an online model
+
+**Status:** built, tested with the fake server only
+**What it does.** A `POST /v1/chat/completions` request to an online model, of any protocol, is checked in this order, and the first problem is the answer: (1) the body is a JSON object (S-4.2); (2) `n` (S-5.2); (3) the model is chosen (S-4.1), so an unknown name gets 404 first; (4) `logprobs` and `top_logprobs` (S-5.10); (5) a request without the key or the cookie is refused (S-3.7); (6) `n` above 1 is refused, streamed or not; (7) content parts the Gateway does not know (S-5.8); then the route and kind checks (S-16.4, S-16.5). Nothing is sent to the provider before all of them pass. `n` of 1 and `logprobs` `false` are passed on as sent. On `POST /v1/messages` and `/v1/messages/count_tokens`, `system` turns are moved first (S-5.7), as for local models.
+**Inputs.** The request.
+**Outputs.** The request goes on, or the first refusal.
+**Errors.** `n` above 1: 400 `unsupported_parameter`, `param` `n`, `n > 1 is not supported for external provider chat completions.` The others as the named entries say.
+**Related.** S-3.7, S-4.1, S-4.2, S-5.2, S-5.7, S-5.8, S-5.10, S-5.11, S-16.4, S-16.5.
+
+### S-16.10 Online requests never wait in a line
+
+**Status:** built, tested with the fake server only
+**What it does.** Online requests take no request slot and wait in no model's line (S-8.11 to S-8.16 are for local models); any number run at once. (Limits shared by the endpoints of one `[[dominion]]` are on the "later" list, S-2.5.) They get a request id (S-8.17), keep-alive comments and early streams (S-8.1, S-8.2), both time limits (S-8.5, S-8.6) and the split-character rule (S-8.9), and they stop when the caller goes away (S-8.10) or is stopped by its cancel ids (S-8.18 to S-8.21).
+**Inputs.** Requests to online models.
+**Outputs.** As the named entries say.
+**Errors.** As the named entries say.
+**Related.** S-2.5, S-8.1, S-8.2, S-8.5, S-8.6, S-8.9 to S-8.21.
+
+### S-16.11 Keys sent to providers
+
+**Status:** built, tested with the fake server only
+**What it does.** A request to a provider carries only the key of the endpoint that serves it, in that endpoint's style (S-16.6): never another endpoint's key, never the Gateway's key, a named key or the sign-in cookie (those are the caller's credentials and are never forwarded), and never any of the caller's own headers. Provider keys are never sent to a model server, never written to a log (S-3.15) and never shown (S-2.12). A request without the key or the cookie never causes a provider key to be used (S-3.7).
+**Inputs.** The endpoint's key; the caller's headers.
+**Outputs.** The headers sent.
+**Errors.** None.
+**Related.** S-2.12, S-3.6, S-3.7, S-3.15, S-16.6, S-16.12.
+
+### S-16.12 Redirects never carry a key elsewhere
+
+**Status:** planned, not yet built
+**What it does.** A provider's key and the endpoint's `headers` go only to the endpoint's own place: the same scheme, the same host (letter case aside) and the same port (443 for `https` and 80 for `http` when none is written) as `base_url`, with a path inside `base_url`'s path as whole segments. When a provider answers with a redirect, the Gateway follows it itself; once a redirect leaves that place, the key and the endpoint's headers are not sent again for that request (the same rule as the Hugging Face token's, S-17).
+**Inputs.** `base_url`; the provider's redirects.
+**Outputs.** Requests with or without the key.
+**Errors.** None of its own; the redirected address's answer is handled as any reply.
+**Related.** S-16.11, S-17.
+
+### S-16.13 An endpoint without a usable key
+
+**Status:** built, tested with the fake server only
+**What it does.** When an endpoint has no `api_key`, or its saved key must be entered again (S-2.14), its requests are sent with no key header, which servers that need none (Ollama or LM Studio on this computer, say) accept. A provider that needs a key refuses, and that refusal reaches the caller as S-16.21 says. The endpoint's models stay listed (S-16.3), and `GET /admin/endpoints` shows the key's `status` as `missing` or `reenter` (S-16.26).
+**Inputs.** The endpoint's key.
+**Outputs.** Requests without a key header.
+**Errors.** The provider's own: S-16.21.
+**Related.** S-2.14, S-16.3, S-16.21, S-16.26.
+
+### S-16.14 Anthropic's own format to an Anthropic endpoint
+
+**Status:** built, tested with the fake server only
+**What it does.** `POST /v1/messages` and `POST /v1/messages/count_tokens` naming a model on an `anthropic` endpoint are passed on in Anthropic's format, so Claude Code can use a Claude model through the Gateway with the Gateway's key. After `system` turns are moved (S-5.7):
+- **Address:** `base_url` plus `/messages` or `/messages/count_tokens` (`https://api.anthropic.com/v1/messages`).
+- **Body:** `model` replaced by `upstream`, the fields of S-8.17 removed, every other field unchanged.
+- **Headers:** `x-api-key: <key>`, `anthropic-version` (S-16.1) and the endpoint's `headers`; no `Authorization`. The caller's own headers, `anthropic-version` and `anthropic-beta` included, are not forwarded.
+- **Reply:** status, `Content-Type` and body unchanged, streamed events with their `event:` names; an event stream gets `Cache-Control: no-cache` and `X-Accel-Buffering: no`. `/v1/messages` gets the request id and the handling of S-16.10; `/v1/messages/count_tokens` gets neither.
+**Inputs.** An Anthropic request.
+**Outputs.** The provider's answer, relayed.
+**Errors.** The provider's own error answer passes on with its status as it came, since it is already in Anthropic's shape; the Gateway's own errors on these routes come in Anthropic's shape (S-4.8). Failures reaching the provider: S-16.21.
+**Related.** C-16.1, S-4.6 to S-4.8, S-5.7, S-8.17, S-16.1, S-16.10, S-16.21.
+
+### S-16.15 OpenAI chat to Anthropic's format: the request
+
+**Status:** built, tested with the fake server only
+**What it does.** `POST /v1/chat/completions` naming a model on an `anthropic` endpoint becomes `POST <base_url>/messages`, with the headers of S-16.14. Streaming is used when the request's `stream` is `true`. The body (Anthropic's Messages API, https://docs.anthropic.com/en/api/messages):
+
+| OpenAI request | Anthropic request |
+|---|---|
+| (the model) | `model`: the model's `upstream` |
+| messages with role `system` or `developer` | joined with a blank line into the string `system` (left out when there are none); list content: the `text` of each part, joined with a line break; other parts ignored |
+| role `assistant` | an assistant message: string content becomes `{"type": "text", "text": ...}` (an empty string is dropped); each `tool_calls[i]` is added as `{"type": "tool_use", "id": <its id>, "name": <function.name>, "input": <function.arguments read as JSON; {} when missing or not JSON>}` |
+| role `tool` | a user message with `{"type": "tool_result", "tool_use_id": <tool_call_id>, "content": <the text of content; list parts' text joined with a line break>}` |
+| any other role | a user message from the content's blocks |
+| part `text` | `{"type": "text", "text": ...}` |
+| part `image_url` with a `data:<type>;base64,<data>` address | `{"type": "image", "source": {"type": "base64", "media_type": <type>, "data": <data>}}`; a `data:` address without `;base64,` drops the part |
+| part `image_url` with another address (`image_url` an object with `url`, or a plain string) | `{"type": "image", "source": {"type": "url", "url": ...}}` |
+| other known parts (S-5.8) | dropped |
+| (merging) | a message with no blocks left is skipped; consecutive messages of the same role are merged into one, blocks in order (so a tool result followed by a user turn is one user message) |
+| `max_completion_tokens`, else `max_tokens` | `max_tokens`; **4096** when neither is given (Anthropic requires it) |
+| `temperature`, `top_p`, `stream` | copied when not `null` |
+| `stop`: a string / a list | `stop_sequences`: `[stop]` / `stop` |
+| `tools` (entries with `type` `function` only) | `tools`: `{"name", "description" (default ""), "input_schema": <parameters when an object, else {"type": "object"}>}`; present whenever the request has a `tools` list, even one left empty |
+| `tool_choice` `"auto"` / `"none"` / `"required"` / `{"type": "function", "function": {"name": N}}` | `{"type": "auto"}` / `{"type": "none"}` / `{"type": "any"}` / `{"type": "tool", "name": N}`; any other value: left out |
+
+Other OpenAI fields (for example `seed`, `response_format`, `presence_penalty`, `top_k`, `user`, `metadata`) have no place in Anthropic's format and are left out. `stream_options.include_usage: true` asks for the usage chunk of S-16.17.
+**Inputs.** An OpenAI chat request.
+**Outputs.** The Anthropic request sent.
+**Errors.** S-16.9's checks first; failures: S-16.21.
+**Related.** S-5.8, S-16.9, S-16.14, S-16.16, S-16.17, S-16.21.
+
+### S-16.16 Anthropic's reply to an OpenAI chat completion
+
+**Status:** built, tested with the fake server only
+**What it does.** A 2xx plain reply is rewritten as 200 `application/json`: `id` (Anthropic's `id`), `object: "chat.completion"`, `created` (now, in Unix seconds), `model` (the Gateway's public name), and `choices: [{"index": 0, "message", "finish_reason"}]`, where `message` has `role: "assistant"`; `content`, every `text` block joined (`null` when there is no text and there are tool calls, else a string, possibly `""`); `reasoning_content`, every `thinking` block joined, only when not empty; and `tool_calls`, only when there are `tool_use` blocks, each `{"id": <block id>, "type": "function", "function": {"name", "arguments": <input as compact JSON text>}}`. Other block types are ignored. `finish_reason` from `stop_reason`: `max_tokens` gives `length`, `tool_use` gives `tool_calls`, `refusal` gives `content_filter`, anything else or none gives `stop`. `usage` is `{"prompt_tokens": <input_tokens>, "completion_tokens": <output_tokens>, "total_tokens": <their sum>}`, a missing count being 0.
+**Inputs.** Anthropic's reply.
+**Outputs.** An OpenAI chat completion.
+**Errors.** A body that is not JSON: S-16.21.
+**Related.** S-16.15, S-16.21.
+
+### S-16.17 Anthropic's stream to OpenAI chunks
+
+**Status:** built, tested with the fake server only
+**What it does.** A 2xx event stream becomes a 200 OpenAI stream (`Content-Type: text/event-stream`, the headers of S-16.7, the request id). Each chunk is `data: {"id", "object": "chat.completion.chunk", "created", "model": <the Gateway's public name>, "choices": [{"index": 0, "delta", "finish_reason"}]}` and a blank line, with no `event:` names. `id` is `chatcmpl-anthropic` until `message_start` gives the message's id; `created` is fixed when the stream starts. An event's kind is its `event:` name, else its data's `type`.
+
+| Anthropic event | Sent |
+|---|---|
+| `message_start` | its id and `message.usage.input_tokens` are kept; delta `{"role": "assistant", "content": ""}` |
+| `content_block_start` of type `tool_use` | the next tool index (0, 1, ... in order of tool blocks) is given to the block; delta `{"tool_calls": [{"index": i, "id": <block id>, "type": "function", "function": {"name": <name>, "arguments": ""}}]}` |
+| `content_block_delta`: `text_delta` / `thinking_delta` | delta `{"content": <text>}` / `{"reasoning_content": <thinking>}` |
+| `content_block_delta`: `input_json_delta` | delta `{"tool_calls": [{"index": <the block's tool index, 0 if unknown>, "function": {"arguments": <partial_json>}}]}` |
+| `message_delta` | its `stop_reason` (mapped as S-16.16) and `usage.output_tokens` are kept; nothing sent |
+| `message_stop` | the ending below |
+| `error` | S-16.22 |
+| anything else (`ping`, `content_block_stop`, other deltas) | nothing |
+
+The ending, sent once, at `message_stop` or when the provider's stream ends without one: a chunk with delta `{}` and the kept `finish_reason` (else `stop`); when the request asked for `stream_options.include_usage`, a chunk with `"choices": []` and `usage` as S-16.16 counts it; then `data: [DONE]`.
+**Inputs.** Anthropic's event stream.
+**Outputs.** OpenAI chunks.
+**Errors.** S-16.21, S-16.22; a broken connection: S-8.7.
+**Related.** C-4.2, S-8.7, S-8.9, S-16.7, S-16.16, S-16.21 to S-16.23.
+
+### S-16.18 OpenAI chat to Google's Gemini format: the request
+
+**Status:** built, tested with the fake server only
+**What it does.** `POST /v1/chat/completions` naming a model on a `gemini` endpoint becomes `POST <base_url>/models/<upstream>:generateContent`, or, when `stream` is `true`, `<base_url>/models/<upstream>:streamGenerateContent?alt=sse` (Google's Gemini API, https://ai.google.dev/api/generate-content), with `x-goog-api-key` and the endpoint's `headers`. The body carries neither `model` nor `stream`:
+
+| OpenAI request | Gemini request |
+|---|---|
+| roles `system` and `developer` | `systemInstruction: {"parts": [{"text": <their texts joined with a blank line>}]}`; left out when there are none |
+| role `assistant` | a `contents` entry `{"role": "model", "parts": [...]}`: the text as `{"text": ...}`; each tool call as `{"functionCall": {"name": <function.name>, "args": <arguments read as JSON; {} when not JSON>}}` |
+| role `tool` | `{"role": "user", "parts": [{"functionResponse": {"name": <the name of the earlier call with this tool_call_id, else "">, "response": {"content": <the text of content>}}}]}` |
+| other roles | `{"role": "user", "parts": [...]}` |
+| part `text` | `{"text": ...}` |
+| part `image_url` with a `data:<type>;base64,<data>` address in `image_url.url` | `{"inline_data": {"mime_type": <type>, "data": <data>}}`; other addresses and a string `image_url` are dropped |
+| (merging) | empty part lists are skipped; consecutive entries of the same role are merged |
+| `temperature`, `top_p` | `generationConfig.temperature`, `generationConfig.topP` |
+| `max_completion_tokens`, else `max_tokens` | `generationConfig.maxOutputTokens` (no default) |
+| `stop` (a string or a list) | `generationConfig.stopSequences`, always a list |
+| none of these four | `generationConfig` left out |
+| `tools` (`type` `function` only) | `tools: [{"functionDeclarations": [{"name", "description" (default ""), "parameters": <the cleaned schema, only when parameters is an object>}]}]` |
+| `tool_choice` `"none"` / `"required"` / `{"type": "function", "function": {"name": N}}` | `toolConfig: {"functionCallingConfig": {"mode": "NONE"}}` / `{"mode": "ANY"}` / `{"mode": "ANY", "allowedFunctionNames": [N]}`; `"auto"` or anything else: left out |
+
+Cleaning a schema removes the keys `$schema`, `additionalProperties`, `$id`, `$defs` and `strict` at every depth and inside lists, wherever an object has a key of that name (property names inside `properties` included), since Gemini refuses them. Other OpenAI fields are left out.
+**Inputs.** An OpenAI chat request.
+**Outputs.** The Gemini request sent.
+**Errors.** S-16.9's checks first; failures: S-16.21.
+**Related.** S-16.9, S-16.19, S-16.20, S-16.21.
+
+### S-16.19 Gemini's reply to an OpenAI chat completion
+
+**Status:** built, tested with the fake server only
+**What it does.** Only `candidates[0].content.parts` is read. A 2xx plain reply becomes 200 JSON: `id` `chatcmpl-gemini-<Unix seconds>`, `object: "chat.completion"`, `created` (now), `model` (the Gateway's public name), and `choices[0].message` with `content` (the parts with `text` and without `thought: true`, joined; `null` when there is no text and there are function calls), `reasoning_content` (the parts with `thought: true`, joined; only when not empty) and `tool_calls` (each `functionCall` part as `{"id": "call_<i>", "type": "function", "function": {"name", "arguments": <args as compact JSON text>}}`, `i` counting from 0 in the reply). `finish_reason` is `tool_calls` whenever there are function calls; otherwise from `candidates[0].finishReason`: `MAX_TOKENS` gives `length`; `SAFETY`, `RECITATION`, `BLOCKLIST`, `PROHIBITED_CONTENT` and `SPII` give `content_filter`; anything else or none gives `stop`. `usage` is `{"prompt_tokens": <usageMetadata.promptTokenCount>, "completion_tokens": <usageMetadata.candidatesTokenCount>, "total_tokens": <their sum>}`, a missing count being 0.
+**Inputs.** Gemini's reply.
+**Outputs.** An OpenAI chat completion.
+**Errors.** A body that is not JSON: S-16.21.
+**Related.** S-16.18, S-16.21.
+
+### S-16.20 Gemini's stream to OpenAI chunks
+
+**Status:** built, tested with the fake server only
+**What it does.** Each `data:` JSON object of a 2xx stream becomes OpenAI chunks, in the envelope and with the headers of S-16.17; `id` is `chatcmpl-gemini-<Unix seconds>`. For each event: data that is not JSON is ignored; data with an `error` object is S-16.22's; otherwise, in order: on the first event only, delta `{"role": "assistant", "content": ""}`; when there are thought parts, delta `{"reasoning_content": <their text joined>}`; when there is text, delta `{"content": <text joined>}`; for each `functionCall`, delta `{"tool_calls": [{"index": i, "id": "call_<i>", "type": "function", "function": {"name", "arguments": <the whole args as JSON text>}}]}`, `i` counting across the whole stream; then its `finishReason` (mapped as S-16.19) and its latest `usageMetadata` are kept. When the provider's stream ends, once: a chunk with delta `{}` and `finish_reason` `tool_calls` when any call was sent, else the kept reason, else `stop`; when the request asked for `stream_options.include_usage` and usage was seen, a chunk with `"choices": []` and `usage`; then `data: [DONE]`.
+**Inputs.** Gemini's event stream.
+**Outputs.** OpenAI chunks.
+**Errors.** S-16.21, S-16.22; a broken connection: S-8.7.
+**Related.** C-4.2, S-8.7, S-16.17, S-16.19, S-16.21 to S-16.23.
+
+### S-16.21 Errors from providers
+
+**Status:** planned, not yet built
+**What it does.** Every failure on a request to an online model uses the contract's envelope (C-11.1), always with a code, and a status by C-11.2 and C-4.4:
+
+| Condition | Status | `type` | `code` |
+|---|---|---|---|
+| The provider cannot be reached (connection refused, name lookup failed, no connection within 10 seconds): `could not reach the provider for model <name>: <detail>` | 502 | `server_error` | `upstream_connect` |
+| The provider's reply headers are late (S-8.5) | 504 | `server_error` | `first_token_timeout` |
+| A translated reply's body breaks off before it is read whole | 502 | `server_error` | `upstream_transport` |
+| A translated reply's body is not JSON: `could not read the reply from the provider for model <name>: <detail>` | 502 | `server_error` | `upstream_protocol` |
+| The provider's own error answer (any status that is not 2xx) | its status | 401 and 403 `authentication_error`; 429 `rate_limit_error`; other 4xx `invalid_request_error`; 5xx `server_error` | 429 `upstream_rate_limited`; other 4xx `upstream_client_error`; 5xx `upstream_error` |
+
+For the provider's own error answer, `message` is the provider's `error.message` when its body is JSON with one (OpenAI's, Anthropic's and Google's error bodies all have it), else its body text; line breaks become spaces and the message is cut at 4,096 characters, so the words a caller looks for (context length, quota, overloaded, content policy) reach it (C-4.4). This holds for passed-on and translated requests alike, and for streamed requests too: the answer is JSON, not a stream, since nothing has been sent yet (unless S-8.2 has already opened the stream: then it is S-8.2's error event). A provider's `Retry-After`: S-8.31. On `/v1/messages` to an Anthropic endpoint the provider's answer passes on as S-16.14 says.
+**Inputs.** The provider's answer, or the failure to get one.
+**Outputs.** The error answer.
+**Errors.** As the table says.
+**Related.** C-4.3, C-4.4, C-11.1, C-11.2, S-4.18, S-4.19, S-8.2, S-8.5, S-8.31, S-16.14.
+
+### S-16.22 Provider errors inside a translated stream
+
+**Status:** planned, not yet built
+**What it does.** An `error` event in Anthropic's stream, or an event whose data has an `error` object in Gemini's, becomes one event in the contract's shape, `data: {"error": {"message", "type", "code"}}` and a blank line (C-4.3), and the stream ends; no `data: [DONE]` follows, and nothing more from the provider is sent. `message` is the provider's `error.message` (default `provider error`). `type` and `code` follow S-16.21's rule, read from the error's numeric `code` when it has one, otherwise from its type: Anthropic's `rate_limit_error` and Google's `RESOURCE_EXHAUSTED` count as 429; Anthropic's `authentication_error`, `permission_error`, `invalid_request_error`, `not_found_error` and `request_too_large`, and Google's `UNAUTHENTICATED`, `PERMISSION_DENIED`, `INVALID_ARGUMENT`, `NOT_FOUND`, `FAILED_PRECONDITION` and `OUT_OF_RANGE` count as 4xx (the first two of each list as 401 and 403); anything else (`overloaded_error`, `api_error`, `UNAVAILABLE`, `INTERNAL`, ...) as 5xx. Sources: https://docs.anthropic.com/en/api/errors and https://ai.google.dev/gemini-api/docs/troubleshooting.
+**Inputs.** The provider's error event.
+**Outputs.** One error event, then the end of the stream.
+**Errors.** None of its own.
+**Related.** C-4.3, C-11.1, S-8.8, S-16.17, S-16.20, S-16.21.
+
+### S-16.23 Reading a provider's stream
+
+**Status:** built, tested with the fake server only
+**What it does.** The translations of S-16.17 and S-16.20 read the provider's stream the same way whatever its chunking: `\r\n` and `\r` count as `\n`; events are separated by a blank line; `event:` sets the event's name (spaces trimmed); each `data:` line is taken with one leading space removed, and several `data:` lines are joined with `\n`; comment lines and other fields are ignored, and a block with neither a name nor data is not an event. A last block without a closing blank line is read when the stream ends. Characters split across chunks arrive whole (S-8.9). Events are written out as `data: <json>` and a blank line, the end marker as `data: [DONE]` and a blank line.
+**Inputs.** The provider's bytes.
+**Outputs.** Events.
+**Errors.** None of its own.
+**Related.** S-8.9, S-16.17, S-16.20.
+
+### S-16.24 The address check
+
+**Status:** built, tested with the fake server only
+**What it does.** Every endpoint address, in `gateway.toml` and from the endpoint routes (S-16.27), is checked: it must be a URL, start with `http://` or `https://`, and have a host, and the host must not be a cloud metadata service, which hands out the machine's own credentials: the names `metadata.google.internal`, `metadata.goog` and `metadata` (letter case and a trailing `.` ignored), any IPv4 link-local address (`169.254.0.0/16`, which holds `169.254.169.254`), `100.100.100.200`, any IPv6 link-local address (`fe80::/10`) and `fd00:ec2::254`. Addresses on this computer and the home network are allowed, for Ollama and LM Studio (`http://localhost:11434/v1`, `http://192.168.1.10:1234/v1`). (Looking the name up and pinning it: S-16.42.)
+**Inputs.** `base_url`.
+**Outputs.** The address accepted, or refused.
+**Errors.** `endpoint "<id>".base_url: <value> is not a URL`; `... must start with http:// or https://`; `... has no host`; `... points at a cloud metadata address, which is not allowed`. In `gateway.toml` these are problems of S-2.4; from a route, 400 `malformed_request` with the same reason.
+**Related.** S-2.4, S-16.1, S-16.27, S-16.42.
+
+### S-16.25 The built-in list of providers
+
+**Status:** built, tested with the fake server only
+**What it does.** The Settings page offers these providers by name; connecting one needs only its key (S-16.27). The list comes from the owner's page design.
+
+| `id` | `protocol` | `base_url` |
+|---|---|---|
+| `openai` | `openai` | `https://api.openai.com/v1` |
+| `anthropic` | `anthropic` | `https://api.anthropic.com/v1` |
+| `gemini` | `openai` (Google's OpenAI-compatible address) | `https://generativelanguage.googleapis.com/v1beta/openai` |
+| `openrouter` | `openai` | `https://openrouter.ai/api/v1` |
+| `groq` | `openai` | `https://api.groq.com/openai/v1` |
+| `deepseek` | `openai` | `https://api.deepseek.com/v1` |
+| `mistral` | `openai` | `https://api.mistral.ai/v1` |
+| `xai` | `openai` | `https://api.x.ai/v1` |
+| `moonshot` | `openai` | `https://api.moonshot.ai/v1` |
+| `qwen` | `openai` | `https://dashscope-intl.aliyuncs.com/compatible-mode/v1` |
+| `nvidia` | `openai` | `https://integrate.api.nvidia.com/v1` |
+| `minimax` | `openai` | `https://api.minimax.io/v1` |
+| `stepfun` | `openai` | `https://api.stepfun.com/v1` |
+| `meta` | `openai` | `https://api.llama.com/compat/v1` |
+| `cohere` | `openai` | `https://api.cohere.ai/compatibility/v1` |
+
+A provider not in the list is connected with its own address. Google's own format (`protocol = "gemini"`, S-16.18) is chosen by writing the endpoint in `gateway.toml`.
+**Inputs.** None.
+**Outputs.** The list, in `GET /admin/endpoints` (S-16.26).
+**Errors.** None.
+**Related.** S-16.18, S-16.26, S-16.27, S-20.
+
+### S-16.26 The endpoint list: `GET /admin/endpoints`
+
+**Status:** built, tested with the fake server only
+**What it does.** Shows the connections in effect, for the Settings page, without any key.
+**Inputs.** None.
+**Outputs.** 200 `{"supported": {"<id>": "<protocol>", ...}, "endpoints": [{"id", "protocol", "base_url", "status", "hint", "models": [{"name", "upstream"}]}]}`: `supported` is the list of S-16.25, sorted by `id`; `endpoints` has every `[[endpoint]]` in effect, sorted by `id`, with its key's `status` (`set`, `missing` or `reenter`) and `hint` as S-2.12 says, and the online models it serves.
+**Errors.** Access: this computer only (S-3.4), with the key or the sign-in cookie (S-3.6).
+**Related.** S-2.12, S-2.14, S-3.4, S-3.6, S-16.25.
+
+### S-16.27 Connecting a provider or adding models: `POST /admin/endpoints/{id}`
+
+**Status:** planned, not yet built
+**What it does.** Stages a new endpoint, or new models on an existing one, as a settings edit (S-2.7) that takes effect when applied (S-2.9). The change is made on top of the staged edit when one exists, else on `gateway.toml`, and the result is staged and checked as `PUT /admin/config` stages and checks (S-2.4, S-2.5, S-2.7). In order:
+1. The `id` must be letters, digits, `-` and `_`.
+2. The address: the body's `base_url` when given (with the `protocol` of S-16.25 when the id is in that list, else `openai`); else the list's entry; else the endpoint's current address and protocol. It is checked as S-16.24 says.
+3. The key: the body's `api_key` with surrounding spaces removed, when not empty, is a new key, held encrypted (S-2.13); otherwise the endpoint's current key (in the file or saved) is kept.
+4. The models: the endpoint's current models, then each new one not already present, in order (none is removed here; removing: S-16.40). Each new model is named `<id>/<upstream>` and gets `endpoints = ["<id>"]`. An item of `models` is the provider's name for the model (text) or an object with `upstream` and any `[[model]]` keys of S-16.2. Missing keys are filled from the cloud model sheet's entry for that provider and model as S-16.32 says, otherwise `kind = "chat"`, `description = ""` and `thinking = "never"`; `context` must come from the item or the sheet.
+**Inputs.** `{"api_key": <text>?, "base_url": <text>?, "models": [<text or object>]?}`.
+**Outputs.** 200 `{"staged": [<path of each staged file written>], "endpoint": {"id", "protocol", "base_url", "status", "hint", "models": [{"name", "upstream"}]}}`, describing the endpoint as it will be once applied.
+**Errors.** A body that is not JSON or of the wrong shape, or a bad id: 400 `malformed_request` (`endpoint ids are letters, digits, - and _`). No address: 400 `malformed_request`, `` `<id>` is not a known provider: send its base_url``. The address check: 400 `malformed_request` with S-16.24's reason. No key given and none kept: 400 `malformed_request`, `an API key is needed to connect this provider`; a kept key that cannot be read: 400 `malformed_request`, ``the saved API key for `<id>` can't be read and must be entered again``. A new model with no `context` from the item or the sheet: 422 `config_write_rejected`, `` `<id>/<model>`: context is required (the cloud model sheet gives none for this model)``. Any other failed check, a name already in use included: 422 `config_write_rejected` (S-2.4). A staged file that cannot be written: 500 `config_write_error`. Nothing is staged on a refusal. Access: as S-16.26.
+**Related.** S-2.4, S-2.5, S-2.7, S-2.9, S-2.13, S-2.14, S-16.2, S-16.24 to S-16.26, S-16.32, S-16.40.
+
+### S-16.28 Disconnecting: `DELETE /admin/endpoints/{id}`
+
+**Status:** planned, not yet built
+**What it does.** Stages the removal of an endpoint (S-2.7), on top of the staged edit when one exists, else on `gateway.toml`: the `[[endpoint]]` entry; its saved key (deleted when applied, S-2.13); every `[[model]]` that only it serves (a model that also names other endpoints keeps them and loses this one); and every `[[alias]]` naming a removed model. It takes effect when applied (S-2.9).
+**Inputs.** The endpoint's `id`.
+**Outputs.** 200 `{"staged": [<paths>], "removed": {"endpoint": "<id>", "models": [<names>], "aliases": [<names>]}}`.
+**Errors.** No such endpoint (in the staged edit, else the file): 404, type `invalid_request_error`, code `endpoint_not_found`, ``no endpoint `<id>` ``. A staged file that cannot be written: 500 `config_write_error`. Access: as S-16.26.
+**Related.** S-2.7, S-2.9, S-2.13, S-9.12, S-16.26.
+
+### S-16.29 The cloud model sheet at start-up and its copy on disk
+
+**Status:** planned, not yet built
+**What it does.** Beyond C-14.1: the copy is `<home>/.runvil/cloud-provider-models.json`. Once the Gateway is serving (never delaying start-up, C-2.3), the copy is read; one that parses and has `schema_version` 1 is used at once. A download starts in the background when the copy is missing, cannot be read or parsed, has another schema version, or its `generated_at` is more than 7 days old. Only one download runs at a time, at start-up or from a refresh (S-16.31). A download is an anonymous `GET` (no key, no identifying header) of the sheet's address or `RUNVIL_MODELS_SHEET_URL`, with 10 seconds to connect; its body may be at most 4 MiB (an announced larger length is refused before reading), must parse, and must have `schema_version` 1. Only then is it written to a temporary file renamed over the copy, and only after that is it used. A failed download keeps the sheet in use, logs a warning, and is remembered as the last error until a download succeeds. A copy that cannot be read or has another version is treated as absent and replaced by the next good download. The sheet's schema file the publisher checks (C-14.2) is kept with the Gateway's sources (REQUIREMENTS.md).
+**Inputs.** The copy on disk; the sheet's address; `RUNVIL_MODELS_SHEET_URL`.
+**Outputs.** The sheet in use; the copy on disk.
+**Errors.** Logged; answered by S-16.30 and S-16.31.
+**Related.** C-2.3, C-14.1, C-14.2, S-16.30, S-16.31.
+
+### S-16.30 The sheet: `GET /admin/cloud-models`
+
+**Status:** planned, not yet built
+**What it does.** Answers the sheet in use, as published (C-14.1).
+**Inputs.** None.
+**Outputs.** 200 with the sheet's JSON.
+**Errors.** No sheet yet and no failed download: 503, type `server_error`, code `cloud_models_loading`, `the cloud model sheet is still downloading` (the Settings page asks again every second). No sheet and the last download failed: 502, type `server_error`, code `cloud_models_unavailable`, with that failure (for example `cloud model sheet download from <address> failed: <detail>`). Access: this computer only (C-10.4), with the key or the sign-in cookie.
+**Related.** C-10.4, C-11.2, C-14.1, S-16.29.
+
+### S-16.31 Downloading the sheet again: `POST /admin/cloud-models/refresh`
+
+**Status:** planned, not yet built
+**What it does.** Starts a download whatever the copy's age (S-16.29) and waits for it; a refresh that arrives while a download runs waits for that one instead of starting another.
+**Inputs.** None.
+**Outputs.** 200 with the new sheet.
+**Errors.** 502, type `server_error`: `cloud_models_body_too_large` (`the cloud model sheet announced <n> bytes, more than the 4194304 allowed`), `cloud_models_schema_version` (`the cloud model sheet has schema version <n>; this Gateway reads version 1`), `cloud_models_unavailable` (the download, parsing or writing the copy failed, with the reason). The download cannot start yet (before start-up has reached it): 503 `cloud_models_loading`. A failed refresh keeps the sheet in use. Access: as S-16.30.
+**Related.** C-8.4, C-11.2, C-14.1, S-16.29, S-16.30.
+
+### S-16.32 Adding a model from the sheet
+
+**Status:** planned, not yet built
+**What it does.** The Settings page (S-20) offers the sheet's providers and their models, and adding one stages, like any edit (S-2.7), an `[[endpoint]]` and a `[[model]]`:
+- **The endpoint**, unless one with the provider's sheet name as `id` exists (then it is used): `id` the provider's name, `protocol = "openai"`, `base_url` the provider's `openai_base_url`, and `api_key` either a key the owner types (stored encrypted, S-2.13) or `${<name>}`, where `<name>` is the provider's `env_vars` entry whose `role` is `key` (left out for a provider with none).
+- **The model:** `name` the owner's choice (default the entry's `display_name`); `kind` the entry's `kind`; `description` (default the entry's `display_name`); `context` the entry's `context_window`, or a number the owner gives when the sheet has none; `thinking` `never` when the entry's `thinking.supported` is false, `switchable` when `thinking.enabled` is true, else `always`; `upstream` the entry's `id`; `endpoints` `[<provider>]`; `images`, `adaptive_thinking` (from `thinking.adaptive`) and `effort_levels` from the entry; `max_output` and `default_effort` when the entry gives them.
+The same filling is used for models named on `POST /admin/endpoints/{id}` (S-16.27).
+**Inputs.** The sheet; the owner's choices.
+**Outputs.** A staged edit.
+**Errors.** A provider with no `openai_base_url`: `<display name> has no OpenAI-compatible endpoint`, and nothing is staged. No context from the sheet or the owner: `context is required: the sheet reports no context window for <id>`. Otherwise as S-2.7.
+**Related.** C-14.1, S-2.7, S-2.13, S-16.1, S-16.2, S-16.27, S-20.
+
+### S-16.33 What each provider can do, and suggested models
+
+**Status:** planned, not yet built
+**What it does.** Before connecting, the owner can see, for each known provider, whether it handles pictures, tools and streamed replies, with short notes about it, and a few suggested models to start with, so sensible models are offered without looking them up. `GET /admin/providers` answers that list; the Settings page shows it when connecting (S-20). Access: this computer only (S-3.4), with the key or the sign-in cookie.
+**Inputs.** None.
+**Outputs.** The known providers with their abilities, notes and suggested models.
+**Errors.** None of its own.
+**Related.** S-3.4, S-16.25, S-20.
+
+### S-16.34 Prices
+
+**Status:** planned, not yet built
+**What it does.** The owner can see what a request to an online model costs: `GET /admin/providers/prices` answers a price table per model (prompt and reply tokens), and the Settings page shows it beside each model. Access: as S-16.33.
+**Inputs.** None.
+**Outputs.** The price table.
+**Errors.** None of its own.
+**Related.** S-16.33, S-20.
+
+### S-16.35 The catalogue of online models
+
+**Status:** planned, not yet built
+**What it does.** The owner can see context sizes and abilities of online models, even when offline: `GET /admin/providers/catalog` answers the public models.dev catalogue (https://models.dev), fetched by the Gateway and kept as a copy in the program's folder under `<home>/.runvil`, which is answered when the catalogue cannot be fetched. It is separate from the Runvil cloud model sheet (C-14.1, S-16.29), which it does not replace. Access: as S-16.33.
+**Inputs.** None.
+**Outputs.** The catalogue.
+**Errors.** No copy and the catalogue cannot be fetched: an error saying so.
+**Related.** C-14.1, S-16.29, S-16.33.
+
+### S-16.36 Changing a connection in place
+
+**Status:** planned, not yet built
+**What it does.** The owner can change a connection (its address, its name, its other settings) without disconnecting it: `PUT /admin/endpoints/{id}` stages the change like any edit (S-2.7), keeping the connection's models and key. Access: as S-16.26.
+**Inputs.** The changed fields.
+**Outputs.** A staged edit.
+**Errors.** As S-16.27.
+**Related.** S-2.7, S-16.27.
+
+### S-16.37 Several connections of one kind
+
+**Status:** planned, not yet built
+**What it does.** The owner can connect two accounts of the same provider side by side (a work and a personal OpenAI account, say), each its own connection with its own key, address and models, and choose which provider from the list of S-16.25 each one is.
+**Inputs.** The connections.
+**Outputs.** Both connections, side by side.
+**Errors.** As S-16.27.
+**Related.** S-16.25, S-16.27.
+
+### S-16.38 Extra headers from the Settings page
+
+**Status:** planned, not yet built
+**What it does.** Providers that need an extra header (an organisation id, say) work from the page: the owner can add, change and remove a connection's `headers` (S-16.1) on the Settings page, staged like any edit.
+**Inputs.** Header names and values.
+**Outputs.** A staged edit.
+**Errors.** A bad name or value: as S-16.1.
+**Related.** S-16.1, S-20.
+
+### S-16.39 Turning a connection off
+
+**Status:** planned, not yet built
+**What it does.** The owner can turn a connection off without deleting it and its key: `[[endpoint]] enabled` (`true` or `false`, default `true`), staged like any setting and taking effect at apply. While it is off, the models it serves are not listed (S-16.3) and a request naming one is refused; its key and models are kept.
+**Inputs.** `[[endpoint]] enabled`.
+**Outputs.** The connection's models offered or not.
+**Errors.** A request naming a model of a connection that is off: 400, type `invalid_request_error`, code `model_unavailable` (C-11.2), `` The model `<name>` is served by the connection `<id>`, which is turned off.``
+**Related.** C-11.2, S-2.9, S-16.3.
+
+### S-16.40 Choosing which models a connection offers
+
+**Status:** planned, not yet built
+**What it does.** The owner can keep a connection's model list short: models can be removed as well as added (S-16.27), staged like any edit.
+**Inputs.** The models to keep.
+**Outputs.** A staged edit.
+**Errors.** As S-2.7.
+**Related.** S-2.7, S-16.27.
+
+### S-16.41 Clearing or replacing a key
+
+**Status:** planned, not yet built
+**What it does.** The owner can clear a connection's key, or replace it, on its own, without disconnecting; the change is staged like any key (S-2.7, S-2.13). A cleared key shows `status` `missing` (S-16.26).
+**Inputs.** The new key, or none.
+**Outputs.** A staged edit.
+**Errors.** As S-2.7.
+**Related.** S-2.7, S-2.13, S-16.26.
+
+### S-16.42 Address safety
+
+**Status:** planned, not yet built
+**What it does.** A provider address cannot be used to reach this computer or the home network behind it: the Gateway looks the address's name up once, checks that what it finds is a public address, and then connects only to that checked address, so the name cannot be pointed somewhere else after the check.
+**Inputs.** `base_url`.
+**Outputs.** Connections only to the checked address.
+**Errors.** An address that is not public: refused, with the reason.
+**Related.** S-16.24.
+
+### S-16.43 Readable provider errors
+
+**Status:** planned, not yet built
+**What it does.** When a provider fails, the caller sees a plain message such as `The server rejected the API key` or `Couldn't reach <host>:<port>` instead of a raw error, with the provider's own message after it, so the words a caller looks for still reach it (C-4.4). Statuses and codes stay as S-16.21 says.
+**Inputs.** The provider's failure.
+**Outputs.** The readable message.
+**Errors.** None of its own.
+**Related.** C-4.4, S-16.21.
+
+### S-16.44 Claude Code's and Codex's formats for every provider
+
+**Status:** planned, not yet built
+**What it does.** Anthropic's format (`/v1/messages`, `/v1/messages/count_tokens`, used by Claude Code) is translated for `openai` and `gemini` endpoints, with thinking settings carried over and errors in Anthropic's shape (S-4.8), and OpenAI's Responses format (`/v1/responses`, used by Codex) is translated for `anthropic` and `gemini` endpoints, so both apps can use any connected provider. Until then those routes are refused for those endpoints (S-16.4).
+**Inputs.** Anthropic or Responses requests to online models.
+**Outputs.** The provider's reply, in the format asked for.
+**Errors.** As S-16.21, in each format's shape.
+**Related.** S-4.6 to S-4.9, S-16.4, S-16.21.
+
+### S-16.45 More ready-made providers
+
+**Status:** planned, not yet built
+**What it does.** More providers can be connected by name, including self-hosted servers (vLLM, Ollama, llama.cpp) and a "custom" entry for any other address.
+**Inputs.** None.
+**Outputs.** More entries in the list of S-16.25.
+**Errors.** None of its own.
+**Related.** S-16.25.
+
+### S-16.46 A provider's real model list
+
+**Status:** planned, not yet built
+**What it does.** The owner picks from a provider's real models instead of typing names: `GET /admin/endpoints/{id}/models` asks the provider for its model list, leaving out entries that don't help (speech models, embedding models, dated copies). Access: as S-16.26.
+**Inputs.** The connection.
+**Outputs.** The provider's models.
+**Errors.** The provider's failures, as S-16.21 says.
+**Related.** S-16.21, S-16.26.
+
+### S-16.47 What each provider model can do
+
+**Status:** planned, not yet built
+**What it does.** `GET /admin/endpoints/{id}/model-capabilities` tells, for each of a connection's models, what it can do (pictures, tools, thinking), so the page can show it. Access: as S-16.26.
+**Inputs.** The connection.
+**Outputs.** Each model's abilities.
+**Errors.** As S-16.46.
+**Related.** S-16.46.
+
+### S-16.48 Testing a connection
+
+**Status:** planned, not yet built
+**What it does.** `POST /admin/test-endpoint` tries an address, protocol and key without saving anything, and tells the owner at once whether they work, with a readable reason when they don't (S-16.43). Access: as S-16.26.
+**Inputs.** An address, a protocol and a key.
+**Outputs.** Whether the connection works.
+**Errors.** None of its own; the result carries the provider's failure.
+**Related.** S-16.24, S-16.43.
+
+### S-16.49 Headers some providers ask for
+
+**Status:** planned, not yet built
+**What it does.** Providers that ask callers to identify themselves with extra headers (OpenRouter, for one) get them without the owner writing them.
+**Inputs.** The connection's provider.
+**Outputs.** The extra headers sent.
+**Errors.** None.
+**Related.** S-16.1, S-16.6.
+
+### S-16.50 Chats through OpenAI's Responses API per connection
+
+**Status:** planned, not yet built
+**What it does.** A connection can be set to send its chats through OpenAI's newer Responses API, which some newer OpenAI models need; callers still use chat completions.
+**Inputs.** The connection's setting.
+**Outputs.** Chats sent as Responses requests, replies translated back.
+**Errors.** As S-16.21.
+**Related.** S-16.6, S-16.21.
+
+### S-16.51 Thinking style and reply length per connection
+
+**Status:** planned, not yet built
+**What it does.** The owner can set, per connection, how much the models think and how long their replies may be, used when a request does not say.
+**Inputs.** The connection's settings.
+**Outputs.** Those values in requests that leave them out.
+**Errors.** None of its own.
+**Related.** S-16.8.
+
+### S-16.52 A provider for one request without saving it
+
+**Status:** planned, not yet built
+**What it does.** A program holding the key can name a provider's address and key in one request and use it for that request only; nothing is saved.
+**Inputs.** The request's provider details.
+**Outputs.** The provider's reply.
+**Errors.** As S-16.21; the address check (S-16.24) applies.
+**Related.** S-3.6, S-16.21, S-16.24.
+
+### S-16.53 Providers' thinking markers kept between turns
+
+**Status:** planned, not yet built
+**What it does.** The hidden markers Gemini and Anthropic attach to a model's thinking and tool calls are kept and sent back in later turns, so agents can go on using tools with those providers.
+**Inputs.** The providers' replies and the next request.
+**Outputs.** The markers carried between turns.
+**Errors.** None of its own.
+**Related.** S-16.15 to S-16.20.
+
+### S-16.54 Thinking kept apart from the answer in providers' replies
+
+**Status:** planned, not yet built
+**What it does.** Thinking that a provider's reply mixes into its answer is split off into `reasoning_content`, as for local models (S-6.17), so apps show it apart from the answer.
+**Inputs.** The provider's reply.
+**Outputs.** Thinking and answer apart.
+**Errors.** None of its own.
+**Related.** C-4.2, S-6.17.
