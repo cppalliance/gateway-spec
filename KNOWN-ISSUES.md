@@ -152,7 +152,7 @@ These are the Gateway's own behavior as SPEC.md describes it. They are not bugs 
 
 - **Related:** S-3.8, S-3.9, S-3.21, S-20.4, S-20.36, S-21.2, C-8.4
 - **What it is:** Workshop's proxy forwards only the bearer key, so the Gateway cannot tell the owner's Settings panel inside Workshop from any program with the key. In the panel, real paths show as location codes (and empty file paths), downloads and Discover get no saved Hugging Face token (gated repos refused), the public address cannot be turned on, the log viewer and the request monitor do not work (the owner's decision: Settings page's sign-in cookie only; they work in a browser opened from the tray), and "Show in Explorer" does not work for a file without a repo. Workshop's proxy also adds the Gateway's own key (scope `admin`) to every `/admin/` call, so anything that can reach Workshop's proxy bypasses key scopes, and the change log records the panel as the Gateway key, not the page.
-- **Rewrite:** Kept as specified (owner question 10). A tighter Workshop-side bridge is Workshop's work.
+- **Rewrite:** Kept as specified (the owner's decision: inside Workshop's panel the page counts as a program holding the key; everything works in a browser opened from the tray). A tighter Workshop-side bridge is Workshop's work.
 
 ### K-20 An open Settings page stops working after a restart
 
