@@ -279,7 +279,7 @@ Walks through folders (S-19) never enter `.studio_links`, Unsloth Studio's folde
 The Gateway searches only folders the owner configured and the app folders SPEC section 19 names; it never walks a whole drive or the whole home folder.
 
 ### R-58 Deleting
-The Gateway deletes only inside its own models folder and its own working folders (S-19.26). It never deletes from the Hugging Face cache, other apps' folders (LM Studio, Ollama, Hermes, oMLX), scan folders or folders the owner chose for downloads. "Clear" empties only the Gateway's own caches, never another program's (S-19.34, the owner's decision).
+The Gateway deletes only inside its own models folder and its own working folders (S-19.26), plus, by Remove from disk, the versions it downloaded itself into folders the owner chose (each version's own files and download record, the owner's decision, S-19.24). It never deletes from the Hugging Face cache, other apps' folders (LM Studio, Ollama, Hermes, oMLX), scan folders, or anything else in folders the owner chose for downloads. "Clear" empties only the Gateway's own caches, never another program's (S-19.34, the owner's decision).
 
 ### R-59 Stopping processes
 The Gateway stops only processes it started itself, known from its own record of them (S-1.14) and matched by that record, never by program name. It never stops Unsloth Studio's processes or another app's model servers.
