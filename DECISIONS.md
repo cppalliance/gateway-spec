@@ -1,0 +1,536 @@
+# The owner's decisions
+
+This file holds the owner's decisions for the new Gateway, in the owner's own words. [SPEC.md](SPEC.md) says what the Gateway does, [COMPATIBILITY.md](COMPATIBILITY.md) what every Runvil program relies on, [ENHANCEMENTS.md](ENHANCEMENTS.md) Vinnie's additions and [REQUIREMENTS.md](REQUIREMENTS.md) the rules for the builder; where they mention "the owner's decision", this file has the words.
+
+## How to read this file
+
+- Each decision has an ID `D-<n>`, numbered through the whole file. IDs are never reused; a later decision adds a new number.
+- **Text in a quote block is the owner's, word for word.** Line breaks are joined; nothing else is changed. Where only part of a sentence or list is quoted, the left-out part is marked `[...]`. Each quote gives its date and its item number in the owner's log of instructions (kept with the earlier proof of concept, which the builder never sees).
+- Where a later instruction of the owner's changed an earlier one, only the version that wins is quoted.
+- **"Conductor's summary"** marks text that is *not* the owner's words: a plain statement of what the decision means for the new Gateway, written by the spec's conductor. Where the two seem to differ, the owner's words win, and the builder asks the owner (R-5).
+- Terms used in the conductor's text: "Studio" is the program the earlier proof of concept was modeled on; "the earlier proof of concept" is the owner's private first-pass port; "the existing Gateway" is `cppalliance/runvil-gateway` (C-16.3). In the owner's quotes, the earlier proof of concept appears by its own name or as "this project".
+- Some quotes name the earlier proof of concept, Studio's folders or files, or other inside details. They are kept unchanged, as the owner asked, and listed in [part 6](#6-flagged-for-rewording) for the owner to reword.
+
+Contents: [1. Standing rules](#1-standing-rules) · [2. Deliberately different from Studio](#2-deliberately-different-from-studio) · [3. Decisions for the rewrite](#3-decisions-for-the-rewrite) · [4. Settled by the conductor](#4-settled-by-the-conductor-the-owner-may-overrule) · [5. Open questions](#5-open-questions-for-the-owner) · [6. Flagged for rewording](#6-flagged-for-rewording)
+
+---
+
+## 1. Standing rules
+
+### D-1 How this file is written
+2026-11-15, item 65:
+> DECISIONS.md: my decisions in my own words, including the "deliberately different from Studio" list and my standing rule ("I want answers that match Studio, but I don't want to make design decisions that could be layered on later once the software is done, unless they are must-haves from Vinnie"). Use my exact words. If any of my words describe Studio's or gateway-poc's internals, don't edit them: flag them for me to reword.
+
+### D-2 Match Studio, without extra design
+2026-11-14, item 60 (the owner's standing rule):
+> I want answers that match Studio, but I don't want to make design decisions that could be layered on later once the software is done, unless they are must-haves from Vinnie.
+
+> Anything extra goes on the planned list instead of being built.
+
+> Follow my standing rule: match Studio, and put anything extra on the planned list.
+
+*Conductor's summary:* the new Gateway does what the spec describes and nothing more; anything else useful goes on the "later" list, not into the first release, unless Vinnie names it as a must-have (R-3).
+
+### D-3 The priority order
+2026-11-15, item 66:
+> following my priority order (compatibility first, then Studio plus Vinnie's wish list, and no weight for the existing Gateway's behavior)
+
+*Conductor's summary:* compatibility with every Runvil caller (COMPATIBILITY.md, including "The owner's answers") comes first; then the behavior in SPEC.md and Vinnie's wish list (ENHANCEMENTS.md); the existing Gateway's own behavior counts for nothing where no Runvil program depends on it (R-2).
+
+### D-4 What matches Studio most closely
+2026-11-13, item 48:
+> I want to do what matches Studio most closely.
+
+2026-11-13, item 49:
+> My decision "I want to do what matches Studio most closely" still applies to everything else.
+
+2026-11-13, item 53:
+> Match Studio most closely unless my decisions say otherwise.
+
+*Conductor's summary:* where the owner's other decisions don't say otherwise, the behavior follows Studio's as closely as the spec can describe it. "Everything else" in item 49 means everything except the password sign-in (D-22).
+
+### D-5 Plain language
+2026-11-10, item 1 (repeated at the start of most later instructions):
+> I'm not a developer, so explain anything you need from me in plain language.
+
+### D-6 The owner's own words come first
+2026-11-11, item 20:
+> Read docs/PROMPTS.md along with PROGRESS.md. My words there outrank any summary of them. Where I later changed an instruction, the later one wins.
+
+*Conductor's summary:* for the new Gateway, this file holds the owner's words; they outrank any summary of them, including the conductor's summaries here and the other documents.
+
+### D-7 Never delete from the Hugging Face cache
+2026-11-10, item 4:
+> Approved. One addition: don't modify, delete, or stop anything belonging to my existing Unsloth Studio install (~/.unsloth) or its running processes, and never delete files from the Hugging Face cache. Only stop or clean up processes this project started itself.
+
+2026-11-11, item 11:
+> Never delete files from the Hugging Face cache.
+
+2026-11-11, item 24:
+> 2. Keep my rule: never delete from the Hugging Face cache. Mark Studio's cache-deleting features "deliberately different" in INVENTORY.md.
+
+*Conductor's summary:* the new Gateway reads the Hugging Face cache but never deletes, clears or changes anything in it, from any route, page or command; its tests never touch the real cache (R-41).
+
+### D-8 Never touch other apps' folders or the owner's Studio install
+2026-11-11, item 11:
+> Never modify, delete, or stop anything belonging to my Unsloth Studio install (~/.unsloth) or its processes. Only stop processes this project started.
+
+2026-11-13, item 55:
+> Reminder for all helpers: a helper just listed the contents of ~/.unsloth. My rule is never to touch that folder, including reading or listing it.
+
+2026-11-15, item 65:
+> (my rule: no deleting in other apps' folders)
+
+*Conductor's summary:* the new Gateway never deletes anything in another app's folders (LM Studio, Ollama and the like, and scan folders), and never reads, lists, changes or runs anything in Studio's own install folder or touches its processes.
+
+### D-9 Only stop processes the program started
+2026-11-10, item 4:
+> Only stop or clean up processes this project started itself.
+
+*Conductor's summary:* the new Gateway stops, or cleans up after, only processes it started and recorded itself (its model servers and helpers), never any other program's.
+
+### D-10 Tests use temporary folders only
+2026-11-11, item 18:
+> Tests use only temporary folders, never the project's real folders.
+
+2026-11-11, item 25:
+> This is the second time a test used the real state folder. Please add a safeguard so it can't happen again: for example, have tests fail outright if they would touch the project's real state or models folders, plus a check that every test passes its own temporary folders.
+
+2026-11-15, item 65:
+> Tests use temporary folders only, with the safeguard as a concrete rule.
+
+*Conductor's summary:* every test works in its own temporary folders; a safeguard built into test builds makes a test fail outright if it would touch the program's real folders (R-40 to R-43).
+
+### D-11 Never run the fast and real test suites at the same time
+2026-11-11, item 32:
+> Add "don't run the fast and real test suites at the same time" to How testing works.
+
+2026-11-15, item 65:
+> Never run the fast and real test suites at the same time.
+
+### D-12 Intermittent test failures are recorded, not just rerun
+2026-11-12, item 34:
+> If any test fails intermittently (fails once, then passes), don't just rerun it: record which test, what it printed, and what else was running, in PROGRESS.md under Problems.
+
+*Conductor's summary:* in the new Gateway's repository, such a failure is recorded with the test, its output and what else was running (R-45), not just rerun.
+
+### D-13 Online providers need the API key
+2026-11-11, item 24:
+> 1. Fix the weak spot (saved provider keys usable without an API key) first, as a bug fix, with a test.
+
+2026-11-12, item 43 (the part that still stands):
+> while outside apps still need the API key for providers, downloads, /slots, /metrics, and choosing the embedding model.
+
+*Conductor's summary:* a request without the Gateway's key can never use a saved provider key. In the new Gateway this is covered by D-47: programs without the key reach only chat, the model list and web search, and keyless chat is for local models only, so chat with an online model needs the key (S-3.2, S-3.7).
+
+### D-14 The public address through Cloudflare
+2026-11-11, item 24:
+> The Cloudflare public address: off by default, refuses to start without an API key, and never turned on in tests.
+
+### D-15 Test downloads
+2026-11-14, item 60:
+> You may download a test model of up to 3 GB without asking: check for at least 5 GB free first, use a temporary folder, delete it afterward, and confirm it's gone.
+
+*Conductor's summary:* given to the sessions that built the earlier proof of concept; REQUIREMENTS.md reuses the same numbers for the new Gateway's tests (R-44), which is open question 46.
+
+### D-16 When to stop and ask the owner
+2026-11-14, item 60:
+> Stop and ask me, in plain language, before going on if: my standing rule doesn't settle a decision; something could change my own install, files or settings; a download is over 3 GB; a helper is blocked or fails twice at the same thing.
+
+---
+
+## 2. Deliberately different from Studio
+
+Studio features the new Gateway does on purpose differently, by the owner's decision. Each gives the owner's words, then the conductor's one-line statement of what the new Gateway does.
+
+The owner's decision that kept four of them (unknown names, settings kept to the file, deleting in other folders, desktop sign-in), 2026-11-11, item 26:
+> For the four decisions, keep the earlier choice on all of them and mark them "deliberately different" in INVENTORY.md.
+
+### D-17 The Hugging Face cache is never deleted from
+Owner's words: D-7 (items 4, 11 and 24).
+*Conductor's summary:* Studio can delete models from the Hugging Face cache and clear it; the new Gateway never deletes from or clears it (S-19.26, S-19.38).
+
+### D-18 Unknown model names answer "not found"
+Owner's words: item 26, quoted above.
+*Conductor's summary:* Studio answers a request naming an unknown model with the model it has loaded; the new Gateway answers 404 `model_not_found`, so typing mistakes show and online model names stay apart (S-9.15).
+
+### D-19 Three settings changed only by editing the file
+Owner's words: item 26, quoted above.
+*Conductor's summary:* Studio lets its signed-in owner change the llama.cpp folder, the Hugging Face address and keyless access while running; in the new Gateway they change only by editing `gateway.toml` by hand (`[local] cache_dir`, `[hf] base_url`, `[server] trust_loopback`, S-2.11), because programs holding the key could otherwise make the Gateway run another program, send the Hugging Face token elsewhere, or open keyless access.
+
+### D-20 No deleting models in other folders
+Owner's words: item 26, quoted above, and D-8 (item 65: "no deleting in other apps' folders").
+*Conductor's summary:* Studio can delete models in other folders; the new Gateway never deletes in scan folders or other apps' folders (LM Studio, Ollama and the like) (S-19.26).
+
+### D-21 No desktop app sign-in
+Owner's words: item 26, quoted above.
+*Conductor's summary:* Studio's sign-in for desktop apps is not built.
+
+### D-22 No password sign-in
+2026-11-13, item 49:
+> Studio's password sign-in is a part of Studio I've chosen not to copy; whether the clean-room version has a sign-in will be decided there.
+
+*Conductor's summary:* decided for the rewrite by D-48 (item 66, decision 5): no password sign-in; the owner's pages get in only through the sign-in link the tray opens (S-3.3).
+
+### D-23 Adapter paths on other computers are refused
+2026-11-14, item 60:
+> Item 2: keep refusing adapter paths on other computers (a security fix: Windows could send my login details to that computer).
+
+*Conductor's summary:* an adapter (or any other file or folder) named by a network or device path is refused before anything opens it, wherever it comes in (S-15.3).
+
+### D-24 A tighter memory limit for pictures
+2026-11-14, item 60:
+> Item 15: keep the tighter memory limit for pictures (a safety fix: Studio's limit could freeze my 16 GB laptop).
+
+*Conductor's summary:* picture conversions from all requests together share one budget of 2 GiB of memory; the rest wait their turn (S-14.26).
+
+### D-25 "Clear" never empties other programs' caches
+Owner's words: D-42 (item 65, item 12).
+*Conductor's summary:* Studio's Clear button empties other programs' caches by default; the new Gateway's Clear empties only its own caches (S-19.38).
+
+---
+
+## 3. Decisions for the rewrite
+
+### 3.1 What the rewrite is
+
+### D-26 Why there is a clean-room repository
+2026-11-11, item 15:
+> Standing rule for this repo from now on: gateway-poc only gets features modeled on Unsloth Studio, plus bug fixes. Our own ideas (mine, Vinnie's, UI layout changes) go to the clean-room repo instead.
+
+2026-11-11, item 16:
+> 1. Keep two separate documents: a behavior spec of gateway-poc, and a design for Vinnie's enhancements (admin API, generated docs, agent tools). The clean-room repo builds both from the start, and includes tests proving every behavior in the spec still works. 2. Before the clean-room builder sees the enhancement design, remove every description of how Unsloth Studio works internally, so only "what to build" crosses the wall.
+
+*Conductor's summary:* the new Gateway builds both SPEC.md and ENHANCEMENTS.md from the start, with tests proving every behavior (R-35).
+
+### D-27 The wall
+2026-11-15, item 65:
+> We're starting the clean-room rewrite. Your job is to write the spec: the only thing that crosses the wall to a builder who will never see gateway-poc or Unsloth's code. Describe WHAT to build, never HOW gateway-poc or Studio does it.
+
+> Strip every description of Studio's or gateway-poc's internals: no file names, function names, code, library internals, or line counts from either. Standard public interfaces (OpenAI, Anthropic and llama-server formats) and the existing Runvil Gateway's interface are fine.
+
+> Data copied from Studio (for example recommended settings per model family) needs each value's original source from the model makers. Flag any value whose only source is Studio.
+
+### D-28 Compatible with every Runvil caller
+2026-11-15, item 65:
+> The rewrite will be the Gateway for Runvil Workshop. It must be as compatible as possible with the existing Gateway (github.com/cppalliance/runvil-gateway). Almost every part of Runvil talks to the Gateway, and every one of those connections must keep working unchanged.
+
+### D-29 Everything Studio's server has, with Vinnie's additions
+2026-11-11, item 11:
+> Vinnie wants Gateway to have everything Unsloth Studio has, and he has said he'd be happy to copy Unsloth's configuration system exactly if it just works.
+
+2026-11-11, item 23:
+> Vinnie wants everything Studio's server has, except what his assessment says to skip.
+
+> He specifically wants Studio's one-click SGLang setup, including WSL on Windows.
+
+2026-11-10, item 1 (the scope of the first pass):
+> Skip training, export, image/video/audio generation, the chat UI, and Studio's agent features (tool loop, web search, code execution, MCP, RAG).
+
+2026-11-15, item 65:
+> ENHANCEMENTS.md: Vinnie's enhancements from his assessment (https://github.com/cppalliance/runvil-design/blob/master/research/2026-11-09-port-unsloth-gateway.md): the complete admin API, docs generated from code, and agent tools. Behavior only.
+
+*Conductor's summary:* the skipped features are Studio's own agent features. The Gateway's web search route stays, because the Harness client uses it (C-6) and compatibility comes first (D-3). SGLang's one-click setup is in the spec as planned, not yet built (section 22).
+
+### D-30 What is built and what is planned
+2026-11-15, item 64:
+> I'm stopping the port after Sprint 4.9.1 and starting the rewrite today. Sprints 4.10 and 4.11 won't be built in gateway-poc; their features go into the spec as planned, not yet built.
+
+2026-11-15, item 65:
+> Tag each one: "built and tested with a real model", "built, tested with the fake server only", "built, untested", or "planned, not yet built" (Sprints 4.10 and 4.11, Studio's log viewer page, SGLang, vLLM, AMD, the paid-key features, and the Studio features on the planned list). For planned items, describe the behavior the user sees, nothing more. For items 10, 12 and 13, describe my decision, not gateway-poc's current behavior, and tag them "planned, not yet built".
+
+> QA.md: everything untested, mapped to spec IDs.
+
+> KNOWN-ISSUES.md: known bugs and limits, kept separate from the behavior spec.
+
+*Conductor's summary:* the online-provider extras, several named keys, request-origin checks, shutdown from the page, favourites, home-network access, the Cloudflare address and the log viewer page are in SPEC.md as "planned, not yet built"; so are SGLang, vLLM, AMD and the features that need paid keys.
+
+### 3.2 Rules for the builder
+
+All 2026-11-15, item 65 (the owner's list for REQUIREMENTS.md). The other two rules in that list (temporary folders; the fast and real suites never at once) are D-10 and D-11.
+
+### D-31 Language, framework, license and conventions
+> Written in Rust, using the same framework (axum), the same kinds of libraries, the same license (Boost Software License 1.0) and the same conventions as the existing Gateway, so the two can fit together or merge later. The builder may read the runvil repos to match their interfaces and conventions (for example runvil-harness's AGENTS.md).
+
+### D-32 Compatibility, with tests
+> Everything in COMPATIBILITY.md must keep working unchanged, with tests for each item. Passing harness-gateway-client's own tests against the rewrite is a must.
+
+### D-33 Library licenses
+> Every library's license must suit the Boost Software License 1.0.
+
+### D-34 llama.cpp builds
+> llama.cpp builds come from llama.cpp's official releases, not Unsloth's.
+
+### D-35 Nothing copied
+> No AGPL code and nothing copied from gateway-poc or Unsloth.
+
+### D-36 The owner approves how the code is organized
+> The builder proposes how to organize the code for my approval before coding.
+
+### D-37 A test for every ID
+> Every spec ID gets at least one test.
+
+### D-38 The Settings page starts from the owner's design
+> The UI starts from my original gist (https://gist.github.com/cprevatte/f57166942926204739650e1d0d6c20c8), with the list of security fixes it needs.
+
+### D-39 The owner's laptop
+> My Windows laptop's details: Intel Arc 140V, 16 GB RAM.
+
+### 3.3 The four open items (2026-11-15, item 65)
+
+The owner's answer, whole:
+> item 9, nothing touches my existing install, and the rewrite matches Studio; item 10, match Studio; item 12, "clear" empties the program's own caches as Studio does, but never other programs' caches (my rule: no deleting in other apps' folders); item 13, match Studio.
+
+### D-40 The owner's existing llama.cpp install (item 9)
+> item 9, nothing touches my existing install, and the rewrite matches Studio
+
+*Conductor's summary:* nothing replaces, updates or deletes an existing llama.cpp install except an update the owner starts. When an install's record does not say whether its build was picked by hand or automatically, an update treats the build it names as chosen and keeps it, as Studio does (S-13.19, S-13.20).
+
+### D-41 A download folder inside the program's own models folder (item 10)
+> item 10, match Studio
+
+*Conductor's summary:* a download folder chosen inside the program's own models folder is accepted and remembered, so the model downloaded there is listed (S-18.24). Planned, not yet built.
+
+### D-42 "Clear" (item 12)
+> item 12, "clear" empties the program's own caches as Studio does, but never other programs' caches (my rule: no deleting in other apps' folders)
+
+*Conductor's summary:* Clear may empty only the program's own caches (for example its downloaded models, when the owner ticks them, and its working files), never other programs' caches, never the Hugging Face cache, never other apps' folders. It asks first and lists what will be deleted (S-19.34, S-19.38). Planned, not yet built.
+
+### D-43 Updating a model in a folder the owner chose (item 13)
+> item 13, match Studio
+
+*Conductor's summary:* a chosen download folder holds each version in its own subfolder, so an update puts the new version beside the old one and replaces nothing (S-18.25). Planned, not yet built.
+
+### 3.4 Decisions for the spec (2026-11-15, item 66)
+
+The conductor's report on COMPATIBILITY.md offered 12 decisions, each with a recommendation, and three items it would do "unless you say otherwise". The owner's answer:
+> Go with your recommendations for decisions 1, 3, 4, 5, 6, 8, 10 and 12, and your three "unless you say otherwise" items. Changes to the other four, following my priority order (compatibility first, then Studio plus Vinnie's wish list, and no weight for the existing Gateway's behavior):
+
+D-44 to D-58 follow the decisions' numbers. For the eight accepted decisions and the three accepted items, the owner's words are the sentence above, and what follows each heading is the **conductor's summary** of what was accepted, not the owner's words. For decisions 2, 7, 9 and 11 the owner's own words are quoted.
+
+### D-44 Decision 1: the settings file
+*Conductor's summary (accepted recommendation):* the new Gateway keeps reading today's `gateway.toml`, `gateway.state.toml` and `.env` (C-12.1 to C-12.3), and its new settings are added to that same file format.
+
+### D-45 Decision 2: settings are staged, reviewed, then applied
+2026-11-15, item 66:
+> 2. Settings use Vinnie's stage, review, then apply, since his wish list asks for it. Loading and unloading models stays instant, like Studio. Saved keys are never shown again.
+
+*Conductor's summary:* a settings change is staged, shown for review, and takes effect only when applied (section 2 of SPEC.md, E-1.15, E-1.16); loading and unloading a model takes effect at once; no route or page ever shows a saved key again, and keys typed on the page are stored encrypted.
+
+### D-46 Decision 3: profiles
+*Conductor's summary (accepted recommendation):* a profile is the set of models loaded at start-up; models can still be loaded and unloaded while the Gateway runs (C-7, C-12.2).
+
+### D-47 Decision 4: programs on this computer without a key
+*Conductor's summary (accepted recommendation):* programs on this computer that send no key are admitted by default, but only to chat (every model-round route), the model list and web search, plus `GET /health` and loading the `/config/` page. Every other route needs the key or the Settings page's sign-in cookie (C-10.2 as changed in COMPATIBILITY.md, S-3.2).
+
+### D-48 Decision 5: how the owner's pages get in
+*Conductor's summary (accepted recommendation):* the owner's pages get in only through the sign-in link the tray opens (`/auth?key=...` and its cookie, C-8.3, S-3.3). There is no other way in: no password sign-in and no separate pass for the pages.
+
+### D-49 Decision 6: the Settings page
+*Conductor's summary (accepted recommendation):* the Settings page is built from the owner's gist, served at `/config/`, with Workshop's panel mode and bridge (C-8.1 to C-8.4); it calls only `/admin/...` routes.
+
+### D-50 Decision 7: names in one style
+2026-11-15, item 66:
+> 7. No name-by-name decisions: rename every route and setting name taken from Studio into the existing Gateway's style (my decision: all in one style). Nothing may say "Unsloth": the X-Unsloth-HF-Token header gets a new name too.
+
+*Conductor's summary:* every route, setting, header, field and environment variable that came from Studio has a new name in the existing Gateway's style (management routes under `/admin/`); SPEC.md uses only the new names.
+
+### D-51 Decision 8: the model list
+*Conductor's summary (accepted recommendation):* `/v1/models` lists only the models ready to answer now, with the contract's fields (C-5); every model on the computer appears on the Settings page instead (an `/admin/` library route).
+
+### D-52 Decision 9: existing Gateway routes no Runvil program uses
+2026-11-15, item 66:
+> 9. Keep rerank (Vinnie names it as a Gateway strength). Put speech relay, batch transcription, cache download and restart on the "later" list, per my standing rule.
+
+*Conductor's summary:* kept: embeddings (C-15.1) and rerank (C-15.2). On the "later" list, not in the first release: speech output and voices (C-15.3), batch transcription (C-15.4), the cache download (C-15.5) and restart (C-15.6). Live transcription, which Workshop uses, is kept (C-9).
+
+### D-53 Decision 10: the Harness client's tests
+*Conductor's summary (accepted recommendation):* the new Gateway has its own test set that drives the real Harness client against it, covering C-4, C-5 and C-6; the client's own tests are also run unchanged (C-17.1).
+
+### D-54 Decision 11: start new, without copying the existing Gateway
+2026-11-15, item 66:
+> 11. Start new, as I decided. In my words: the builder "can reference the gateway code, but should not copy the code, because it could be a pile of AI slop that we don't want to perpetuate." Put that in DECISIONS.md and REQUIREMENTS.md.
+
+*Conductor's summary:* the new Gateway is written from scratch. The builder may read the existing Gateway's code (and the other `runvil` repositories) to match interfaces and conventions, but copies none of it; the shapes, names and formats COMPATIBILITY.md fixes are matched exactly, with fresh code (R-4).
+
+### D-55 Decision 12: an empty key
+*Conductor's summary (accepted recommendation):* an empty key is never allowed; the Gateway always has a non-empty key, made at first run if none is configured.
+
+### D-56 "Unless you say otherwise": online-provider extras
+*Conductor's summary (accepted):* the Runvil cloud model sheet (C-14) is built; Studio's provider catalogue, prices and suggested models are "planned, not yet built" beside it.
+
+### D-57 "Unless you say otherwise": request fields
+*Conductor's summary (accepted):* request fields the model server doesn't know are left out of requests to local models; requests to online providers pass every field through unchanged (S-5.13).
+
+### D-58 "Unless you say otherwise": the first version number
+*Conductor's summary (accepted):* the first release's version is at least 0.3.1, the minimum Workshop accepts (C-13.3); the exact number is decided at release.
+
+### 3.5 Earlier decisions about behavior that carry into the rewrite
+
+### D-59 Requests and replies
+2026-11-12, item 38:
+> - Field order: requests must keep the order the app sent. Add a test that checks order, since comparing data alone can't catch this.
+> - Control words: follow Studio and clean up only the words the particular model uses.
+> - A tool call followed by an explanation: only repair when the whole reply is the call, as the Behavior description says. Don't turn tool calls inside code examples into real calls.
+> - "Message too long": only for llama-server's actual too-long errors.
+> - Word probabilities (logprobs) [...]: follow Studio and refuse with a clear error, never silently ignore them. "Shorten from the middle" on an ordinary chat: follow Studio.
+> - Downloads: require the API key, matching the embedding-model rule.
+
+The left-out words in the logprobs line are about several answers, which D-60 replaced.
+
+### D-60 Several answers in one reply
+2026-11-12, item 40:
+> - Several answers (n): change to Studio's behavior. Allow several answers where Studio does (a plain chat that isn't streamed) and refuse with a clear error everywhere else.
+
+### D-61 Models named by where their file sits
+2026-11-14, item 62:
+> Match Studio exactly.
+
+*Conductor's summary:* the question was how to name models found in folders (scan folders, chosen download folders, LM Studio, Hermes): such models are listed by their file's name for everyone, and programs using the key see codes instead of file locations elsewhere.
+
+### D-62 Video, and phone audio and photo formats
+2026-11-14, item 60:
+> Item 6: video stays left out.
+
+> Item 8: put off phone audio and photo formats; list them as planned.
+
+*Conductor's summary:* shrinking video clips is not built (on the "later" list); recordings in phone formats (Opus and the like) and HEIC and AVIF photos are "planned, not yet built".
+
+---
+
+## 4. Settled by the conductor (the owner may overrule)
+
+**These are not the owner's words.** The conductor settled them from the owner's rules above on 2026-11-15, while the spec was written; the owner may overrule any of them. Copied from the conductor's notes.
+
+- **D-63** "Chat" for keyless programs on this computer means every model-round route (chat completions and its token count, old-style completions, Anthropic messages and token counting, Responses, tokenize, detokenize), the model lists and `/props`; embeddings and rerank need the key (S-3.2).
+- **D-64** "Prove it's the real server" works without the key, from this computer only (S-3.17).
+- **D-65** The models folder is its own setting, `[local] models_dir`, changeable from the Settings page; the llama.cpp folder (`[local] cache_dir`) stays hand-edit only (S-2.11, S-2.16).
+- **D-66** The old test page at `/` goes on the "later" list; the Settings page replaces it (S-20.44).
+- **D-67** A model's `context` may be left out of gateway.toml; the Gateway then picks the size, and `/v1/models` always reports a `context` above 0 (S-11.4).
+- **D-68** Error statuses follow the contract's table where it has a row; otherwise a status the Harness client reads the same way (for example "not ready yet" as 503 with `Retry-After`) (S-4.19, S-10.28).
+- **D-69** Reply field names are snake_case.
+- **D-70** A folder given with `--scan-dir` counts for that run only and is never written to gateway.toml (S-1.5, S-19.15).
+- **D-71** The model server program is looked for only in the configured path, `RUNVIL_LLAMA_SERVER`, the program's own llama.cpp folder and `PATH`, never in another app's install folder (S-13.1).
+- **D-72** The Settings page's stop button shows only when the page is opened in a browser, not in Workshop's panel (Workshop has its own Quit) (S-1.26, S-20.28).
+- **D-73** A profile naming more local models than `max_loaded_models` makes the configuration invalid (S-1.2, S-2.4).
+- **D-74** Files the program writes for itself go under `~/.runvil` (`run/gateway.children.json`, `runtime/`, `logs/llama-<name>-<port>.log`) (S-1.12, S-1.14, S-2.16).
+- **D-75** Speed lines for SGLang and vLLM models go on the "later" list (owner's standing rule: no extras) (S-22.23).
+- **D-76** The existing Gateway's `GET /admin/model-info?path=` form goes on the "later" list (S-9.17).
+
+---
+
+## 5. Open questions for the owner
+
+**Open: not decided.** Until the owner answers, SPEC.md describes what it says "as written", and the builder asks before relying on it. Questions 1 to 36 were gathered on 2026-11-15 from every SPEC.md section's notes, duplicates merged; questions 37 to 47 came from writing ENHANCEMENTS.md and REQUIREMENTS.md afterwards. "As written" is what the documents say now.
+
+**Settings and the Settings page**
+1. *Favourites.* Starring a favourite model is a setting, so it shows only after Apply. Fine, or should starring save at once, like loading a model? (S-2.30, S-20.35)
+2. *Comments in gateway.toml.* Applying a change from the page rewrites gateway.toml, and comments in it are lost (the existing Gateway does the same). Accept, or keep comments (a "later" item)? (S-2.1, S-2.9) *(See also question 41: Vinnie's wish list asks to keep them, E-1.22.)*
+3. *.env from the page.* .env can no longer be edited on the page; keys typed there are stored encrypted instead. Fine? (S-2.3, S-2.13)
+4. *Old settings files.* An existing gateway.toml keeps loading, but models that leave out some settings get Studio's defaults instead of the current Gateway's (for example full-size conversation memory instead of compressed, automatic card placement instead of "99 layers"). Keep Studio's defaults (as written), or the current Gateway's for those keys? (S-11.1, S-11.4 to S-11.8)
+5. *"Use model" button.* The design's "Use model" / "In use" button on online models means nothing in the Gateway (every connected model is always available). Leave it out (as written), or give it a meaning such as favourite? (S-20.14)
+6. *Profiles.* The design gives profiles a description line and a sample profile of online models, but a profile holds only a name and local or speech models. Leave descriptions out and keep online models out of profiles (as written), or add a description setting later? (S-20.22)
+7. *Two fit marks.* The design's rough "fits" badge is used now and Studio's "fits on this computer" marks are planned. Should the planned marks replace the badge when built? (S-20.40)
+8. *Pictures from other sites.* Publisher pictures and pictures inside model cards load straight from Hugging Face or any https site, which tells those sites the computer's address and what is browsed. Keep (as written), or show only the page's own marks and turn card pictures into links? (S-3.13, S-20.16, S-20.29)
+9. *Secrets wording.* The page now says keys are "never shown again" instead of the design's "never exposed to any other process" (not true with one shared key). Fine? (S-20.23)
+
+**Access, keys and the Hugging Face token**
+
+10. *Workshop's panel counts as a program with the key.* Inside Workshop, the Settings panel's requests arrive with the key, so there it shows file locations as codes, downloads and Discover work without your saved Hugging Face token (gated repos refused), and the public address cannot be turned on. In a browser opened from the tray everything works. Accept, or treat every key holder on this computer as the owner for these? (S-3.8, S-3.9, S-3.21, S-20.4)
+11. *Public address.* It can be turned on only from the Settings page in a browser or by editing gateway.toml, never by a program with the key or from Workshop's panel. Fine? (S-3.21)
+12. *Load logs.* Studio lets only its signed-in page read the load logs; here the key or the sign-in cookie may (otherwise the log viewer would not work in Workshop's panel). Fine? (S-21.2)
+13. *Request monitor.* Any program with the key can read every conversation the monitor holds (the last 50, other programs' and online ones included), as with Studio's API keys. Accept until named keys exist, or keep the monitor to the page's sign-in cookie only (no screen uses it, so nothing in Workshop breaks)? (S-21.2, S-21.21, S-21.22)
+14. *Your saved Hugging Face token and programs.* Downloads from the download routes never lend programs your saved token, but two things still use it for a program with the key: asking whether a repo not on the computer is a vision model, and a load (load route or chat request) that must first download its model. Keep that (as written, as Studio does for loads), or make both follow the download routes' rule (no saved token for programs)? (S-3.8, S-9.18, S-18.13, S-10.30)
+15. *Changing a provider connection's address.* Any program with the key can change a connection's address while keeping its saved key, so it could send your provider key to a server of its choosing. Make the address hand-edit or page-sign-in only (like the Hugging Face address), or leave it open to key holders (as written)? (S-16.27, S-2.11)
+
+**Requests to local models**
+
+16. *Extra sampling fields.* Local chats leave out llama-server's own extra fields (`grammar`, `mirostat`, `typical_p` and the like), as Studio does. Keep Studio's list (as written), or also let through fields llama-server itself knows? (S-5.13)
+17. *Clean-up for Claude Code and Codex.* The request clean-up (field list, control words, safe tool schemas, history tidying) covers OpenAI-style chats only; Anthropic and Responses requests reach llama-server with only the Gateway's own fields removed, while Studio cleans those too. Keep as built, or add it as planned? (S-5.31)
+18. *Two extra repair kinds.* Tool-call repair also turns Llama 3's `<|python_tag|>` text and a reply that is only a JSON call into calls, which Studio does not do for local models. Keep (they only call tools the app offered), or match Studio and drop them? (S-7.2)
+19. *Description of found models.* Models found on disk show an empty "description" to programs. Fine, or show something automatic (for example the name in the model's file)? (S-9.2)
+20. *Adapters in a load request.* Adapters named in a load request go to llama-server unchecked (as Studio does), so a wrong path is found only after other models were unloaded; adapters saved in a model's settings are checked first. Keep? (S-15.4, S-15.5)
+
+**Model data and names**
+
+21. *Recommended settings that differ from the model makers'.* Many of Studio's recommended values (for example Llama 3 at temperature 1.5) differ from the makers' own. Keep Studio's values, or use the makers' where they exist? (S-6.4 to S-6.6)
+22. *Values whose only source is Studio.* Every value marked "Flag: only source is Studio" stays unless you say otherwise (control words, schema limits, memory-formula numbers, time limits, log limits, hidden repos, the fit marks, and so on; listed per section below). Keep them all, or review some? The design's own ×1.2 fit badge and paste rules may also come from Studio's page. (sections 5 to 9, 12 to 15, 17 to 22)
+23. *A Hugging Face organisation named after Studio.* The default embedding model, two adapter rules, some hidden repos and two ModelScope renames use repos owned by an organisation named after the program the proof of concept copied. The spec keeps those names out and puts them in REQUIREMENTS.md. May SPEC.md name these repos directly (they are model addresses, not copied routes or settings), or keep them in REQUIREMENTS.md? (S-15.12, S-15.13, S-15.36, S-17.3, S-19.5)
+
+**llama.cpp**
+
+24. *Which releases "update available" follows.* Every build release (several a day, as written), or only the stable releases, installing the build each one names (fewer, better-tested updates)? (S-13.4)
+25. *First install from the page.* Only the command line can install llama.cpp the first time; the update and switch routes refuse when nothing is installed, so a Workshop user without a command line (or one upgrading from the existing Gateway) could not run local models. Let the update route do a first install too, or keep it to the command line? (S-1.6, S-13.20, S-13.25)
+26. *The existing Gateway's own CUDA build for the newest NVIDIA cards (`cuda-blackwell`).* It is not an official llama.cpp release, so it is not used. Keep that? (S-13.7)
+
+**Online providers**
+
+27. *Local servers as providers.* Address safety refuses addresses on this computer and the home network, but the built check allows them so Ollama and LM Studio work. Keep local servers allowed (for example only when written in gateway.toml), or refuse them as planned? (S-16.42)
+28. *Fixing fields some providers refuse.* That would change request fields, against your "pass through unchanged" decision. Leave it out (as written), or allow it later as a per-connection option? (S-16.2)
+29. *Emulated tools.* The existing Gateway's emulated tools for models without a tool list (`tool_dialect = "gemma3_tool_code"`) are accepted but ignored (on the "later" list). Fine? (S-16.2)
+
+**Models on disk**
+
+30. *Remove from disk in folders you chose for downloads.* As written it never deletes there (also inside the models folder, and also an older version kept beside a newer one); you delete those files yourself. Keep, or let Remove from disk delete there too? (S-18.24, S-19.19, S-19.26)
+31. *"Clear" for downloaded models.* It empties the whole models folder, including GGUF files and adapters you put there yourself (only folders you chose and models in use are kept), as Studio empties its whole models folder when ticked. Fine, or keep files you put there by hand? (S-19.34, S-19.38)
+32. *"Clear" for working files.* It also drops conversations saved when a model was unloaded for being idle. Fine? (S-19.38, S-10.18)
+
+**Other engines**
+
+33. *A full model with no engine chosen.* Load it on the only installed engine that can serve it, or wait for you to choose (as written)? (S-22.14)
+34. *Claude Code and Codex on engine models.* Should engine models also answer Anthropic messages and Responses, or is that for the "later" list (as written: refused)? (S-22.17)
+35. *FastFlowLM's licence.* The NPU engine has its own terms for commercial use (to be checked), and the Gateway would download and run it. Still wanted on those terms? (S-22.18)
+
+**Studio features that were never built and are on no planned list**
+
+36. Put any of these on the "later" list, or leave them out (as written)? Thinking special cases (Inkling's number scale, Muse Spark's levels, DeepSeek-V4's extra level, keeping earlier thinking for a thinking-off replay, small Qwen3.5/3.6 models thinking off by default) and operator settings that force a sampling value on every request (section 6); repair formats Studio uses only for its own built-in models (DeepSeek, GLM, Kimi, MiniMax, `<function name=...>`) (section 7); plain-chat touches (forcing `include_usage`, `top_k: -1` to 0, today's date in the system message without a key) (section 5); saving conversations on an explicit unload (section 10); `--kv-unified` with several slots, a checkpoint cap from the computer's memory, `iq4_nl` to `q4_0` on CUDA and AMD, the Linux memory-lock limit and about 30 more load fields (section 11); `--fit-target`/`--fit-ctx`, the Windows CUDA spill-over reserve, MTP layers in the estimate, a larger micro-batch and `--moe-cache-mib` with experts in RAM, `ROCR_VISIBLE_DEVICES` and clearing an inherited `LLAMA_ARG_DEVICE`, retries after architecture or signal crashes (section 12); rare picture formats Studio's library opens (TGA, PSD, PCX, SGI, ICNS, JPEG 2000 and others; HEIC and AVIF are already planned) (section 14); EAGLE-3 helpers, the helper's own memory format and card, DFlash's tensor-split rule, the "helper doesn't fit" downgrade, MTP heads in a repo's `MTP/` folder, removing helper files with Remove from disk, non-GGUF or local-path embedding models, document search (RAG), and the adapter listing's extra folder options (section 15); pinned ModelScope commits for 15 repos (section 17); model loads, unloads and downloads as rows in the request monitor, and per-account rows (section 21).
+
+**Vinnie's additions (ENHANCEMENTS.md)**
+
+37. *Agents' changes.* Agents' changes join the same "changes waiting to be applied" as yours, and you confirm them on the Settings page's Review (with "staged by agent key ..." on each line). Fine, or should each agent's changes be kept apart, to apply or discard separately? (E-1.15, E-3.4, E-3.6)
+38. *Agent tools off by default.* The agent tools are off until you turn them on in Settings, and no tool can apply a change or handle a key. Fine? (E-3.1, E-3.5)
+39. *What a read-only key can read.* A key with the `read` scope can read everything a read route shows, including recent conversations in the request monitor and the load logs. Fine, or keep those to `admin` keys? (E-1.17, E-1.18)
+40. *The pointer for coding agents.* `/llms.txt` needs the key, like every route outside your keyless list. Keep, or let programs on this computer read it without a key? (E-3.9)
+41. *Comments in gateway.toml, Vinnie's way.* Vinnie asks that applying keeps the comments and layout of gateway.toml (E-1.22); this answers question 2 his way. Keep it in?
+42. *Two more settings.* Vinnie asks for the log level and the cloud model sheet's address as settings (E-1.23); the environment variables still win when set. Keep, or move to the "later" list?
+
+**Rules for the builder (REQUIREMENTS.md)**
+
+43. *Copyright line.* The new Gateway's LICENSE names "The C++ Alliance, Inc." as in the existing Gateway (as written), or yours? (R-9)
+44. *MPL-2.0 libraries.* Allow them as the existing Gateway does, or keep "ask first" (as written)? (R-11)
+45. *Gemma 4 templates.* Fine for the builder to write them from Google's own template and Google's published fix (as written)? If Google's template license does not fit R-10, the builder asks you first. (R-62)
+46. *Downloads in tests.* At most 3 GB each and only with 5 GB free (your numbers from D-15, reused as written). Fine? (R-44)
+47. *Repos named after Studio.* Question 23 still decides whether the values in R-63 to R-67 may move into SPEC.md.
+
+---
+
+## 6. Flagged for rewording
+
+Quotes of the owner's in this file that name or describe the earlier proof of concept's or Studio's inside details. **The quotes above are unchanged**, as the owner asked (D-1); the owner may give new wording, which would replace the quote with a note of the date. Quotes that only say "match Studio", or name a Studio feature as a user sees it (for example "Studio's password sign-in" or "Studio's one-click SGLang setup"), are not listed.
+
+| # | Where | The words | What they name |
+|---|---|---|---|
+| 1 | D-1 (item 65) | "Studio's or gateway-poc's internals" | The earlier proof of concept by its name |
+| 2 | D-6 (item 20) | "Read docs/PROMPTS.md along with PROGRESS.md." | Two of the earlier proof of concept's files |
+| 3 | D-7 (item 4) | "my existing Unsloth Studio install (~/.unsloth)" | Studio's product name and its install folder |
+| 4 | D-7 (item 24) | "in INVENTORY.md" | A file of the earlier proof of concept |
+| 5 | D-8 (item 11) | "my Unsloth Studio install (~/.unsloth)" | Studio's product name and its install folder |
+| 6 | D-8 (item 55) | "the contents of ~/.unsloth" | Studio's install folder |
+| 7 | D-10 (item 25) | "the real state folder"; "the project's real state or models folders" | The earlier proof of concept's folder names (`state`, `models`) |
+| 8 | D-11 (item 32) | "to How testing works" | A section of the earlier proof of concept's progress file |
+| 9 | D-12 (item 34) | "in PROGRESS.md under Problems" | A file of the earlier proof of concept and its section |
+| 10 | Part 2 intro, used by D-18 to D-21 (item 26) | "in INVENTORY.md" | A file of the earlier proof of concept |
+| 11 | D-24 (item 60) | "Studio's limit could freeze my 16 GB laptop" | How much memory Studio allows (borderline: a Studio limit, seen from outside) |
+| 12 | D-26 (item 15) | "this repo", "gateway-poc only gets features modeled on Unsloth Studio" | The earlier proof of concept by name, and Studio's product name |
+| 13 | D-26 (item 16) | "a behavior spec of gateway-poc"; "how Unsloth Studio works internally" | The earlier proof of concept by name, and Studio's product name |
+| 14 | D-27 (item 65) | "never see gateway-poc or Unsloth's code"; "HOW gateway-poc or Studio does it"; "Studio's or gateway-poc's internals" | The earlier proof of concept by name, and Studio's maker |
+| 15 | D-29 (item 11) | "everything Unsloth Studio has"; "Unsloth's configuration system" | Studio's product name, and its configuration system |
+| 16 | D-29 (item 65) | "2026-11-09-port-unsloth-gateway.md" | Studio's maker, in the address of Vinnie's assessment |
+| 17 | D-30 (item 64) | "after Sprint 4.9.1"; "Sprints 4.10 and 4.11 won't be built in gateway-poc" | The earlier proof of concept by name, and its sprint numbers |
+| 18 | D-30 (item 65) | "(Sprints 4.10 and 4.11, ...)"; "not gateway-poc's current behavior" | The earlier proof of concept by name, and its sprint numbers |
+| 19 | D-34 (item 65) | "not Unsloth's" | Studio's maker |
+| 20 | D-35 (item 65) | "nothing copied from gateway-poc or Unsloth" | The earlier proof of concept by name, and Studio's maker |
+| 21 | D-50 (item 66) | "Nothing may say "Unsloth": the X-Unsloth-HF-Token header gets a new name too." | A Studio header name |
+| 22 | D-59 (item 38) | "as the Behavior description says" | The earlier proof of concept's behavior descriptions |
+
+**Unclear, not flagged:** in D-54 (item 66), "the gateway code" is read by the conductor as the existing Gateway's code (`cppalliance/runvil-gateway`), as REQUIREMENTS.md R-4 says. If the owner meant the earlier proof of concept, it would clash with D-27 and R-1 (the builder never sees it); the owner may want to reword it to say which.
