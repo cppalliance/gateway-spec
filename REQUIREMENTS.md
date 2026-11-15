@@ -294,7 +294,7 @@ While building and testing, the builder never reads, lists or searches `~/.unslo
 
 ## 11. Data the spec cannot carry
 
-These values carry another program's name, so SPEC.md leaves them out and points here. Each is still marked in SPEC.md as **Flag: only source is Studio (for the later legal check)** where it says so.
+These values carry another program's name, so SPEC.md leaves them out and points here (the owner's decision: the repos of the organisation named after that program, R-63 to R-67, stay here and do not move into SPEC.md). Each is still marked in SPEC.md as **Flag: only source is Studio (for the later legal check)** where it says so.
 
 ### R-62 The corrected Gemma 4 chat templates (S-6.20)
 - **The GGUF publisher.** The repositories that get a corrected template are `unsloth/gemma-4-<anything>-GGUF` (letter case ignored; a repository written without `org/` counts as `unsloth`'s).
