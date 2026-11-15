@@ -91,8 +91,8 @@ A request that would start a model server while step 6 is still running waits un
 
 ### S-1.5 Command-line option `--scan-dir`
 
-**Status:** built, tested with the fake server only
-**What it does.** Beside the contract's options (C-3.6), `--scan-dir <folder>` adds folders to look for models in at start-up. It may be given several times, and each value may hold several folders joined by the system's path separator (`;` on Windows, `:` elsewhere); empty parts are ignored. Each folder gets the same checks as a folder added from the Settings page (S-19) and is added to the scan folders; a folder already there is not added twice.
+**Status:** planned, not yet built (a folder given here used to be saved; it now counts for this run only)
+**What it does.** Beside the contract's options (C-3.6), `--scan-dir <folder>` adds folders to look for models in at start-up. It may be given several times, and each value may hold several folders joined by the system's path separator (`;` on Windows, `:` elsewhere); empty parts are ignored. Each folder gets the same checks as a folder added from the Settings page (S-19.15) and is added to the scan folders for this run only: it is never written to `gateway.toml` (S-2.2, S-19.15); a folder already there is not added twice.
 **Inputs.** `--scan-dir <folder>`, repeatable.
 **Outputs.** More scan folders, so their models are listed (S-19).
 **Errors.** A folder that fails a check is logged as `--scan-dir folder skipped: <reason>` and start-up continues. The option without a value stops the program before it serves, with `--scan-dir needs a folder` and the usage text, and a non-zero exit status.
@@ -111,7 +111,7 @@ A request that would start a model server while step 6 is still running waits un
 
 **Status:** built and tested with a real model
 **What it does.** For each load of a local model the Gateway starts one model server process for that model and waits for it (S-1.10). Its arguments start with `-m <model file> --host 127.0.0.1 --port <port> --alias <model name> --jinja --no-webui`, followed by the load's own options (S-11), and end with the model's `extra_args`, so those override anything before them. The model server gets a new random key at every start: 64 lower-case hexadecimal digits (256 random bits), passed only in the environment variable `LLAMA_API_KEY` and never on the command line. The model's `env` entries are added after it (an entry with the same name replaces it); otherwise the process inherits the Gateway's environment. The Gateway's own key and callers' headers never reach a model server. Standard input is closed; standard output and standard error are both read continuously, so a model server that writes a lot never blocks. On Windows no console window appears. The start is recorded (S-1.14) right after the process starts, before it is ready, and logged as `starting llama-server` with the model name and port.
-**Inputs.** The model's settings (`[[local_model]]`, saved settings, the load request), its model file and projector, the model server program (S-13).
+**Inputs.** The model's settings (its `[[local_model]]` entry and the load request, S-11), its model file and projector, the model server program (S-13).
 **Outputs.** A running model server on a loopback port, known only to the Gateway.
 **Errors.** Each stops a half-started process before returning. The model file is missing: no process is started; `model "<name>": file not found: <path>`. The program cannot be started: `model "<name>": could not start <program>: <system error>`. How these reach a caller: S-10.
 **Related.** S-1.8, S-1.10, S-1.12, S-1.14, S-10, S-11.
@@ -150,7 +150,7 @@ A request that would start a model server while step 6 is still running waits un
 **Inputs.** `[timeouts] load_stall_seconds` (whole seconds, default 600, at least 1); `[timeouts] load_max_seconds` (whole seconds, default 3600, at least 1).
 **Outputs.** A ready model, or a failed load.
 **Errors.** No progress: `model "<name>": llama-server showed no sign of loading progress for <N> s. Last output:` and up to 20 lines. Too long in all: `model "<name>": llama-server was not ready after <N> s. Last output:` and up to 20 lines. Either way the half-started model server is stopped and its record removed. A value of 0 for either setting makes the configuration invalid (S-2).
-**Related.** S-1.10, S-2, S-10.
+**Related.** S-1.10, S-2, S-10, S-22.15 (engine models have their own limits).
 
 ### S-1.12 Model server log files
 
@@ -263,7 +263,7 @@ A request that would start a model server while step 6 is still running waits un
 ### S-1.24 The stop sequence
 
 **Status:** built and tested with a real model
-**What it does.** Ctrl+C (in a console, or under `--no-tray`, C-3.6) and the other ways to stop (S-1.26) all run the same clean stop: `shutting down` is logged; no new connections are accepted; open connections (streams included) get up to 10 seconds to finish and are then dropped; running downloads are cancelled (S-1.25); every model server is stopped (S-1.20, S-1.21), including ones still loading; the discovery file is removed (C-1.3); the process exits with status 0.
+**What it does.** Ctrl+C (in a console, or under `--no-tray`, C-3.6) and the other ways to stop (S-1.26) all run the same clean stop: `shutting down` is logged; no new connections are accepted; open connections (streams included) get up to 10 seconds to finish and are then dropped (a stream still open then first gets S-8.7's `gateway_stopping` error event); running downloads are cancelled (S-1.25); every model server is stopped (S-1.20, S-1.21), including ones still loading; the discovery file is removed (C-1.3); the process exits with status 0.
 **Inputs.** Ctrl+C, or S-1.26.
 **Outputs.** No Gateway process and no model server left running; log lines.
 **Errors.** None; a model server that will not exit is logged as a warning (S-1.20).
@@ -281,7 +281,7 @@ A request that would start a model server while step 6 is still running waits un
 ### S-1.26 Other ways to stop
 
 **Status:** planned, not yet built
-**What it does.** Besides Ctrl+C, the Gateway stops through `POST /shutdown` (C-3.7), which answers first and then runs the stop sequence (S-1.24), and through the tray's Quit (C-3.9), which runs the same sequence. So the owner can stop the server without finding its window. A stop button on the Settings page (S-20) uses `POST /shutdown`.
+**What it does.** Besides Ctrl+C, the Gateway stops through `POST /shutdown` (C-3.7), which answers first and then runs the stop sequence (S-1.24), and through the tray's Quit (C-3.9), which runs the same sequence. So the owner can stop the server without finding its window. A stop button on the Settings page uses `POST /shutdown`; it is shown only when the page is opened in a browser, not in Workshop's panel, which forwards only `/admin/` routes and has its own Quit (S-20.28).
 **Inputs.** `POST /shutdown`, the tray's Quit.
 **Outputs.** As S-1.24.
 **Errors.** As C-3.7 (refusals from a non-loopback peer or without the key).
@@ -354,7 +354,7 @@ For secret settings (S-2.12): the value in `gateway.toml` (a literal or a `${VAR
 **Status:** planned, not yet built
 **What it does.** Beside S-2.4, a configuration is invalid when:
 - `config-version` is missing or not 0;
-- it has a key or section this specification does not name. Sections and keys of the existing Gateway's format that are not used yet (`[[dominion]]`, a model's `dominion`, `[workshop]`) are accepted, kept when the file is written, and have no effect; a log line at start-up says so once for each;
+- it has a key or section this specification does not name. Sections and keys of the existing Gateway's format that are not used yet (`[[dominion]]`, an endpoint's or a model's `dominion`, `[workshop]`, `[local] llama_backend` (S-13.21), a local model's `vram_gb` (S-11.25), an online model's `default_max_tokens` and `tool_dialect` (S-16.2)) are accepted, kept when the file is written, and have no effect; a log line at start-up says so once for each;
 - a `${...}` reference is unclosed or names a variable that is not set (S-2.3);
 - `[server] api_key` is empty, or its `${VAR}` resolves to an empty value: `server.api_key must not be empty` (an empty key is never allowed; a file with no key at all is handled by S-2.15);
 - a profile breaks the existing Gateway's profile rules: its name is empty, has surrounding spaces, is `.` or `..`, holds a path separator, or is used twice; it names a model that is not a `[[local_model]]` or `[[stt_model]]` entry, names one twice, or names an online model (C-7, C-12.2).
@@ -371,7 +371,7 @@ When staging only: a document that holds `active_profile` is refused; the select
 **Inputs.** None.
 **Outputs.** 200 `{"config": {...}, "settings": {...}}`.
 - `config`: `gateway.toml` as it is on disk now, as JSON in TOML's shape (sections as objects, arrays of tables as arrays). A secret written as a literal shows as `"***"`; a `${VAR}` reference shows as written.
-- `settings`: one entry per setting of S-2.21 to S-2.31, named `<section>.<key>` (for example `local.max_loaded_models`), with `value` (in effect now), `default`, `source` (S-2.2), `applies` (when a change takes effect: `apply`, `next_request`, `next_load`, `next_download` or `next_start`) and `changeable` (false for the settings of S-2.11 and for a setting an environment variable decides). Secret settings, including each endpoint's key as `endpoint.<id>.api_key`, have no `value`: instead `status` (`set`, `missing` or `reenter`) and `hint` (S-2.12). `hf.cache_dir` carries more (S-2.17), and so does `server.lan_access` (S-2.28).
+- `settings`: one entry per setting of S-2.21 to S-2.31, named `<section>.<key>` (for example `local.max_loaded_models`), with `value` (in effect now), `default`, `source` (S-2.2), `applies` (when a change takes effect: `apply`, `next_request`, `next_load`, `next_download` or `next_start`) and `changeable` (false for the settings of S-2.11 and for a setting an environment variable decides). Secret settings, including each endpoint's key as `endpoint.<id>.api_key`, have no `value`: instead `status` (`set`, `missing` or `reenter`) and `hint` (S-2.12). `hf.cache_dir` carries more (S-2.17), and so do `server.lan_access` (S-2.28), `local.scan_dirs` (its folders' status and models, `folders`, S-19.18) and `server.public_tunnel` (S-3.21).
 The values in effect can differ from `config` when the file was changed by hand after start-up (S-2.1).
 **Errors.** Access: loopback only and the key or the sign-in cookie (C-10.4, S-3). The file cannot be read: 500, type `server_error`, code `config_read_error`.
 **Related.** C-8.5, C-10.4, S-2.2, S-2.11, S-2.12, S-2.17, S-2.28, S-3.
@@ -385,8 +385,8 @@ The values in effect can differ from `config` when the file was changed by hand 
 - a `${NAME}` string is written to the file as a reference;
 - any other text is a new key: it is held encrypted in `gateway.secrets.toml.next` (S-2.13), and the staged file gets no value for that setting;
 - a secret left out, or `null`, is removed (both the file's value and the saved key, when applied).
-When the owner saves load settings or sampling defaults on the Settings page for a model found on disk that has no `[[local_model]]` entry (S-18, S-19), the page stages a new entry with the model's listed `name`, its `source` (its file, or `org/repo:QUANT`) and only the saved settings.
-In order: a document holding `active_profile` is refused (S-2.5); a change, compared with `gateway.toml` as it is on disk now, to a setting of S-2.11 is refused; a value for `[hf] cache_dir` while an environment variable decides it is refused; the whole result is checked as a load would check it (S-2.4, S-2.5, S-2.17 to S-2.20), with `${VAR}` resolved against the current environment and `.env`. Then `gateway.toml.next` and, when keys changed, `gateway.secrets.toml.next` are written, each to a temporary file renamed into place. Staging again replaces the earlier staged edit. A staged edit stays on disk across restarts until it is applied or reverted.
+When the owner saves load settings or sampling defaults on the Settings page for a model found on disk that has no `[[local_model]]` entry (S-18, S-19), the page stages a new entry with the model's listed `name`, its `source` (its file, or `org/repo:QUANT`) and only the saved settings, plus `context = 8192` (the size found models load with, S-11.4) unless the owner set a context, so saving a sampling default does not change the model's context (S-20.30).
+In order: a document holding `active_profile` is refused (S-2.5); a change, compared with `gateway.toml` as it is on disk now, to a setting of S-2.11 is refused; a value for `[hf] cache_dir` while an environment variable decides it is refused; the whole result is checked as a load would check it (S-2.4, S-2.5, S-2.17 to S-2.20), with `${VAR}` resolved against the current environment and `.env`. Then `gateway.toml.next` and, when keys changed, `gateway.secrets.toml.next` are written, each to a temporary file renamed into place. Staging again replaces the earlier staged edit (the Hugging Face token route and the endpoint routes instead make their change on top of it, S-17.8, S-16.27, S-16.28). A staged edit stays on disk across restarts until it is applied or reverted.
 **Outputs.** 200 `{"staged": [<path of each staged file written>]}`.
 **Errors.** The body is not JSON, not an object, or has no `config` object: 400, code `malformed_request`. A change to a setting of S-2.11: 422 `config_write_rejected`, `these settings can only be changed by editing gateway.toml: <names>`. `[hf] cache_dir` while a variable decides it: 422, code `set_by_environment`, `The Hugging Face cache location is set by the environment variable <NAME>.` Any failed check: 422 `config_write_rejected` as S-2.4; `"***"` for a secret that has no current key is one of the problems (`<setting>: there is no saved key to keep`). A staged file cannot be written: 500, code `config_write_error`, and any earlier staged edit is left as it was. In every refusal nothing is staged. Access: as S-2.6.
 **Related.** C-8.5, C-11.2, S-2.4, S-2.5, S-2.9, S-2.11, S-2.13, S-2.17 to S-2.20.
@@ -437,7 +437,7 @@ While an apply runs, the progress summary is busy with the text `applying settin
 ### S-2.12 Saved keys are never shown
 
 **Status:** built, tested with the fake server only
-**What it does.** The secret settings are `[server] api_key`, each `[[endpoint]] api_key`, `[tools.web_search] api_key`, `[hf] token` and the values in `.env`. Once saved, a secret's value is never returned by any route or shown by any page, and never appears in an error message, a log line or the progress text (C-7.4, C-12.5). Routes report instead `status`: `set`, `missing`, or `reenter` (a saved key that cannot be read, S-2.14); and `hint`: for a value longer than 10 characters its first 3 characters, `…` and its last 4 (`sk-…6789`), otherwise `••••`; null when there is none. This holds for `GET /admin/config` (S-2.6), the review (S-2.8), `GET /admin/env` (S-2.3), the endpoint list (S-16) and the Hugging Face token route (S-17), whose `PUT` and `DELETE` stage the change like any setting (S-2.7). The Gateway's own key is still written to the discovery file and the Settings URL, as the contract requires (C-1.2, C-8.3).
+**What it does.** The secret settings are `[server] api_key`, each `[[endpoint]] api_key`, `[tools.web_search] api_key`, `[hf] token` and the values in `.env`. Once saved, a secret's value is never returned by any route or shown by any page, and never appears in an error message, a log line or the progress text (C-7.4, C-12.5). Routes report instead `status`: `set`, `missing`, or `reenter` (a saved key that cannot be read, S-2.14); and `hint`: for a value longer than 10 characters its first 3 characters, `…` and its last 4 (`sk-…6789`), otherwise `••••`; null when there is none. This holds for `GET /admin/config` (S-2.6), the review (S-2.8), `GET /admin/env` (S-2.3), the endpoint list (S-16) and the Hugging Face token route (S-17.8), whose `PUT` and `DELETE` stage the change like any setting (S-2.7), merged into the staged edit when there is one rather than replacing it. The Gateway's own key is still written to the discovery file and the Settings URL, as the contract requires (C-1.2, C-8.3).
 **Inputs.** None.
 **Outputs.** `status` and `hint` in place of values.
 **Errors.** None of its own.
@@ -481,12 +481,13 @@ While an apply runs, the progress summary is busy with the text `applying settin
 
 | Folder | What is in it | Described in |
 |---|---|---|
-| `<home>/.runvil` | The default `gateway.toml` and its companions; `secret.key`; `hf-cache-history.toml` | C-12.1, S-2.13, S-2.17 |
+| `<home>/.runvil` | The default `gateway.toml` and its companions; `secret.key`; `hf-cache-history.toml`; `download-folders.toml`; `api-keys.toml` (planned); `cloudflared/` (planned) | C-12.1, S-2.13, S-2.17, S-18.24, S-3.16, S-3.21 |
 | `<home>/.runvil/run` | The discovery file and locks; the record of running model servers | C-1.2 to C-3.4, S-1.14 |
 | `<home>/.runvil/logs` | `gateway.log`; one log per model server start | C-12.5, S-1.12 |
-| `<home>/.runvil/runtime` | Processor-only copies of the model server | S-1.16 |
-| `<models_dir>` | Downloaded models | C-12.4, S-18 |
+| `<home>/.runvil/runtime` | Processor-only copies of the model server; `llama-slots` (saved conversations); `chat-templates`; `ollama-links` | S-1.16, S-10.18, S-6.20, S-11.19, S-19.12 |
+| `<models_dir>` | Downloaded models; `npu` (planned) | C-12.4, S-18, S-22 |
 | `<cache_dir>/llama.cpp` | The program's own llama.cpp install | S-13 |
+| `<cache_dir>/engines` | Other engines and their private Linux environment (planned) | S-22 |
 
 `<cache_dir>` is `[local] cache_dir`, `<home>/.runvil` by default (C-12.4); only a hand edit can change it (S-2.11). `<models_dir>` is `[local] models_dir`, `<cache_dir>/models` by default (C-12.4); the Settings page can change it by staging and applying an edit (S-2.7, S-2.9), and the new folder is used from the next download, and for listings and Remove from disk from then on. Changing either moves no files: models or the llama.cpp install left in an old folder are no longer found there (models in an old models folder can be listed again by adding it as a scan folder, S-19). Folders are created when first needed. Other sections place their own files in these folders (saved conversations, S-10; links to other apps' model files, S-19). The Gateway only reads the Hugging Face cache (S-2.17) and other apps' model folders (S-19), and never writes, creates or deletes anything there.
 **Inputs.** `[local] cache_dir`, `[local] models_dir`; the home folder.
@@ -510,7 +511,7 @@ A change takes effect at apply, from the next listing of models.
 ### S-2.18 Paths on other computers and devices are refused
 
 **Status:** built, tested with the fake server only
-**What it does.** A folder or file path whose text (surrounding spaces removed, a leading `~` or `~/...` read as the home folder) names another computer or a device is refused from the text alone, before any file call, so the computer it names is never contacted (Windows would send the user's login details to it). On Windows that is a path beginning with two `\` or `/` characters in any mix, or with `\??\`. The rule applies to `[local] cache_dir`, `[local] models_dir`, `[local] llama_server_path`, `[hf] cache_dir`, `[local] scan_dirs` and `--scan-dir` (S-19, S-1.5), each `[[local_model]]` `source` that is a path, its projector's `source`, its `chat_template_file`, adapters (S-15), file-valued options in `extra_args` (S-11), download folders (S-18), the folder browser (S-19), and the configuration file's own path.
+**What it does.** A folder or file path whose text (surrounding spaces removed, a leading `~` or `~/...` read as the home folder) names another computer or a device is refused from the text alone, before any file call, so the computer it names is never contacted (Windows would send the user's login details to it). On Windows that is a path beginning with two `\` or `/` characters in any mix, or with `\??\`. The rule applies to `[local] cache_dir`, `[local] models_dir`, `[local] llama_server_path` and `RUNVIL_LLAMA_SERVER` (S-13.1), `[hf] cache_dir`, `[local] scan_dirs` and `--scan-dir` (S-19, S-1.5), each `[[local_model]]` `source` that is a path, its projector's `source`, its `chat_template_file`, adapters (S-15), file-valued options in `extra_args` (S-11), download folders (S-18), the folder browser (S-19), and the configuration file's own path.
 **Inputs.** Any path a setting, a route or the command line names.
 **Outputs.** None of its own.
 **Errors.** `<setting> (<path>) is a network or device path; only files and folders on this computer's drives may be named (Windows would contact the computer it names)`, as a problem of S-2.4 (or, for a model, `model "<name>": <what> (<path>) ...`). For `--scan-dir` the folder is skipped with a warning (S-1.5). For the configuration file: start-up stops with `the settings file (<path>) is a network or device path; ...`. A path in a saved list that is refused is left out of every listing without being read.
@@ -584,10 +585,11 @@ The new keys for planned features are in S-2.28 to S-2.31.
 | `cache_dir` | The cache root; the program's llama.cpp install is `<cache_dir>/llama.cpp` | `~/.runvil` | Next start; hand edit only (S-2.11) | S-2.16, C-12.4 |
 | `models_dir` | Where downloaded models go | `<cache_dir>/models` | Next download, and listings and Remove from disk from then on | S-2.16, S-18, S-19 |
 | `llama_server_path` | An exact model server program | None | Next start; hand edit only | S-1.4, S-13 |
+| `llama_backend` | The existing format's build choice; accepted and kept with no effect | None | None | S-2.5, S-13.21 |
 | `scan_dirs` | Extra folders to look for models in | `[]` | Apply | S-19 |
 | `max_loaded_models` | Most local models loaded at once; 0 = no limit | 1 | Next load | S-10 |
 | `max_queue` | Waiting-line limit per model | Left out: 16 per request slot, at least 64 | Next load | S-8 |
-| `idle_unload_seconds` | Unload a model after this long unused; 0 = never | 0 | Apply | S-10 |
+| `idle_unload_seconds` | Unload a model after this long unused; 0 = never, else at least 60 | 0 | Apply | S-10.15 |
 | `load_on_request` | Load the model a request names | `false` | Next request | S-10 |
 | `idle_unload_save_slots` | Save conversations when unloading for idleness | `true` | Apply | S-10 |
 | `idle_unload_requested_only` | Unload for idleness only models a request loaded | `false` | Apply | S-10 |
@@ -714,7 +716,7 @@ This section says who may call what: the one API key, the few routes programs on
 - `POST /v1/tools/web_search` (C-6);
 - `GET /health` (open to everyone, C-2.1), `GET /config`, `GET /config/` and the page's own files under `/config/` (C-8.1);
 - `POST /admin/identity` (S-3.17), from this computer only: it needs no credential, because an app checking whether it talks to the real Gateway must not send its key before it knows.
-A trailing `/` makes no difference. Embeddings (`POST /v1/embeddings`) and rerank (`POST /v1/rerank`) need the key. Every other route, asked without a key, answers 401 before the route runs, so nothing is read, changed, loaded or started. Within the model-round routes, a keyless request names models exactly: the forgiving names of section 9 and downloads started by a request (S-18) are for key holders only, so a keyless request naming a model no exact name, alias or listed public name matches gets 404 `model_not_found` and nothing is downloaded. Loading the named model on request (`[local] load_on_request`, S-10) works for keyless requests as for any other. With `trust_loopback = false`, every route except `/health` and `/auth` needs the key or the sign-in cookie (S-3.3).
+A trailing `/` makes no difference. Embeddings (`POST /v1/embeddings`) and rerank (`POST /v1/rerank`) need the key. Every other route, asked without a key, answers 401 before the route runs, so nothing is read, changed, loaded or started (a path no route serves, or a wrong method, gets S-4.17's 404 or 405 instead). Within the model-round routes, a keyless request names models exactly: the forgiving names of section 9 and downloads started by a request (S-18) are for key holders only, so a keyless request naming a model no exact name, alias or listed public name matches gets 404 `model_not_found` and nothing is downloaded. Loading the named model on request (`[local] load_on_request`, S-10) works for keyless requests as for any other. With `trust_loopback = false`, every route except `/health` and `/auth` needs the key or the sign-in cookie (S-3.3).
 **Inputs.** `[server] trust_loopback` (hand edit only, S-2.11); the peer address; the `Authorization`, `x-api-key`, `Sec-Fetch-Site`, `Origin` and `Host` headers.
 **Outputs.** The request admitted or refused.
 **Errors.** All 401, type `authentication_error`, code `unauthorized`, with `WWW-Authenticate: Bearer`. A keyless request that meets the conditions but asks for another route: `This route needs the Gateway's API key: send Authorization: Bearer <key>, or open the Settings page from the tray.` A keyless request that fails a condition: the peer is not loopback: `An API key is required: the request did not come from this computer.`; `Sec-Fetch-Site` is `same-site` or `cross-site`: `An API key is required: cross-site browser requests need a key.`; `Origin` does not match: `An API key is required: browser requests from other sites need a key.`; `trust_loopback` is off: S-3.1's missing-key message. A `Host` that is not this computer's is refused earlier, by S-3.5.
@@ -773,7 +775,7 @@ Every other route is reachable from any peer the listener admits, with the key: 
 ### S-3.8 The Hugging Face token is never lent to programs holding the key
 
 **Status:** built, tested with the fake server only
-**What it does.** A program holding the key acts with its own Hugging Face token, never the owner's. For a download (from the download routes, into the models folder or a chosen folder, S-18), the token used is: the caller's `X-Runvil-HF-Token` header (surrounding spaces removed) when it sends a non-empty one; else, for a request with the sign-in cookie (the owner's page), the Gateway's own token (`[hf] token`, `HF_TOKEN`, or the one saved from the page; S-2.2); else (the key) none. The same rule holds for the Hugging Face relay, the version list and the progress routes (S-17, S-18). A token Hugging Face refuses is dropped for the rest of that download (S-18). Loading an already downloaded model is not a download and is unaffected (S-10).
+**What it does.** A program holding the key acts with its own Hugging Face token, never the owner's. For a download (from the download routes, into the models folder or a chosen folder, S-18), the token used is: the caller's `X-Runvil-HF-Token` header (surrounding spaces removed) when it sends a non-empty one; else, for a request with the sign-in cookie (the owner's page), the Gateway's own token (`[hf] token`, `HF_TOKEN`, or the one saved from the page; S-2.2); else (the key) none. The same rule holds for the Hugging Face relay, the token check, the search and model routes, the version list and the progress routes (S-17.5, S-18.13). A token Hugging Face refuses is dropped for the rest of that download (S-18.14). Loading an already downloaded model is not a download and is unaffected (S-10). The download a load makes, and a question about a Hugging Face repo not on the computer, follow their own rules (S-18.13, S-9.18).
 **Inputs.** `X-Runvil-HF-Token`; the request's credentials; the Gateway's token.
 **Outputs.** The token sent to Hugging Face, or none.
 **Errors.** A header value that is not text or is longer than S-17 allows: 400, type `invalid_request_error`, code `malformed_request`, naming `X-Runvil-HF-Token`, before anything starts.
@@ -784,11 +786,12 @@ Every other route is reachable from any peer the listener admits, with the key: 
 **Status:** built, tested with the fake server only
 **What it does.** A request admitted by the key (the Gateway's or a named one) is not shown where files sit on this computer; a request admitted by the sign-in cookie sees every path as it is. Keyless requests reach none of these routes (S-3.2). In place of a model name that is a location (a model found by its file, section 9), the key holder gets that name's location code (S-3.11):
 - `GET /admin/library`: each row's model name; every file path in a row is `""`; paths in a row's error text are replaced (S-3.10);
-- `GET /admin/status`: every model name that is a location, and paths in its error texts;
+- `GET /admin/status` and `GET /admin/load-progress` (S-10.22): every model name that is a location, and paths in their error texts;
 - `GET /admin/downloads`: each row's model name, and paths in each row's error text;
 - `GET /admin/download-progress`: the folder field is `""` and `location_code` gives the folder's code (when no folder exists the folder field is null and there is no code, for every caller);
-- `POST /admin/load-model` and `POST /admin/unload-model`: the model name in the answer.
-Model names that are not locations are shown as they are. Shown to key holders as they are: `GET /admin/config` (S-2.6), `GET /admin/model-path`, the folder routes and `POST /admin/reveal` (S-19). The model lists' public names for models found by their file, for every caller, are section 9's.
+- `POST /admin/load-model` and `POST /admin/unload-model`: the model name in the answer;
+- `GET /admin/system`: the disk reading's `path` is `""` (S-12.10).
+Model names that are not locations are shown as they are. Shown to key holders as they are: `GET /admin/config` (S-2.6), `GET /admin/model-path`, the folder routes, the cache routes (`/admin/caches*`) and `POST /admin/reveal` (S-19), the adapter routes (`/admin/adapters*`, S-15.11, S-15.13) and the log routes (S-21.2). The model lists' public names for models found by their file, for every caller, are section 9's.
 **Inputs.** The request's credentials.
 **Outputs.** Codes and `<path>` in place of paths, as above.
 **Errors.** None of their own.
@@ -806,7 +809,7 @@ Model names that are not locations are shown as they are. Shown to key holders a
 ### S-3.11 Location codes
 
 **Status:** built, tested with the fake server only
-**What it does.** A path's location code is `loc:` followed by the first 32 lower-case hexadecimal digits of HMAC-SHA256 of the path's text (UTF-8), keyed with 32 random bytes chosen at each start. The same path gives the same code until the next start; a different path gives a different code; an empty path has none. Codes are taken back: the `model` of `POST /admin/load-model`, `POST /admin/unload-model`, `POST /models/load`, `POST /models/unload` and `GET /admin/status?model=` may be a code, meaning the listed model whose name gives that code in this run. A code that matches no listed model is treated as a name, and is not found.
+**What it does.** A path's location code is `loc:` followed by the first 32 lower-case hexadecimal digits of HMAC-SHA256 of the path's text (UTF-8), keyed with 32 random bytes chosen at each start. The same path gives the same code until the next start; a different path gives a different code; an empty path has none. Codes are taken back: the `model` of `POST /admin/load-model`, `POST /admin/unload-model`, `POST /models/load`, `POST /models/unload`, `GET /admin/status?model=` and `GET /admin/load-progress?model=` (S-10.22) may be a code (and, once S-19.43 is built, the file named to `POST /admin/library/remove`), meaning the listed model whose name gives that code in this run. A code that matches no listed model is treated as a name, and is not found.
 **Inputs.** Paths; codes sent back.
 **Outputs.** Codes.
 **Errors.** A code that matches nothing: 404 `model_not_found`, as any unknown name (S-10).
@@ -824,7 +827,7 @@ Model names that are not locations are shown as they are. Shown to key holders a
 ### S-3.13 Browser protections on the Settings page
 
 **Status:** planned, not yet built
-**What it does.** `GET /config/` answers with a new nonce for each reply (128 random bits as 32 hexadecimal digits), written into the page's inline `<script>` tags only, and these headers: `Content-Security-Policy: default-src 'none'; script-src 'self' 'nonce-<nonce>'; style-src 'self' 'unsafe-inline'; img-src 'self' data: https:; connect-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'none'`, `X-Frame-Options: DENY`, `Referrer-Policy: no-referrer`, `Cache-Control: no-store`, `X-Content-Type-Options: nosniff`, `Permissions-Policy: camera=(), microphone=(), geolocation=()`. So the browser runs only scripts served by the Gateway and that page's own inline script; inline event handlers and `javascript:` links do not run, and the page talks to nothing but the Gateway. The page's other files are served with `X-Content-Type-Options: nosniff`. In Workshop's panel the page reaches the Gateway through Workshop (C-8.2, C-8.4), which serves it from Workshop's own address.
+**What it does.** `GET /config/` answers with these headers: `Content-Security-Policy: default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: https:; connect-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'none'`, `X-Frame-Options: DENY`, `Referrer-Policy: no-referrer`, `Cache-Control: no-store`, `X-Content-Type-Options: nosniff`, `Permissions-Policy: camera=(), microphone=(), geolocation=()`. The page has no inline script at all (S-20.1), so no nonce is needed: the browser runs only script files served by the Gateway; inline event handlers and `javascript:` links do not run, and the page talks to nothing but the Gateway. The page's other files are served with `X-Content-Type-Options: nosniff`. In Workshop's panel the page reaches the Gateway through Workshop (C-8.2, C-8.4), which serves it from Workshop's own address with Workshop's own policy in place of these headers; the page works under either.
 **Inputs.** `GET /config/`.
 **Outputs.** The page and its headers.
 **Errors.** None of their own.
@@ -967,7 +970,7 @@ Every one of them counts as a request in progress on its model while it runs (S-
 ### S-4.3 Chat completions, beyond the contract
 
 **Status:** built and tested with a real model
-**What it does.** `POST /v1/chat/completions` to a local model serves the contract's streamed model round (C-4.1 to C-4.5) and also any other OpenAI chat-completions request: with `stream` false or missing, the answer is one JSON chat completion, with the model server's status. Along the way: the request is checked and cleaned up (S-5), its sampling and thinking settings are filled in (S-6), tool calls written as text are repaired (S-7), pictures, audio and video are checked and prepared (S-14), and streams, waiting, cancelling and replies that are too long are handled as section 8 says. The extension fields the Gateway reads on this route (`tool_call_retry`, `trim_context`, `tool_call_repair`, `cancel_token`; S-5 to S-8) are opt-in and never reach the model server (C-16.1).
+**What it does.** `POST /v1/chat/completions` to a local model serves the contract's streamed model round (C-4.1 to C-4.5) and also any other OpenAI chat-completions request: with `stream` false or missing, the answer is one JSON chat completion, with the model server's status. Along the way: the request is checked and cleaned up (S-5), its sampling and thinking settings are filled in (S-6), tool calls written as text are repaired (S-7), pictures, audio and video are checked and prepared (S-14), and streams, waiting, cancelling and replies that are too long are handled as section 8 says. The extension fields the Gateway reads on this route (`tool_call_retry`, `trim_context`, `tool_call_repair`, `cancel_token`, `conversation_id`, `client_thread_id`, `client_run_id`; S-5 to S-8, S-8.17) never reach the model server (C-16.1); each is opt-in, except `tool_call_repair`, which is on unless the request sends `false` (S-7.1).
 **Inputs.** An OpenAI chat-completions request.
 **Outputs.** An OpenAI chat completion, plain or streamed (C-4.2).
 **Errors.** As S-4.1, S-4.2, sections 5 to 8, and S-4.19.
@@ -999,7 +1002,7 @@ Online models: section 16.
 **Status:** built and tested with a real model
 **What it does.** Gives the number of prompt tokens an OpenAI-style chat would use on a loaded local model, without loading, switching or queueing anything.
 - **Clean-up:** a `developer` message counts as `system`; a tool with a `function` object but no `type` gets `"type": "function"`. The content-part checks of section 5 run first.
-- **Which model counts:** only local models that are loaded and ready. When `model` (exact name or alias, S-9) names one of them, that one. Otherwise, when exactly one is loaded, that one, whatever `model` said (the answer names the model that counted). Otherwise the request is refused.
+- **Which model counts:** only local models that are loaded and ready. When `model` (exact name, alias or public name, S-9.11) names one of them, that one. Otherwise, when exactly one is loaded, that one, whatever `model` said (the answer names the model that counted). Otherwise the request is refused.
 - **Counting:** `POST /apply-template` to that model's server with `messages` and those of `tools` (when not empty), `tool_choice`, `parallel_tool_calls`, `response_format` and `chat_template_kwargs` that were sent; the `prompt` text it returns is sent to `POST /tokenize` as `{"content": <prompt>, "add_special": true}`, and the count is the length of `tokens`. Each step has 30 seconds. If `/apply-template` answers 500 and the messages are empty or a single `assistant` message, it is tried once more with `{"role": "user", "content": ""}` in front.
 - The count takes no request slot, so it neither waits nor stops a reply, and it is not refused while replies are being made. From the moment the model is chosen until the answer, the model counts as having a request in progress, so idle unload and making room for another model leave it alone (S-10).
 
@@ -1074,7 +1077,7 @@ Any other answer (another status, not JSON, not an object) passes on as S-4.2 an
 ### S-4.12 `GET /metrics` and `GET /slots`
 
 **Status:** built and tested with a real model
-**What it does.** The model server's statistics (`/metrics`, Prometheus text) and request slots (`/slots`, llama-server's JSON) for one loaded local model, also with a trailing `/`. They need the key or the sign-in cookie, checked before the model is chosen (S-3.6). **Which model:** the `model` query parameter (an alias works, S-9), which must name a local model that is loaded and ready; without it, the only loaded local model. A model is never loaded by these routes. The Gateway asks the model server's same path with its key and the query string without any `model` pair (other pairs kept in order), with a 30-second limit; the model server's status, `Content-Type` and body pass on unchanged. Model servers are started with statistics turned on (S-11), so `/metrics` answers unless the model's own options turn it off, in which case the model server's own refusal passes on. Saving, restoring and erasing slots (`POST /slots/<n>?action=...`) and every other `/slots/<anything>` are not served (S-4.16).
+**What it does.** The model server's statistics (`/metrics`, Prometheus text) and request slots (`/slots`, llama-server's JSON) for one loaded local model, also with a trailing `/`. They need the key or the sign-in cookie, checked before the model is chosen (S-3.6). **Which model:** the `model` query parameter (an exact name, alias or public name, S-9.11), which must name a local model that is loaded and ready; without it, the only loaded local model. A model is never loaded by these routes. The Gateway asks the model server's same path with its key and the query string without any `model` pair (other pairs kept in order), with a 30-second limit; the model server's status, `Content-Type` and body pass on unchanged. Model servers are started with statistics turned on (S-11), so `/metrics` answers unless the model's own options turn it off, in which case the model server's own refusal passes on. Saving, restoring and erasing slots (`POST /slots/<n>?action=...`) and every other `/slots/<anything>` are not served (S-4.16).
 **Inputs.** The query parameter `model` (optional), other query parameters.
 **Outputs.** The model server's answer.
 **Errors.** No `model` and no local model loaded: 503 `model_not_loaded` with `Retry-After: 5`, `No llama.cpp model is loaded`; a named model that is not loaded and ready: the same, ``The model `<name>` is not loaded``. No `model` and two or more loaded: 400 `malformed_request`, ``model` is required when more than one model is loaded``. An unknown name: 404 `model_not_found`. An online model: 400 `model_not_local`. The model server cannot be reached: 502 `upstream_connect`, `llama.cpp server is not reachable`. Its answer breaks off while being read: 502 `upstream_transport`, `reading llama-server's <path> reply failed: <reason>`. A keyless caller: 401 (S-3.2). Statuses and types: S-4.19.
@@ -1110,6 +1113,7 @@ Loading and unloading need the key or the sign-in cookie (S-3.6).
 - `models`: the configured local models (`[[local_model]]` entries) in the file's order, then any other local model whose state is not `unloaded`, each `{"id": "<public name, S-9>", "state": "<state>"}` with the states of S-10 (`unloaded`, `downloading`, `loading`, `ready`, `failed`). So the body stays well under the 64 KiB a discovery probe reads (C-2.2), however many models are on the computer.
 - `hf_relay`: `null` when the Hugging Face address in use (`[hf] base_url`, or Hugging Face's own address while downloads come from ModelScope; S-2.25, S-17) is exactly `https://huggingface.co`; else the relay's path, `/admin/hf/relay/<tag>`, where `<tag>` is the first 12 lower-case hexadecimal digits of HMAC-SHA256 of the address, keyed with 32 random bytes chosen at each start (so the tag gives the address away to no one and changes at every start; S-17).
 - `version` (S-4.14): only for a request that carries the key or the sign-in cookie, or that S-3.2 would let in without a key; a missing or wrong key just leaves it out.
+- `hf_base_url`: planned, S-17.30.
 
 **Inputs.** `GET /health`; the request's credentials.
 **Outputs.** The body above, with `Content-Length` (C-2.2).
@@ -1850,7 +1854,7 @@ In a plain reply, each choice's `content` keeps the answer and the thinking is a
 ### S-6.18 Thinking budget at load
 
 **Status:** built and tested with a real model
-**What it does.** A `[[local_model]]` entry may hold `reasoning_budget`, a whole number from -1 to 2147483647; -1, the default, means no limit. Any other value starts the model server with `--reasoning-budget <n>` (llama.cpp's own option, which ends thinking after that many tokens). It takes effect at the model's next load (S-2.26); the load request takes it as section 11 says. The same option in `extra_args` comes later on the command line and wins (section 11).
+**What it does.** A `[[local_model]]` entry may hold `reasoning_budget`, a whole number from -1 to 2147483647; -1, the default, means no limit. Any other value starts the model server with `--reasoning-budget <n>` (llama.cpp's own option, which ends thinking after that many tokens). It takes effect at the model's next load (S-2.26); it is set in the entry only, never by the load request (S-11.1). The same option in `extra_args` comes later on the command line and wins (section 11).
 **Inputs.** `reasoning_budget`.
 **Outputs.** The model server's command line.
 **Errors.** The configuration is invalid (S-2.4): `local_model "<name>": llama-server --reasoning-budget requires an integer value`, `... requires a value of at least -1`, `... requires a value of at most 2147483647`.
@@ -2626,7 +2630,7 @@ No two entries share an `id` (exact text), because a repeated `id` makes the Har
 ### S-9.7 Every model on the computer: `GET /admin/library`
 
 **Status:** built and tested with a real model
-**What it does.** Lists every local model the Gateway knows, ready or not, for the Settings page (owner's decision 8): the `[[local_model]]` entries in the file's order, then the models found on disk in section 19's order (the models folder, the Hugging Face cache, LM Studio, Ollama, Hermes, then the scan folders). Each call first brings the models found on disk up to date with the disk (S-19). Online models are not listed. Reachable from this computer only (S-3.4), with the key or the sign-in cookie (S-3.6).
+**What it does.** Lists every local model the Gateway knows, ready or not, for the Settings page (owner's decision 8): the `[[local_model]]` entries in the file's order, then the models found on disk in section 19's order (the models folder, the Hugging Face cache, LM Studio, Ollama, Hermes, the remembered download folders, then the scan folders; S-19.1). Each call first brings the models found on disk up to date with the disk (S-19). Online models are not listed. Reachable from this computer only (S-3.4), with the key or the sign-in cookie (S-3.6).
 **Inputs.** `GET /admin/library`.
 **Outputs.** 200 `{"models": [<row>, ...]}`, each row:
 
@@ -2642,7 +2646,7 @@ No two entries share an `id` (exact text), because a repeated `id` makes the Har
 | `location` | `gateway` (all its files in the models folder), `hf_cache` (a file in the Hugging Face cache), `path` (a file named by a path, in a scan folder or in another app's folder); `null` when not downloaded |
 | `removable` | Remove from disk would delete it (S-19) |
 | `files` | Its files' paths as found, or `null`; each path is `""` for a request with the key (S-3.9) |
-| `added_by` | Where it comes from: `config` (a `[[local_model]]` entry), `download` (downloaded by the Gateway, S-18), `models_folder`, `hf_cache`, `scan_folder`, `lmstudio`, `ollama` or `hermes` (S-19) |
+| `added_by` | Where it comes from: `config` (a `[[local_model]]` entry), `download` (downloaded by the Gateway, S-18), `models_folder`, `hf_cache`, `scan_folder`, `lmstudio`, `ollama`, `hermes` or `download_folder` (planned, S-19.19) (S-19) |
 | `state` | `unloaded`, `downloading`, `loading`, `ready` or `failed` (S-10) |
 | `error` | The last failure's message, or `null` (paths replaced for a request with the key, S-3.10) |
 | `loaded` | Its model server is running |
@@ -2664,7 +2668,7 @@ While a model is loaded, its row also carries the load report `GET /admin/status
 | A quant in the Hugging Face cache (S-19) | `org/repo:QUANT` |
 | An Ollama tag (S-19) | `ollama/<repo>:<tag>` |
 | The default embedding model, added when first needed (S-15) | The embedding model's name |
-| A file put into the models folder by hand, a file in a scan folder (a Hugging Face cache quant inside a scan folder included), a file in LM Studio's or Hermes' folders (S-19) | The full path of its (first) file: a location |
+| A file put into the models folder by hand, a file in a scan folder (a Hugging Face cache quant inside a scan folder included), a file in LM Studio's or Hermes' folders, a version in a remembered download folder (planned, S-19.19) (S-19) | The full path of its (first) file: a location |
 
 A name is a location when it starts with `/` or `\\`, or with a letter, `:` and `\` or `/`; a location code (S-3.11) never is. Such a model is known by its location to the Gateway itself and to the Settings page opened with the sign-in cookie (the library, `GET /admin/status`, Remove from disk); programs see its public name (S-9.9) in the model lists and its location code where S-3.9 says.
 **Inputs.** The models the Gateway knows.
@@ -2712,7 +2716,7 @@ A matched name is served exactly as if the request had named that model; the mod
 | `GET /props` | yes | no | no | yes | no |
 | `POST /v1/chat/completions/count_tokens`, `GET /metrics`, `GET /slots` (loaded models only, S-4.5, S-4.12) | yes | no | yes | yes | no |
 | `GET /v1/models/{id}` | yes | no | yes | yes | no |
-| `POST /admin/load-model`, `POST /admin/unload-model`, `POST /models/load`, `POST /models/unload`, `GET /admin/status?model=` | yes | yes | no | yes | key or cookie (these routes need one anyway) |
+| `POST /admin/load-model`, `POST /admin/unload-model`, `POST /models/load`, `POST /models/unload`, `GET /admin/status?model=`, `GET /admin/load-progress?model=` (S-10.22) | yes | yes | no | yes | key or cookie (these routes need one anyway) |
 | `GET /admin/model-info`, `GET /admin/model-chat-template`, `GET /admin/recommended-sampling`, `POST /admin/validate-model` | yes | no | yes | yes | no |
 | `GET /admin/replies?model=` (S-8.22) | yes | no | yes | yes | no |
 | An `[[alias]]` entry's `model` | yes | no | no | yes | no |
@@ -2803,6 +2807,7 @@ The pooling types and file types are llama.cpp's ([`include/llama.h`](https://gi
 - `downloaded`: its files are on disk; `loaded`: its model server is running;
 - `recommended_sampling`: S-6.11;
 - `load_settings`: `context`, `gpu_layers`, `parallel`, `extra_args`, `gpus`, `tensor_split`: what it would load with now (its entry, then what its last load asked for and keeps; S-10, S-11).
+The existing Gateway's other form of this route, `GET /admin/model-info?path=` (a file's header, read for its own page), is on the "later" list: until it is built, a request without `model` is answered as below.
 **Errors.** `model` missing: 400 `malformed_request`, `` `model` is required``. An online model: 400 `model_not_local`, `` `<name>` is an online model; this route is only for local models``. Neither a local model nor a repo's shape: 404 `model_not_found`, ``The model `<name>` does not exist.`` Another computer: 403 (S-3.4).
 **Related.** C-8.5, C-10.4, S-3.4, S-6.11, S-9.9, S-9.11, S-9.16, S-9.18, S-10, S-11.
 
@@ -3156,7 +3161,7 @@ Names that are locations are shown to key holders as location codes, and paths i
 | `context` | The context size its model server runs with, as it reported at load, else the size passed at its start; `null` when not running |
 | `max_context` | The largest context that fits on the graphics card, from the load's plan (S-12); `null` without a plan |
 
-and the further load report fields that sections 11 to 13 and 15 define (how the load was fitted and any warning, the cards used, experts kept in the computer's memory, helper-model decoding, the processor fallback), each `null` (or empty) while the model is not running. The load route's answer carries the same load report (S-10.5), and so does the model's row in `GET /admin/library` while it is loaded (S-9.7). A model server's port is never shown: model servers are known only to the Gateway (S-1.7).
+and the further load report fields that sections 11 to 13 and 15 define (how the load was fitted and any warning, the cards used, experts kept in the computer's memory: S-12.37; helper-model decoding: S-15.24; the processor fallback: S-13.40), each `null` (or empty) while the model is not running. The load route's answer carries the same load report (S-10.5), and so does the model's row in `GET /admin/library` while it is loaded (S-9.7). A model server's port is never shown: model servers are known only to the Gateway (S-1.7).
 **Errors.** None of its own.
 **Related.** S-1.7, S-1.17, S-3.9, S-6.11, S-8.16, S-9.7, S-9.8, S-10.1, S-10.5, S-10.7, S-10.10, S-10.22, S-10.24, S-11 to S-13, S-15.
 
@@ -3198,7 +3203,9 @@ and the further load report fields that sections 11 to 13 and 15 define (how the
 | No room: every model occupying room is busy (S-10.11) | 503, `Retry-After: 5` | `server_error` | `model_busy` | no |
 | Not loaded, and loading on request is off (S-10.3) | 503, `Retry-After: 5` | `server_error` | `model_not_loaded` | no |
 | Still loading, in a load the request does not wait for (S-10.3) | 503, `Retry-After: 5` | `server_error` | `model_loading` | no |
-| Still downloading (S-10.3, S-18) | as S-18 says | `server_error` | `model_provisioning` | no |
+| Still downloading (S-10.3, S-18.34) | 503, `Retry-After: 5` | `server_error` | `model_provisioning` | no |
+| The model's engine is not installed, or this computer can no longer run it (planned, S-22.14) | 409 | `invalid_request_error` | `engine_not_installed`, `engine_unsupported` | no |
+| The model's source is one its engine cannot serve, or a full model has no engine (planned, S-22.14) | 400 | `invalid_request_error` | `engine_format_mismatch`, `engine_required` | no |
 | The load was cancelled by an unload (S-10.9) | 503 | `server_error` | `load_cancelled` | no |
 | The model server exited during the load, made no progress, was too slow, could not be started, no model server program was found, the download failed, or another error while loading (S-1.4, S-1.7, S-1.10, S-1.11, S-18) | 502 | `server_error` | `model_load_failed` | yes |
 
@@ -3220,7 +3227,7 @@ The messages are those of the entries named. On the Anthropic routes these come 
 ### S-10.30 A caller's own Hugging Face token on the load route
 
 **Status:** planned, not yet built
-**What it does.** When a call to `POST /admin/load-model` (or `POST /models/load`) must first download the model's files (S-18), the Hugging Face token sent in its `X-Runvil-HF-Token` header (surrounding spaces removed; when not empty) is used for that download in place of the token the Gateway would otherwise use (S-3.8, S-18). The header is never stored, logged or passed to a model server. A load whose files are already on the computer is not a download and ignores it.
+**What it does.** When a call to `POST /admin/load-model` (or `POST /models/load`) must first download the model's files (S-18), the Hugging Face token sent in its `X-Runvil-HF-Token` header (surrounding spaces removed; when not empty) is used for that download in place of the token the Gateway would otherwise use (S-3.8, S-18.13). The header is never stored, logged or passed to a model server. A load whose files are already on the computer is not a download and ignores it.
 **Inputs.** The `X-Runvil-HF-Token` header.
 **Outputs.** The download made with that token.
 **Errors.** A token Hugging Face refuses: as S-18 says.
@@ -3256,6 +3263,7 @@ This section covers each local model's load settings: the keys of its `[[local_m
 | `n_cpu_moe`, `gpus`, `tensor_split` | Experts kept in the computer's memory; graphics cards | None | yes | S-12 |
 | `adapters`, `[local_model.speculative]` | Adapters; helper-model decoding | None | as S-15 says | S-15 |
 | `images`, `[local_model.multimodal_projector]` | Pictures and audio | As S-14 says | as S-14 says | S-14 |
+| `engine` | Which engine runs the model: `llama-cpp`, `sglang`, `vllm` or `npu` (planned) | `llama-cpp` | yes | S-22.14 |
 
 The entry's other keys are not load settings: `name` and `source` (S-9, S-18, S-19), `kind`, `description`, `thinking`, `max_output`, `parallel_tool_calls` (S-9), the sampling defaults (S-6), `sha256` (S-18), `vram_gb` and `dominion` (S-11.25). The load route takes only the settings marked "yes" (and those its section allows); any other field in its body is ignored (S-10.5). `"auto"` for `gpu_layers` is the same as leaving it out.
 **Inputs.** `[[local_model]]` entries; load route calls.
@@ -3922,7 +3930,7 @@ The cards are those of `gpus` (the estimate's, else the model's), else every car
 **Status:** built and tested with a real model
 **What it does.** The planned context is passed as `-c`; fewer slots as `--parallel`; every layer on the card as `--n-gpu-layers all --fit off`, after the Gateway's default `--fit on` and before `extra_args` (whose own options still win, S-11.3). These are llama.cpp's options (llama-server README). The load route's answer (S-10.5), the model's entry in `/admin/status` (S-10.25) and its library row (S-9.7) carry:
 - `fit`: `gpu` when every layer was put on the card and that start worked; `partial` when a plan was made otherwise; `null` without a plan or on the processor (S-13);
-- `memory_warning`: the plan's warning, then any other section's (S-12.44, S-18) after a space, or `null`;
+- `memory_warning`: the plan's warning, then any other section's (S-12.44, S-12.46, the refused-token notice of S-17.7, S-17.34, S-18.39) after a space, or `null`;
 - `fit_retries`: S-12.38's steps used, in order;
 - `context` and `max_context` (S-10.25); `gpus`: the cards the model was started on, or `null`;
 - `n_cpu_moe` and `expert_layer_count` (S-12.39); `offload_plan` (S-12.43).
@@ -3935,7 +3943,7 @@ For a model that is not running these are `null` (and `[]`).
 ### S-12.38 Retries after running out of graphics memory
 
 **Status:** built, tested with the fake server only
-**What it does.** A start counts as out of memory when the model server exits during the load and a line of its last output (lower-cased) holds one of `out of memory`, `failed to allocate`, `cudamalloc failed`, `hiperroroutofmemory`, `vk_error_out_of_device_memory` and one of `cuda`, `hiperror`, `hipmalloc`, `ggml_backend_hip`, `rocm`, `vulkan`, `vk_`, `metal`, `sycl`, `oneapi`, `musa`, `gpu`, `device memory` (words from the vendors' own errors, such as Vulkan's `VK_ERROR_OUT_OF_DEVICE_MEMORY`; the choice of words: **Flag: only source is Studio**). It is then started again with the next of these steps that applies, each keeping the earlier ones, at most 3 retries (4 starts) in all: (1) when every layer was put on the card, that is dropped (`fit_on`); else, when the model server's own fitting was on, `--fit off` (`fit_off`); (2) with more than one slot, `--parallel 1` (`one_slot`); (3) `--flash-attn off` (`flash_attention_off`); (4) with a projector, `--no-mmproj-offload` (`projector_on_cpu`). A start with an offload plan that fails is retried as S-12.43 says, counting among these. Any other failure, or out of memory with no step left, fails the load (502 `model_load_failed` with the model server's last output, S-10.28); helper-model and processor retries follow (S-15, S-13). The order of the steps: **Flag: only source is Studio**.
+**What it does.** A start counts as out of memory when the model server exits during the load and a line of its last output (lower-cased) holds one of `out of memory`, `failed to allocate`, `cudamalloc failed`, `hiperroroutofmemory`, `vk_error_out_of_device_memory` and one of `cuda`, `hiperror`, `hipmalloc`, `ggml_backend_hip`, `rocm`, `vulkan`, `vk_`, `metal`, `sycl`, `oneapi`, `musa`, `gpu`, `device memory` (words from the vendors' own errors, such as Vulkan's `VK_ERROR_OUT_OF_DEVICE_MEMORY`; the choice of words: **Flag: only source is Studio**). It is then started again with the next of these steps that applies, each keeping the earlier ones, at most 3 retries (4 starts) in all: (1) when every layer was put on the card, that is dropped (`fit_on`); else, when the model server's own fitting was on, `--fit off` (`fit_off`); (2) with more than one slot, `--parallel 1` (`one_slot`); (3) `--flash-attn off` (`flash_attention_off`); (4) with a projector, `--no-mmproj-offload` (`projector_on_cpu`). A start with an offload plan that fails is retried as S-12.43 says, counting among these. Any other failure, or out of memory with no step left, fails the load (502 `model_load_failed` with the model server's last output, S-10.28). A start with a helper model that fails, for any reason, is first started once more without the helper (S-15.25), before any of these steps; the processor replay comes after all of them (S-13.37). The order of the steps: **Flag: only source is Studio**.
 **Inputs.** The model server's exit and output.
 **Outputs.** Starts with safer settings; `fit_retries`.
 **Errors.** As S-10.28.
@@ -4407,7 +4415,7 @@ Among CUDA builds, the one with the highest CUDA version whose major number is a
 ### S-13.37 Processor fallback: when a start is replayed on the processor
 
 **Status:** built, tested with the fake server only
-**What it does.** After the out-of-memory retries (S-12.38), the offload plan's retry (S-12.43) and the retry without a helper model (S-15), a start of a load that may fall back, not yet on the processor and not cancelled, is replayed once on the processor (S-13.38) when it (a) crashed hard: on Windows an exit code of 0xC0000000 or above (an access violation and the like) or 3 (a failed assert); elsewhere killed by SIGILL, SIGABRT, SIGBUS, SIGFPE or SIGSEGV (a kill, such as running out of memory or a stop, or an ordinary error exit, is not a hard crash); or (b) after a suspect reading, showed no loading progress for its window (not the total limit). A warning is logged: `The auto-selected Vulkan build hard-crashed (stopped making progress) during startup; retrying once with llama.cpp devices disabled`. When the start had been retried without a helper model, the start with the helper is replayed first, if the replay can keep its helper off the card, then the one without it. A reading that found no device (`none`) starts the load on the processor at once. A replay that fails ends the load with its error; there is never a second round.
+**What it does.** After the retry without a helper model (S-15.25), the offload plan's retry (S-12.43) and the out-of-memory retries (S-12.38), a start of a load that may fall back, not yet on the processor and not cancelled, is replayed once on the processor (S-13.38) when it (a) crashed hard: on Windows an exit code of 0xC0000000 or above (an access violation and the like) or 3 (a failed assert); elsewhere killed by SIGILL, SIGABRT, SIGBUS, SIGFPE or SIGSEGV (a kill, such as running out of memory or a stop, or an ordinary error exit, is not a hard crash); or (b) after a suspect reading, showed no loading progress for its window (not the total limit). A warning is logged: `The auto-selected Vulkan build hard-crashed (stopped making progress) during startup; retrying once with llama.cpp devices disabled`. When the start had been retried without a helper model, the start with the helper is replayed first, if the replay can keep its helper off the card, then the one without it. A reading that found no device (`none`) starts the load on the processor at once. A replay that fails ends the load with its error; there is never a second round.
 **Inputs.** The start's exit, its progress, the Vulkan reading.
 **Outputs.** A replay on the processor, with its reason (S-13.40).
 **Errors.** A failed replay: 502 `model_load_failed` with its error (S-10.28). A start on the card that ends by its limits without a replay: `model "<name>": llama-server did not finish starting on the auto-selected Vulkan build (<no loading progress | startup time limit reached>). If this keeps happening, switch llama.cpp to the processor-only build (from the Settings page, or runvil-gateway --install-llama-cpp --backend cpu) to run models without the Vulkan driver. Last output:` and its last lines.
@@ -7303,11 +7311,11 @@ Each refusal and each file that could not be deleted is logged. Nothing outside 
 ### S-19.39 The existing Gateway's cache routes
 
 **Status:** planned, not yet built
-**What it does.** On the "later" list (owner's decision 9): the existing Gateway's file cache by checksum, `GET /v1/cache` and `DELETE /v1/cache/{sha256}` (C-8.4, C-8.5) and the download `POST /v1/cache` (C-15.5), is not part of the first release. The Settings page does not call them; until they are built, the Gateway answers them 404, code `not_found`.
+**What it does.** On the "later" list (owner's decision 9): the existing Gateway's file cache by checksum, `GET /v1/cache` and `DELETE /v1/cache/{sha256}` (C-8.4, C-8.5) and the download `POST /v1/cache` (C-15.5), is not part of the first release. The Settings page does not call them; until they are built, the Gateway answers them as unknown paths (S-4.17).
 **Inputs.** None.
 **Outputs.** None.
-**Errors.** 404 `not_found`.
-**Related.** C-8.4, C-8.5, C-15.5.
+**Errors.** 404 `route_not_found` (S-4.17).
+**Related.** C-8.4, C-8.5, C-15.5, S-4.17.
 
 ### S-19.40 Models in other Hugging Face caches
 
@@ -7882,7 +7890,7 @@ This section covers the logs the Gateway keeps and the routes that read them, th
 **Inputs.** The log folder's files.
 **Outputs.** The model server sources, used by S-21.5 to S-21.10.
 **Errors.** None of its own; an id that matches nothing: S-21.9.
-**Related.** S-1.12, S-21.4, S-21.5.
+**Related.** S-1.12, S-21.4, S-21.5, S-22.20 (the other engines' log families, planned).
 
 ### S-21.4 The Gateway's own log as a log source
 
@@ -7898,7 +7906,7 @@ This section covers the logs the Gateway keeps and the routes that read them, th
 **Status:** built, tested with the fake server only
 **What it does.** Lists the log sources (S-21.3, S-21.4).
 **Inputs.** None.
-**Outputs.** 200 `{"sources": [...], "default_source_id": <id or null>, "log_dir": "<home>/.runvil/logs"}`. Each source: `{"id", "family": "llama-server" | "gateway", "label": <file name>, "path": <full path>, "size_bytes", "modified_at": <seconds since 1970>, "is_current": <true when a running model server writes it, or for the current gateway.log>}`. The default is the newest log of a running model server, else the newest model server log, else `gateway.log`, else `null`.
+**Outputs.** 200 `{"sources": [...], "default_source_id": <id or null>, "log_dir": "<home>/.runvil/logs"}`. Each source: `{"id", "family": "llama-server" | "gateway" (and the other engines' families, planned, S-22.20), "label": <file name>, "path": <full path>, "size_bytes", "modified_at": <seconds since 1970>, "is_current": <true when a running model server writes it, or for the current gateway.log>}`. The default is the newest log of a running model server, else the newest model server log, else `gateway.log`, else `null`.
 **Errors.** None of its own. Access: S-21.2.
 **Related.** S-21.2 to S-21.4, S-21.6.
 
@@ -7944,7 +7952,7 @@ This section covers the logs the Gateway keeps and the routes that read them, th
 ### S-21.10 Exporting the logs: `GET /admin/logs/export`
 
 **Status:** built, tested with the fake server only
-**What it does.** Packs the listed logs into one ZIP file for the owner to save or send. Each listed log is one member, `llama-server/<file name>` or `gateway/<file name>`: its last 8 MiB at most, with no more than 32 MiB for all logs together, starting at a line boundary, with `[skipped the first N bytes of this log]` as its first line when the start was left out; every line is prepared as S-21.8 says. Logs that could not be read or did not fit are named (by member name only) in a member `EXPORT_WARNINGS.txt`. One export is built at a time.
+**What it does.** Packs the listed logs into one ZIP file for the owner to save or send. Each listed log is one member, `llama-server/<file name>` or `gateway/<file name>` (other engines' logs: S-22.20): its last 8 MiB at most, with no more than 32 MiB for all logs together, starting at a line boundary, with `[skipped the first N bytes of this log]` as its first line when the start was left out; every line is prepared as S-21.8 says. Logs that could not be read or did not fit are named (by member name only) in a member `EXPORT_WARNINGS.txt`. One export is built at a time.
 **Flag: only source is Studio** (8 MiB, 32 MiB).
 **Inputs.** None.
 **Outputs.** 200, `Content-Type: application/zip`, `Content-Disposition: attachment; filename="runvil-gateway-logs-YYYYmmdd-HHMMSS.zip"` (the time in UTC), `Cache-Control: no-store, no-cache, must-revalidate, private`, `Pragma: no-cache`.
@@ -8112,7 +8120,7 @@ Two more shapes: S-21.26.
 ### S-21.25 Speed lines in the log
 
 **Status:** built, tested with the fake server only
-**What it does.** Every `[local] stats_interval_seconds` seconds (default 10; 0 turns it off; a change applies at once, S-2.23), for each loaded local model, the Gateway reads its model server's `GET /metrics` (with the model server's key, a 3-second limit) and, when `llamacpp:requests_processing` is above 0, its `GET /slots`. From `/metrics` it reads the `llamacpp:<name> <value>` lines (labels in braces ignored) `tokens_predicted_total`, `prompt_tokens_total`, `n_decode_total`, `requests_processing` and `requests_deferred`; from `/slots`, the sum of `next_token[0].n_decoded` over the slots with `is_processing` true. From two readings of the same running model server (the first reading after a load writes nothing), it writes one information line to the log (S-21.1): `model_speed`, with `model` (the model's name) and `generated_tokens_per_second=<g> prompt_tokens_per_second=<p> running=<requests_processing> waiting=<requests_deferred> decode_calls_per_second=<d>`. `g` is the tokens generated per second by the slots at work (from `/slots`), else from the growth of `tokens_predicted_total` (which the model server moves only when a reply ends), and is left out when neither grew; `p` is the growth of `prompt_tokens_total` per second, left out when it did not grow; `d` is the growth of `n_decode_total` per second. Numbers have one decimal. Nothing is written when nothing was generated, no prompt was read, nothing runs or waits, and the decode count did not move. These readings are not requests: the request monitor does not record them (S-21.14), and they never hold up or change a caller's request. Model servers are started with statistics on (S-11), so only a model whose own options turn them off has no speed lines.
+**What it does.** Every `[local] stats_interval_seconds` seconds (default 10; 0 turns it off; a change applies at once, S-2.23), for each loaded local model run by llama.cpp (models on other engines: S-22.23, on the "later" list), the Gateway reads its model server's `GET /metrics` (with the model server's key, a 3-second limit) and, when `llamacpp:requests_processing` is above 0, its `GET /slots`. From `/metrics` it reads the `llamacpp:<name> <value>` lines (labels in braces ignored) `tokens_predicted_total`, `prompt_tokens_total`, `n_decode_total`, `requests_processing` and `requests_deferred`; from `/slots`, the sum of `next_token[0].n_decoded` over the slots with `is_processing` true. From two readings of the same running model server (the first reading after a load writes nothing), it writes one information line to the log (S-21.1): `model_speed`, with `model` (the model's name) and `generated_tokens_per_second=<g> prompt_tokens_per_second=<p> running=<requests_processing> waiting=<requests_deferred> decode_calls_per_second=<d>`. `g` is the tokens generated per second by the slots at work (from `/slots`), else from the growth of `tokens_predicted_total` (which the model server moves only when a reply ends), and is left out when neither grew; `p` is the growth of `prompt_tokens_total` per second, left out when it did not grow; `d` is the growth of `n_decode_total` per second. Numbers have one decimal. Nothing is written when nothing was generated, no prompt was read, nothing runs or waits, and the decode count did not move. These readings are not requests: the request monitor does not record them (S-21.14), and they never hold up or change a caller's request. Model servers are started with statistics on (S-11), so only a model whose own options turn them off has no speed lines.
 **Flag: only source is Studio** (10 seconds, 3 seconds).
 **Inputs.** `[local] stats_interval_seconds`; each loaded local model's `/metrics` and `/slots`.
 **Outputs.** Speed lines in `gateway.log`.
@@ -8348,7 +8356,7 @@ SGLang's driver minimum is the one CUDA 13 needs (NVIDIA's CUDA Toolkit release 
 ### S-22.23 Speed lines for engine models
 
 **Status:** planned, not yet built
-**What it does.** Every `[local] stats_interval_seconds` (S-21.25), each loaded SGLang or vLLM model's engine is read at its own `/metrics` with the same limits as S-21.25, and the same `model_speed` line is written to `gateway.log` from two readings: `generated_tokens_per_second` from the growth of the generated-token counter (`sglang:generation_tokens_total`, `vllm:generation_tokens_total`), `prompt_tokens_per_second` from the prompt-token counter (`sglang:prompt_tokens_total`, `vllm:prompt_tokens_total`), `running` and `waiting` from the running and waiting request gauges (`sglang:num_running_reqs` and `sglang:num_queue_reqs`; `vllm:num_requests_running` and `vllm:num_requests_waiting`); `decode_calls_per_second` is left out. Names are those of SGLang's and vLLM's metrics documentation (https://docs.sglang.ai/references/production_metrics.html, https://docs.vllm.ai/en/latest/usage/metrics.html). The same rules apply for when nothing is written and for failed readings. NPU models write no speed lines.
+**What it does.** On the "later" list (owner's standing rule: no extras): not part of the first release. Until it is built, SGLang, vLLM and NPU models write no speed lines (S-21.25 covers llama.cpp models only). What it would add: every `[local] stats_interval_seconds` (S-21.25), each loaded SGLang or vLLM model's engine is read at its own `/metrics` with the same limits as S-21.25, and the same `model_speed` line is written to `gateway.log` from two readings: `generated_tokens_per_second` from the growth of the generated-token counter (`sglang:generation_tokens_total`, `vllm:generation_tokens_total`), `prompt_tokens_per_second` from the prompt-token counter (`sglang:prompt_tokens_total`, `vllm:prompt_tokens_total`), `running` and `waiting` from the running and waiting request gauges (`sglang:num_running_reqs` and `sglang:num_queue_reqs`; `vllm:num_requests_running` and `vllm:num_requests_waiting`); `decode_calls_per_second` is left out. Names are those of SGLang's and vLLM's metrics documentation (https://docs.sglang.ai/references/production_metrics.html, https://docs.vllm.ai/en/latest/usage/metrics.html). The same rules apply for when nothing is written and for failed readings. NPU models write no speed lines.
 **Inputs.** `[local] stats_interval_seconds`; each engine's `/metrics`.
 **Outputs.** Speed lines in `gateway.log`.
 **Errors.** As S-21.25.
