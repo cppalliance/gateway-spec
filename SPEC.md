@@ -2549,3 +2549,314 @@ The marker is sent to the model inside the conversation. Its wording (apart from
 **Outputs.** The error answer with `Retry-After`.
 **Errors.** As section 16 and S-4.18 say for the provider's error.
 **Related.** C-4.4, S-4.18, S-8.2, S-16.
+
+## 9. The model list and asking about a model
+
+This section covers what programs see when they ask which models there are, and what the Settings page sees: `GET /v1/models` lists only the models that can answer now, with the contract's fields (C-5), while `GET /admin/library` lists every model on the computer. It also says how a model name in a request is matched (exact names, location codes, aliases, public names of models found by their file, forgiving names) and which routes take which, and it covers the routes that tell about a model without loading it: its details, whether it is a vision or an embedding model, its built-in chat template, and whether it would load. What a request naming a known model that is not loaded gets is sections 4 and 10's; where models are found on disk is section 19's.
+
+### S-9.1 The model list: `GET /v1/models`
+
+**Status:** planned, not yet built
+**What it does.** Answers the contract's list, `{"object": "list", "data": [...]}` (C-5.1), holding only models that can answer now (owner's decision 8):
+- local models whose state is `ready` (S-10): loaded, with their model server running. Models that are `unloaded`, `downloading`, `loading` or `failed` (S-1.18) are not listed;
+- online models that can answer now, as section 16 says;
+- live-transcription models that are loaded (C-5.1, C-9);
+- one entry for each alias whose model is listed (S-9.4).
+The order is: local models (the `[[local_model]]` entries in the file's order, then the other local models in the library's order, S-9.7), online models in `[[model]]` order, live-transcription models, then aliases in `[[alias]]` order. Every other model on the computer is shown on the Settings page through `GET /admin/library` (S-9.7). Answering does not look at the disk: no folder is scanned and no model file is read (the values come from what was read when each model was loaded), so the list answers at once, the discovery proof included (C-1.4). The body is sent with `Content-Length`, never chunked (C-2.2). A trailing `/` makes no difference. Keyless callers on this computer may use it (S-3.2) and see online models too (S-3.7).
+**Inputs.** `GET /v1/models`.
+**Outputs.** 200 with the list; its entries as S-9.2 to S-9.4 say, at most one entry per `id` (S-9.4), and kept small (S-9.5).
+**Errors.** Credentials: S-3.1, S-3.2. A failure while building the list: 500, type `server_error`, code `blocking_task_failed`, `listing models failed: <reason>` (never an empty list in its place).
+**Related.** C-1.4, C-2.2, C-5.1, C-5.2, C-9, S-1.18, S-3.2, S-3.7, S-9.2 to S-9.7, S-10, S-16.
+
+### S-9.2 A local model's entry in the list
+
+**Status:** planned, not yet built
+**What it does.** Each listed local model's entry has, in this order:
+- `id`: the model's name, or, for a model named by its file's location, its public name (S-9.9);
+- `object`: `"model"`; `created`: the Gateway's start time in Unix seconds; `owned_by`: `"runvil-gateway"` (OpenAI's own model fields, so a standard OpenAI client works unchanged, C-16.1);
+- `kind`: the `[[local_model]]` key `kind` when it is set (`chat`, `embedding` or `classifier`, the existing format's key; classifier models are section 15's); else `embedding` when it is an embedding model by S-9.16; else `chat`;
+- `description`: the entry's `description` key when it is set; else `""`;
+- `context`: the context size the model server runs with, as reported when the model was loaded, else the size the load was planned with (S-10, S-12). It is always above 0: a model whose context size is not known is left out of the list rather than listed without one (C-5.2);
+- `thinking`: as S-6.21 says;
+- the contract's capability fields (C-5.1): `images` (true when the model is a vision model by S-9.16 and its `images` key is not `false`), `parallel_tool_calls` (the entry's key; `false` when not set), and, only when set in its entry, `max_output` and `default_temperature` (S-6.9). No effort or voice fields (S-6.21);
+- beside the contract's fields (callers ignore fields they do not know, C-16.2): `quant` (S-9.16; left out when not known), `native_context` (the context length in the model file's header, when above 0) and `max_context` (the largest context that fits on the graphics card, from the load's plan, S-12; left out when there was no plan).
+A model found on disk has no `[[local_model]]` entry and takes the defaults above.
+**Inputs.** The model's `[[local_model]]` entry (keys `kind`, `description`, `images`, `parallel_tool_calls`, `max_output`, `default_temperature`, `thinking`); its state and load report; its file header as read at load.
+**Outputs.** The entry.
+**Errors.** In the configuration (problems of S-2.4): `local_model "<name>".kind: one of chat, embedding, classifier`; `local_model "<name>".description: a string`; `local_model "<name>".parallel_tool_calls: true or false`; `local_model "<name>".max_output: a whole number from 1 up, and not above context` (the second part only when `context` is set).
+**Related.** C-5.1, C-5.2, C-12.3, C-16.1, C-16.2, S-2.4, S-6.9, S-6.21, S-9.9, S-9.16, S-10, S-12, S-15.
+
+### S-9.3 Online and live-transcription models' entries
+
+**Status:** planned, not yet built
+**What it does.** An online model's entry carries what its `[[model]]` entry says, in the existing format's fields (C-5.1, C-12.3): `id` (its `name`), `object: "model"`, `kind`, `description`, `context`, `thinking`, and the capability fields set for it (`max_output`, `default_temperature`, `images`, `parallel_tool_calls`, `effort_levels`, `default_effort`, `adaptive_thinking`, `voices`, `provider`), plus `created` and `owned_by` (the id of the first endpoint in its `endpoints`). Which online models can answer now, and the checks on `[[model]]`, are section 16's. A live-transcription model's entry has exactly `id`, `object: "model"` and `kind: "transcription"` (C-5.1); it has no `context`, so the Harness client skips it (C-5.2).
+**Inputs.** `[[model]]` and `[[stt_model]]` entries; which of them can answer now.
+**Outputs.** The entries.
+**Errors.** As section 16 says for `[[model]]`.
+**Related.** C-5.1, C-5.2, C-9, C-12.3, S-16.
+
+### S-9.4 Alias entries, and one entry per name
+
+**Status:** planned, not yet built
+**What it does.** For each `[[alias]]` (S-9.12) whose model is listed, the list has an entry that copies that model's entry, with `id` set to the alias's name and `"alias_for": "<the model's id as listed>"`. An alias whose model is not listed has no entry.
+No two entries share an `id` (exact text), because a repeated `id` makes the Harness client reject the whole list (C-5.2). When two entries would share one, only the entry of the model that a request naming that text reaches (S-9.10) stays, in its own place, and the others are left out. So a model whose own name is that text wins over a file whose public name is the same; of several files with one public name, the one requests reach stays (S-9.9); and an alias wins over a file's public name.
+**Inputs.** `[[alias]]`; the listed models.
+**Outputs.** Alias entries; a list with unique `id`s.
+**Errors.** None of its own.
+**Related.** C-5.2, S-9.1, S-9.9, S-9.10, S-9.12.
+
+### S-9.5 Keeping the list small
+
+**Status:** planned, not yet built
+**What it does.** The list's body stays well under the 64 KiB the discovery proof reads (C-2.2, C-5.2): it holds only models that can answer now (at most `[local] max_loaded_models` local models, plus helper models, online models, live-transcription models and their aliases) and no text from model files. If the body would still be over 48 KiB, the fields beyond the contract's (`created`, `owned_by`, `quant`, `native_context`, `max_context`, `alias_for`) are left out of every entry in that answer. If it is then over 64 KiB, it is sent as it is and a warning is written to the log, once per start: `the model list is <n> bytes; Workshop's discovery reads at most 65536 bytes of it, so remove some online models or aliases`.
+**Inputs.** The list.
+**Outputs.** The list, with or without the extra fields; the warning.
+**Errors.** None of its own.
+**Related.** C-1.4, C-2.2, C-5.2, S-9.1.
+
+### S-9.6 One model: `GET /v1/models/{id}`
+
+**Status:** planned, not yet built
+**What it does.** `{id}` is the rest of the path and may hold `/` (for example `/v1/models/org/name:Q4_K_M`). It is matched as S-9.10 says, with the name forms S-9.11 gives this route (an exact name, an alias or a public name; no forgiving names, no location codes). The answer is the entry `GET /v1/models` would show for it (an alias gives its alias entry, S-9.4). Only models the list holds now are answered. Keyless callers may use it (S-3.2).
+**Inputs.** The path.
+**Outputs.** 200 with one entry.
+**Errors.** A name no model has: 404, type `invalid_request_error`, code `model_not_found`, ``The model `<id>` does not exist.``. A model the Gateway knows that is not in the list now: 404 `model_not_found`, ``The model `<id>` is not ready to answer now.``
+**Related.** C-5.1, S-1.18, S-3.2, S-9.1 to S-9.4, S-9.10, S-9.11.
+
+### S-9.7 Every model on the computer: `GET /admin/library`
+
+**Status:** built and tested with a real model
+**What it does.** Lists every local model the Gateway knows, ready or not, for the Settings page (owner's decision 8): the `[[local_model]]` entries in the file's order, then the models found on disk in section 19's order (the models folder, the Hugging Face cache, LM Studio, Ollama, Hermes, then the scan folders). Each call first brings the models found on disk up to date with the disk (S-19). Online models are not listed. Reachable from this computer only (S-3.4), with the key or the sign-in cookie (S-3.6).
+**Inputs.** `GET /admin/library`.
+**Outputs.** 200 `{"models": [<row>, ...]}`, each row:
+
+| Field | Meaning |
+|---|---|
+| `name` | The model's name (S-9.8). For a request with the key, a name that is a location is given as its location code (S-3.9, S-3.11) |
+| `title` | The repo's name, or the file's name without `.gguf`; for an Ollama tag, `<repo>:<tag>` |
+| `author` | The repo's owner; `local file` for a file named by a path or found on disk; `ollama` for an Ollama tag |
+| `quant` | The quant label (S-9.14); `GGUF` for a file named by a path or found on disk whose label is not read; an Ollama tag's file type |
+| `repo` | `org/repo:QUANT` when the model's `source`, or the download that brought it, is that reference; else `null` |
+| `downloaded` | Every file it needs is on disk |
+| `size_bytes` | Those files' sizes added up; 0 when not downloaded |
+| `location` | `gateway` (all its files in the models folder), `hf_cache` (a file in the Hugging Face cache), `path` (a file named by a path, in a scan folder or in another app's folder); `null` when not downloaded |
+| `removable` | Remove from disk would delete it (S-19) |
+| `files` | Its files' paths as found, or `null`; each path is `""` for a request with the key (S-3.9) |
+| `added_by` | Where it comes from: `config` (a `[[local_model]]` entry), `download` (downloaded by the Gateway, S-18), `models_folder`, `hf_cache`, `scan_folder`, `lmstudio`, `ollama` or `hermes` (S-19) |
+| `state` | `unloaded`, `downloading`, `loading`, `ready` or `failed` (S-10) |
+| `error` | The last failure's message, or `null` (paths replaced for a request with the key, S-3.10) |
+| `loaded` | Its model server is running |
+| `reload_required` | It runs with load settings other than those it would start with now (S-10) |
+
+While a model is loaded, its row also carries the load report `GET /admin/status` gives for it (S-10, S-12).
+**Errors.** None of its own. Another computer: 403 (S-3.4). No credential: 401 (S-3.2).
+**Related.** S-3.4, S-3.6, S-3.9 to S-3.11, S-9.8, S-9.14, S-10, S-12, S-18, S-19.
+
+### S-9.8 Names of local models
+
+**Status:** built, tested with the fake server only
+**What it does.** Every local model has one name, never shared with another model (S-2.4, S-19):
+
+| Where the model is | Its name |
+|---|---|
+| A `[[local_model]]` entry | Its `name` |
+| Downloaded by the Gateway into the models folder (S-18) | `org/repo:QUANT` |
+| A quant in the Hugging Face cache (S-19) | `org/repo:QUANT` |
+| An Ollama tag (S-19) | `ollama/<repo>:<tag>` |
+| The default embedding model, added when first needed (S-15) | The embedding model's name |
+| A file put into the models folder by hand, a file in a scan folder (a Hugging Face cache quant inside a scan folder included), a file in LM Studio's or Hermes' folders (S-19) | The full path of its (first) file: a location |
+
+A name is a location when it starts with `/` or `\\`, or with a letter, `:` and `\` or `/`; a location code (S-3.11) never is. Such a model is known by its location to the Gateway itself and to the Settings page opened with the sign-in cookie (the library, `GET /admin/status`, Remove from disk); programs see its public name (S-9.9) in the model lists and its location code where S-3.9 says.
+**Inputs.** The models the Gateway knows.
+**Outputs.** Their names.
+**Errors.** None of its own.
+**Related.** S-2.4, S-3.9, S-3.11, S-9.9, S-15, S-18, S-19.
+
+### S-9.9 Public names of models found by their file
+
+**Status:** built, tested with the fake server only
+**What it does.** A model whose name is a location (S-9.8) has a public name, made from its name with `\` read as `/`: when a part `models--<rest>` is followed by a part `snapshots`, `<rest>` with each `--` read as `/` (`org/repo`, for a Hugging Face cache inside a scan folder); otherwise the last part (a trailing `/` removed) without a final `.gguf` in any letter case, or the whole name if that leaves nothing. A split model is named by its first part's file name (`X-00001-of-00003`). Every other model's public name is its name. The public name is used for every caller, keyless ones included:
+- in the model lists: `GET /v1/models` and `GET /v1/models/{id}` (S-9.2, S-9.6), `GET /models` (S-4.13), the `models` of `/health` (S-4.15), and alias entries' `alias_for` (S-9.4);
+- by the model server, which is started with `--alias <public name>`, so its replies name the model by it; `/props` gives it as `model_path` (S-4.11); `POST /models/load` and `POST /models/unload` answer with it (S-4.13);
+- in requests: a `model` equal (exact text) to the public name of one or more such models is the loaded one of them, else the first in the library's order (S-9.10). The other files with the same public name are reached by their location (the Settings page with the sign-in cookie) or their location code (a request with the key, S-3.11).
+An alias may name such a model by its public name (S-9.12).
+**Inputs.** The model's name.
+**Outputs.** Its public name.
+**Errors.** None of its own.
+**Related.** S-3.11, S-4.11, S-4.13, S-4.15, S-9.2, S-9.4, S-9.6, S-9.8, S-9.10, S-9.12, S-11.
+
+### S-9.10 How a model name in a request is matched
+
+**Status:** built, tested with the fake server only
+**What it does.** A model name in a request is looked up in this order, and the first step that matches decides:
+1. The exact name of any model the Gateway knows, local or online, letter case counting (S-9.8, section 16).
+2. On the routes that take them (S-9.11), a location code (S-3.11).
+3. An alias (S-9.12): the name, with surrounding spaces removed and letter case ignored, equals an alias's name. The alias's `model` is then looked up by steps 1 and 4 only.
+4. The public name of models found by their file, exact text (S-9.9).
+5. For requests with the key or the sign-in cookie only, on the routes that take them (S-9.11), forgiving names (S-9.13, S-9.14).
+A matched name is served exactly as if the request had named that model; the model server gets that model's own name (S-4.2), and the log says which model the name was matched to. Nothing is read from disk to match a name. A name that matches nothing may start a download, for requests with the key or the cookie when downloads on request are on (S-18); otherwise it is not found (S-9.15).
+**Inputs.** The request's model name; its credentials; the route.
+**Outputs.** The model, or none.
+**Errors.** An alias whose `model` matches nothing: 404 `model_not_found` naming the alias's `model`. Otherwise S-9.13 and S-9.15.
+**Related.** C-11.3, S-3.2, S-3.11, S-4.1, S-4.2, S-9.8, S-9.9, S-9.11 to S-9.15, S-16, S-18.
+
+### S-9.11 Which routes take which kind of name
+
+**Status:** built, tested with the fake server only
+**What it does.** Each route that names a model takes these forms (S-9.10). "Key or cookie" means only for requests with the key or the sign-in cookie; keyless requests never get forgiving names (S-3.2).
+
+| Routes | Exact name | Location code | Alias | Public name | Forgiving names |
+|---|---|---|---|---|---|
+| `POST /v1/chat/completions`, `/v1/completions`, `/v1/messages`, `/v1/messages/count_tokens`, `/v1/responses`, `/v1/embeddings` | yes | no | yes | yes | key or cookie |
+| `POST /tokenize`, `POST /detokenize` | yes | no | no | yes | key or cookie |
+| `GET /props` | yes | no | no | yes | no |
+| `POST /v1/chat/completions/count_tokens`, `GET /metrics`, `GET /slots` (loaded models only, S-4.5, S-4.12) | yes | no | yes | yes | no |
+| `GET /v1/models/{id}` | yes | no | yes | yes | no |
+| `POST /admin/load-model`, `POST /admin/unload-model`, `POST /models/load`, `POST /models/unload`, `GET /admin/status?model=` | yes | yes | no | yes | key or cookie (these routes need one anyway) |
+| `GET /admin/model-info`, `GET /admin/model-chat-template`, `GET /admin/recommended-sampling`, `POST /admin/validate-model` | yes | no | yes | yes | no |
+| `GET /admin/replies?model=` (S-8.22) | yes | no | yes | yes | no |
+| An `[[alias]]` entry's `model` | yes | no | no | yes | no |
+
+`POST /v1/rerank`: as section 15 says. `GET /admin/model-info` also takes a Hugging Face repo (S-9.18).
+**Inputs.** The route; the request's credentials.
+**Outputs.** The forms tried.
+**Errors.** As S-9.10.
+**Related.** S-3.2, S-3.11, S-4.1, S-4.5, S-4.10 to S-4.13, S-6.10, S-8.22, S-9.6, S-9.10, S-9.12, S-9.13, S-9.17 to S-9.20, S-10, S-15.
+
+### S-9.12 Aliases: `[[alias]]`
+
+**Status:** built, tested with the fake server only
+**What it does.** Extra names for models are `[[alias]]` entries with `name` and `model` (S-2.26); surrounding spaces are removed from both. A request naming an alias, on the routes of S-9.11, is served as if it had named the alias's model (S-9.10); aliases are listed as S-9.4 says. The model an alias points at need not exist (a request then gets 404 naming it, S-9.10). Aliases take effect at apply (S-2.26).
+**Inputs.** `[[alias]]` entries.
+**Outputs.** The aliases in effect.
+**Errors.** Problems of S-2.4 (start-up stops, or the staged edit is refused with 422 `config_write_rejected`):
+- more than 100 entries: `At most 100 model aliases are allowed.`;
+- a `name` equal to `default` in any letter case: `'default' is reserved and cannot be an alias name.`;
+- a `name` that is not 1 to 64 characters of ASCII letters, digits, `.`, `_` and `-`, starting with a letter or digit: `Alias name '<name>' must be 1 to 64 letters, digits, '.', '_' or '-' and start with a letter or digit.`;
+- a `model` that is empty or longer than 512 characters: `Alias '<name>' needs a model to point at.`;
+- the same `name` twice, letter case ignored: `Alias '<name>' is defined twice.`;
+- a `model` that is an alias's `name` (letter case ignored), its own included: `Alias '<name>' cannot point at another alias.`;
+- a `name` equal, letter case ignored, to the name of a `[[local_model]]` or `[[model]]` entry: `'<name>' is already the name of a model on this server.` (The names of models found on disk are locations, `org/repo:QUANT` or `ollama/...`, which no alias name can be.)
+**Related.** S-2.4, S-2.7, S-2.26, S-9.4, S-9.10, S-9.11.
+
+### S-9.13 Forgiving names: what a name can match
+
+**Status:** built and tested with a real model
+**What it does.** At step 5 of S-9.10, the name is compared, after removing surrounding spaces, ignoring letter case and reading `\` as `/`, with keys of the local models in the library (S-9.7), never online models:
+- First, a local model whose name equals it in this way is the answer (the first in the library's order when several do).
+- **A model's own keys:** its name; for a model with a file, the file's full path and the file's name without `.gguf`.
+- **A repo's keys:** a model's repo is `org/repo` from a `source` `org/repo:QUANT`, or from a file inside a Hugging Face cache folder `.../models--<org>--<repo>/snapshots/<revision>/...` (`--` read as `/`); its keys are `org/repo` and `repo`. All models of one repo (letter case ignored) form a group.
+- **A folder's keys:** a model found in a scan folder, or in the models folder, whose file is not directly in that folder forms a group with the others in the same folder, with the keys: the folder's full path, the folder's name, and `<parent folder name>/<folder name>` when the parent is not the scan folder itself (LM Studio's `publisher/model` layout).
+- **Lookup:** (1) the whole name: the first group or model, in the library's order, with that key; a group answers with its preferred member (S-9.14). (2) Otherwise, if the name holds a `:`, the part before the last `:` is looked up the same way (no match: not found), and the part after it, trimmed, is the quant wanted: the group's member whose label equals it, letter case ignored; else, if that part looks like a quant (S-9.14), "quant missing"; else (a tag such as `:latest`) the preferred member.
+**Inputs.** The name; the library.
+**Outputs.** A model, "quant missing", or no match.
+**Errors.** "Quant missing": 404, type `invalid_request_error`, code `model_not_found`, `The model '<the part before the last ":", trimmed>' is downloaded, but the quant '<the quant as given, trimmed>' is not. Available quants: <the group's labels in the library's order, without repeats, joined by ", ">.` On the model-round routes this comes only when no earlier check answers first (S-5.1, S-15). No match: S-9.15.
+**Related.** S-3.2, S-5.1, S-9.7, S-9.10, S-9.11, S-9.14, S-9.15, S-15, S-19.
+
+### S-9.14 Quant labels and the preferred quant
+
+**Status:** built and tested with a real model
+**What it does.**
+- **A model's label:** for a `source` `org/repo:QUANT`, the text after its last `:`. For a file, read from its name without the extension and without a `-NNNNN-of-NNNNN` part: the first quant the pattern below finds, preferring one that is not `BF16`, `F16` or `F32`; else the same in the names of its folders, nearest first; else the last `-`-separated part of the name.
+- **The pattern** (any letter case): an optional `UD-`, then one of `MXFP...`, `NVFP...` (only at the end of the name), `IQ<n>_...`, `TQ<n>_<n>`, `Q<n>_K_...`, `Q<n>_<n>`, `Q<n>_K`, `BF16`, `F16`, `F32`; a bits-per-weight suffix such as `-3.53bpw` is kept with it.
+- **Looks like a quant:** after removing a trailing `-<n>` or `-<n>.<n>` followed by `bpw`, the text holds `/` or `\`, or is wholly one quant of the pattern.
+- **Preferred member** of a group: the first member whose label (letter case ignored) comes earliest in this ranking: `UD-Q4_K_XL`, `UD-Q4_K_L`, `UD-Q5_K_XL`, `UD-Q3_K_XL`, `UD-Q6_K_XL`, `UD-Q6_K_S`, `UD-Q8_K_XL`, `UD-Q2_K_XL`, `UD-IQ4_NL`, `UD-IQ4_XS`, `UD-IQ3_S`, `UD-IQ3_XXS`, `UD-IQ2_M`, `UD-IQ2_XXS`, `UD-IQ1_M`, `UD-IQ1_S`, `Q4_K_M`, `Q4_K_S`, `Q5_K_M`, `Q5_K_S`, `Q6_K`, `Q8_0`, `Q3_K_M`, `Q3_K_L`, `Q3_K_S`, `Q2_K`, `Q2_K_L`, `IQ4_NL`, `IQ4_XS`, `IQ3_M`, `IQ3_XXS`, `IQ2_M`, `IQ1_M`, `F16`, `BF16`, `F32`. When that label is `F16`, `BF16` or `F32`, the first member whose label holds another quant is preferred, if there is one; when no label is in the ranking, the first member.
+The quant types are llama.cpp's own ([`include/llama.h`, `llama_ftype`](https://github.com/ggml-org/llama.cpp/blob/master/include/llama.h)). The pattern's `UD-` prefix and bits-per-weight suffix, and the ranking: **Flag: only source is Studio**.
+**Inputs.** Model names, sources and file names.
+**Outputs.** Labels; the preferred member.
+**Errors.** None.
+**Related.** S-9.7, S-9.13, S-9.16, S-9.22, S-18.
+
+### S-9.15 Unknown names are not found
+
+**Status:** built and tested with a real model
+**What it does.** A name that matches no model by S-9.10 is never answered by the loaded model or by any other model: it gets 404 `model_not_found` (C-11.3, S-4.1), unless a download on request starts (S-18). This keeps typing mistakes visible and online model names apart (a kept "deliberately different" decision). A known model that is not ready is loaded for the request or refused as sections 4 and 10 say (C-11.3).
+**Inputs.** The name.
+**Outputs.** The refusal.
+**Errors.** 404, type `invalid_request_error`, code `model_not_found`, ``The model `<name>` does not exist.``
+**Related.** C-11.3, S-4.1, S-9.10, S-10, S-18.
+
+### S-9.16 What a model's file says: vision, embedding, quant, context
+
+**Status:** built and tested with a real model
+**What it does.** Rules used by the model list, the routes below and loading (S-10, S-15), applied without loading the model and without asking Hugging Face. The model's files are found as a load finds them (S-10, S-19): a `source` path's file, which must exist; a downloaded or found model's files; its vision part. The header of the first file is read with these GGUF keys: `general.architecture`, `general.name`, `general.basename`, `general.base_model.0.name`, `general.type`, `general.file_type`, `<arch>.context_length`, `<arch>.block_count`, `<arch>.leading_dense_block_count`, `<arch>.expert_count`, `<arch>.pooling_type`, `tokenizer.chat_template`, and the tensor names. A header once read is remembered while the file's size and modification time stay the same.
+- **Vision:** the model has a vision part: a `[local_model.multimodal_projector]` with a `source` (`"auto"` included), or a projector file found with it (S-19).
+- **Embedding,** in this order: the entry's `kind` key when it is set (`embedding`: yes; any other value: no); `--embedding` or `--embeddings` in its `extra_args` (S-11): yes; the header's pooling type, when there is one: yes exactly when it is 1, 2 or 3 (mean, CLS, last). Otherwise, with the model's names (its `org/repo`, its file's name, and the header's `general.name`, `general.basename` and `general.base_model.0.name`, each cut to its last `/`-separated part and in lower case): a name holding `reranker` or `rerank`: no; architecture `bert`: no; architecture `modern-bert`, `nomic-bert`, `nomic-bert-moe`, `neo-bert`, `jina-bert-v2`, `jina-bert-v3`, `eurobert`, `gemma-embedding`, `pangu-embedded` or `llama-embed`: yes only when the tensor names were read and none is named `cls.*`; else yes when a name holds `nomic-embed`, `llama-embed`, `embed-text`, `embedding`, `bge-`, `gte-`, `e5-` or `minilm`. Without a readable header only the names count (no reranker word, and an embedding word).
+- **Quant:** the `QUANT` of a `source` `org/repo:QUANT` (also before it is downloaded); else the name of the header's `general.file_type` in llama.cpp's table: 0 `F32`, 1 `F16`, 2 `Q4_0`, 3 `Q4_1`, 7 `Q8_0`, 8 `Q5_0`, 9 `Q5_1`, 10 `Q2_K`, 11 `Q3_K_S`, 12 `Q3_K_M`, 13 `Q3_K_L`, 14 `Q4_K_S`, 15 `Q4_K_M`, 16 `Q5_K_S`, 17 `Q5_K_M`, 18 `Q6_K`, 19 `IQ2_XXS`, 20 `IQ2_XS`, 21 `Q2_K_S`, 22 `IQ3_XS`, 23 `IQ3_XXS`, 24 `IQ1_S`, 25 `IQ4_NL`, 26 `IQ3_S`, 27 `IQ3_M`, 28 `IQ2_S`, 29 `IQ2_M`, 30 `IQ4_XS`, 31 `IQ1_M`, 32 `BF16`, 36 `TQ1_0`, 37 `TQ2_0`, 38 `MXFP4_MOE`; else none.
+- **Native context:** the header's context length, when above 0.
+The pooling types and file types are llama.cpp's ([`include/llama.h`](https://github.com/ggml-org/llama.cpp/blob/master/include/llama.h), `llama_pooling_type` and `llama_ftype`); the architecture names are as llama.cpp spells them ([`src/llama-arch.cpp`](https://github.com/ggml-org/llama.cpp/blob/master/src/llama-arch.cpp)); the header keys are GGUF's ([GGUF specification](https://github.com/ggml-org/ggml/blob/master/docs/gguf.md)). Which architectures count as embedding models, and the name words: **Flag: only source is Studio**.
+**Inputs.** The model's entry and files.
+**Outputs.** Vision, embedding, quant and native context, each possibly unknown.
+**Errors.** None: a file that cannot be read leaves the values unknown (and only the names decide embedding).
+**Related.** S-9.2, S-9.14, S-9.17, S-9.20, S-10, S-11, S-14, S-15, S-19.
+
+### S-9.17 A model's details: `GET /admin/model-info?model=`
+
+**Status:** built and tested with a real model
+**What it does.** Tells about one model without loading it, downloading anything or changing anything: whether it is a vision model, whether it is an embedding model, and its details and default load settings, in one answer. Reachable from this computer only (C-10.4, S-3.4), with the key or the sign-in cookie.
+**Inputs.** Query parameter `model` (required): a local model, named as S-9.11 says, or a Hugging Face repo (S-9.18).
+**Outputs.** For a local model, 200 with:
+- `model`: the name as given; `name`: the model's name as the model lists show it (S-9.9);
+- `vision`, `embedding`: S-9.16; `gguf`: `true`;
+- `quant`, `native_context`: S-9.16, or `null`;
+- `size_bytes`: all its files on disk, the vision part included, or `null`;
+- `downloaded`: its files are on disk; `loaded`: its model server is running;
+- `recommended_sampling`: S-6.11;
+- `load_settings`: `context`, `gpu_layers`, `parallel`, `extra_args`, `gpus`, `tensor_split`: what it would load with now (its entry, then what its last load asked for and keeps; S-10, S-11).
+**Errors.** `model` missing: 400 `malformed_request`, `` `model` is required``. An online model: 400 `model_not_local`, `` `<name>` is an online model; this route is only for local models``. Neither a local model nor a repo's shape: 404 `model_not_found`, ``The model `<name>` does not exist.`` Another computer: 403 (S-3.4).
+**Related.** C-8.5, C-10.4, S-3.4, S-6.11, S-9.9, S-9.11, S-9.16, S-9.18, S-10, S-11.
+
+### S-9.18 Asking about a Hugging Face repo not on the computer
+
+**Status:** built and tested with a real model
+**What it does.** On `GET /admin/model-info`, a `model` that names no local model (S-9.11) but has the shape `org/repo` or `org/repo:QUANT` (each part letters, digits, `-`, `_` and `.`, and not `.` or `..`) is looked up without downloading anything: the repo's file list from the download source in use (S-17) gives `gguf` (any `.gguf` file) and `vision` (any `.gguf` file whose path holds `mmproj`, in any letter case); Hugging Face's public model API, `GET <[hf] base_url>/api/models/<org>/<repo>` with the Gateway's Hugging Face token (S-2.25) and a 15-second limit, gives `embedding`: a tag `sentence-transformers` or `feature-extraction`, or `pipeline_tag` `sentence-similarity` or `feature-extraction`. Any failure (not found, no network) reads as `false`.
+**Inputs.** The repo's name.
+**Outputs.** 200 with S-9.17's fields: `name` `null`; `quant` the `QUANT` part or `null`; `recommended_sampling` for `org/repo` (S-6.3); `load_settings`, `native_context` and `size_bytes` `null`; `downloaded` and `loaded` `false`.
+**Errors.** None of its own: lookups that fail read as `false`.
+**Related.** S-2.25, S-6.3, S-9.17, S-17.
+
+### S-9.19 A model's built-in chat template: `GET /admin/model-chat-template?model=`
+
+**Status:** built and tested with a real model
+**What it does.** Returns the chat template stored in a local model's file (the header's `tokenizer.chat_template`), read without loading it; it is the same template the model server reports after loading that file. Reachable from any computer with the key (S-3.4).
+**Inputs.** Query parameter `model` (required), named as S-9.11 says.
+**Outputs.** 200 `{"model": "<the name as given>", "chat_template": "<text>" or null}`. `null` when the model's file is not on disk, its header has no template, the template is over 512 KiB (524,288 bytes), or the name is no local model.
+**Errors.** `model` missing: 400 `malformed_request`, `` `model` is required``. An online model: 400 `model_not_local`, `` `<name>` is an online model; this route is only for local models``.
+**Related.** S-3.4, S-6.14, S-9.11, S-9.16, S-9.21.
+
+### S-9.20 Would it load: `POST /admin/validate-model`
+
+**Status:** built and tested with a real model
+**What it does.** Checks that a local model would load and fit, without loading, downloading or unloading anything. Reachable from any computer with the key (S-3.4).
+**Inputs.** A JSON object: `model` (required, a non-empty string, named as S-9.11 says); optional `keep_loaded`, `allow_partial_fit` and `return_chat_template` (each `true` or `false`); `gpus` and `tensor_split` (S-12's rules); `context`, `parallel`, `cache_type_k` and `cache_type_v` (the memory estimate's, S-12).
+**Outputs.** S-9.21. A model from Hugging Face that is not downloaded yet is valid.
+**Errors.** In this order: the body is not JSON or not an object, or has no `model`: 400 `malformed_request`; a field above that is not `true` or `false`: 400 `malformed_request`, `` `<field>` must be true or false``; no local model of that name: 404 `model_not_found` (an online model: 400 `model_not_local`, `` `<name>` is an online model; there is nothing to load``); its file on disk is not GGUF: 400 `not_gguf`; it cannot be read: 400 `model_unreadable`; a `source` path whose file is missing: 400 `model_file_missing`; the graphics cards asked for (or, when none are asked for, the model's own) fail S-12's checks: 400 `invalid_gpus`; the load would be refused under `[local] co_residency = "always"`: 409 `co_residency_refused`, with S-10's message; the estimate's own checks fail: 400 `invalid_load_settings`, with S-12's message.
+**Related.** S-3.4, S-9.11, S-9.21, S-10, S-11, S-12.
+
+### S-9.21 The validate answer, and what a load would do to the other models
+
+**Status:** built, tested with the fake server only
+**What it does.** A valid model gets 200 with: `valid` (`true`); `message` (`Model identifier is valid.`); `model` (its name as the model lists show it, S-9.9); `loaded`; `gguf` (`true`); `vision` and `embedding` (S-9.16); `native_context` (the header's context length); `layer_count` (the header's block count); `expert_layer_count` (the block count less the leading dense blocks when the model has experts, else 0); `chat_template` (as S-9.19, only with `return_chat_template: true`, else `null`); `quant`; `downloaded`; `fits` (the memory estimate's verdict, S-12); `estimate` (the whole answer `POST /admin/estimate-memory` would give for this model with this request's settings, S-12); `would_unload`; `busy`. The header fields, `fits` and `estimate` are `null` when the file is not on disk.
+**What a load would do to the other models:** nothing when the model is already loaded. Otherwise the steps a load takes to make room (S-10: `[local] max_loaded_models`, `[local] co_residency`, `keep_loaded`, `allow_partial_fit` and the memory check; candidates are other loaded models that are ready and answering nothing, least recently used first, never one in its own load or unload, never the default embedding model), worked out and not done: `would_unload` lists the models it would unload (by the names the model lists show), and `busy` is `true` when a load now would be refused because no candidate is left under `max_loaded_models` (S-10's 503 `model_busy`).
+**Inputs.** As S-9.20.
+**Outputs.** As above.
+**Errors.** As S-9.20.
+**Related.** S-9.9, S-9.16, S-9.19, S-9.20, S-10, S-12, S-15.
+
+### S-9.22 A bare repo entry in the model list
+
+**Status:** planned, not yet built
+**What it does.** When the preferred quant (S-9.14) of a Hugging Face repo's local models (those named `org/repo:QUANT`, S-9.8) is in `GET /v1/models`, the list also has an entry `org/repo`: a copy of that quant's entry, with the quant in `quant`. Programs that pick a model from the list then see the repo's plain name, and it is accepted in requests from every caller, as public names are (step 4 of S-9.10). The `org/repo:QUANT` entries stay, and one entry per name still holds (S-9.4).
+**Inputs.** The listed models.
+**Outputs.** The extra entries.
+**Errors.** None of its own.
+**Related.** S-9.1, S-9.4, S-9.8, S-9.10, S-9.14.
+
+### S-9.23 LM Studio's `publisher/model` names in the model list
+
+**Status:** planned, not yet built
+**What it does.** A model file in LM Studio's folders (S-19) that sits in a `<publisher>/<model>/` folder is listed in `GET /v1/models` under `<publisher>/<model>` (the folder's preferred quant, S-9.14) and under `<publisher>/<model>:<quant>` for each quant the folder holds, instead of its file's name, and those names are accepted in requests from every caller, as public names are (step 4 of S-9.10). One entry per name still holds (S-9.4).
+**Inputs.** The models found in LM Studio's folders.
+**Outputs.** Their names in the lists.
+**Errors.** None of its own.
+**Related.** S-9.4, S-9.9, S-9.10, S-9.13, S-9.14, S-19.
