@@ -565,6 +565,7 @@ Each answer was applied to the documents on its own.
 - **D-90** Request key order is kept: REQUIREMENTS.md R-7 asks for JSON handling that keeps keys in the order they arrived (S-5.16 wins over the existing Gateway's library setting, which sorts them) (R-7, S-4.2, S-5.16).
 - **D-91** Load progress after an unload stays as it was built: the numbers are not reset by an unload, so a model once loaded shows `fraction` 1.0 while `unloaded`; KNOWN-ISSUES.md K-5 now agrees with S-10.22 (S-10.22, K-5).
 - **D-92** Shrinking video clips is on the "later" list, not in the first release: the owner's item 60 ("Item 6: video stays left out") is later than item 58's "list video shrinking as planned" (D-62). The refusal of video without FFmpeg goes with it (S-14.33, S-14.39, K-15).
+- **D-93** The `HF_TOKEN` environment variable wins over the Hugging Face token saved on the Settings page, as environment variables do for other settings (E-1.23); while it decides, a new token cannot be saved, and the page shows that the variable decides, so a saved token is never ignored silently (S-2.2, S-2.7, S-17.8, S-20.23).
 
 ---
 
