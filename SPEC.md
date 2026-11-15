@@ -296,7 +296,7 @@ Every setting lives in one file, `gateway.toml`, in the existing Gateway's forma
 ### S-2.1 The settings file and its companions
 
 **Status:** planned, not yet built
-**What it does.** The configuration is one TOML file, found or written on first run as C-12.1 says, beginning `config-version = 0`. It holds the existing Gateway's sections (C-12.3), new keys in some of them, and the new sections `[timeouts]`, `[downloads]`, `[hf]`, `[ui]` and `[[alias]]` (S-2.21 to S-2.31). Next to it, named after the file's stem (shown here for `gateway.toml`):
+**What it does.** The configuration is one TOML file, found or written on first run as C-12.1 says, beginning `config-version = 0`. It holds the existing Gateway's sections (C-12.3), new keys in some of them (every existing key is accepted, S-2.32), and the new sections `[timeouts]`, `[downloads]`, `[hf]`, `[ui]` and `[[alias]]` (S-2.21 to S-2.31). Next to it, named after the file's stem (shown here for `gateway.toml`):
 
 | File | What it holds | Who writes it |
 |---|---|---|
@@ -356,7 +356,7 @@ For secret settings (S-2.12): the value in `gateway.toml` (a literal or a `${VAR
 **Status:** planned, not yet built
 **What it does.** Beside S-2.4, a configuration is invalid when:
 - `config-version` is missing or not 0;
-- it has a key or section this specification does not name. Sections and keys of the existing Gateway's format that are not used yet (`[[dominion]]`, an endpoint's or a model's `dominion`, `[workshop]`, `[local] llama_backend` (S-13.21), a local model's `vram_gb` (S-11.25), an online model's `default_max_tokens` and `tool_dialect` (S-16.2)) are accepted, kept when the file is written, and have no effect; a log line at start-up says so once for each;
+- it has a key or section that neither this specification nor the existing Gateway's format names. Every key of the existing format is accepted (S-2.32), so a file written for the existing Gateway always loads. Its keys that are not used (`[[dominion]]`, an endpoint's or a model's `dominion`, `[workshop]`, `[local] llama_backend` (S-13.21), a local model's `vram_gb` (S-11.25), an online model's `default_max_tokens` and `tool_dialect` (S-16.2), and the others S-2.32 marks "no effect") are accepted, kept when the file is written, and have no effect; a log line at start-up says so once for each;
 - a `${...}` reference is unclosed or names a variable that is not set (S-2.3);
 - `[server] api_key` is empty, or its `${VAR}` resolves to an empty value: `server.api_key must not be empty` (an empty key is never allowed; a file with no key at all is handled by S-2.15);
 - a profile breaks the existing Gateway's profile rules: its name is empty, has surrounding spaces, is `.` or `..`, holds a path separator, or is used twice; it names a model that is not a `[[local_model]]` or `[[stt_model]]` entry, names one twice, or names an online model (C-7, C-12.2).
@@ -364,7 +364,7 @@ When staging only: a document that holds `active_profile` is refused; the select
 **Inputs.** As S-2.4.
 **Outputs.** As S-2.4.
 **Errors.** As S-2.4.
-**Related.** C-7.1, C-7.3, C-12.1 to C-12.3, S-2.3, S-2.4, S-2.15.
+**Related.** C-7.1, C-7.3, C-12.1 to C-12.3, S-2.3, S-2.4, S-2.15, S-2.32.
 
 ### S-2.6 Reading the settings: `GET /admin/config`
 
@@ -697,6 +697,39 @@ The new keys for planned features are in S-2.28 to S-2.31.
 **Outputs.** As section 3 says.
 **Errors.** As section 3 says.
 **Related.** S-3.
+
+### S-2.32 Every key of the existing format is accepted
+
+**Status:** planned, not yet built
+**What it does.** A `gateway.toml` written for the existing Gateway always loads (C-12.3, DECISIONS.md D-88): every key of the existing format is accepted, and either has the effect described where the table points, or is accepted with no effect (kept when the file is written, and named once in a log line at start-up, S-2.5). Keys marked "no effect" belong to features on the "later" list (dominions, fair queueing by client, C-15.7) or have no use in the new Gateway. The existing format's keys, section by section:
+
+| Section | Key | Effect |
+|---|---|---|
+| (top) | `config-version` | Must be 0 (S-2.5) |
+| `[server]` | `bind`, `api_key`, `trust_loopback` | S-2.21 |
+| `[workshop]` | `bind`, `open_browser` | Accepted, no effect (the existing Gateway already ignored them) |
+| `[local]` | `cache_dir`, `llama_server_path` | S-2.23 |
+| `[local]` | `llama_backend` | Accepted, no effect (S-13.21) |
+| `[tools.web_search]` | `provider`, `api_key`, `base_url`, `default_count`, `max_count`, `max_per_host`, `default_freshness`, `default_safesearch`, `strip_tracking` | S-23.8 |
+| `[stt]` | `window_seconds`, `interval_ms`, `vocabulary`, `whisper_backend` | S-23.2 |
+| `[[dominion]]` | `id`, `kind`, `max_concurrency`, `max_queue`, `policy`, `fair_scheduling`, `vram_gb` | Accepted, no effect ("later" list, C-15.7) |
+| `[[endpoint]]` | `id`, `protocol`, `base_url`, `api_key` | S-16 |
+| `[[endpoint]]` | `dominion` | Accepted, no effect |
+| `[[model]]` | `name`, `kind`, `description`, `context`, `thinking`, `upstream`, `endpoints`, `max_output`, `default_temperature`, `images`, `parallel_tool_calls`, `effort_levels`, `default_effort`, `adaptive_thinking`, `voices`, `provider` | S-16.2, S-9.3 |
+| `[[model]]` | `default_max_tokens`, `tool_dialect`, `dominion` | Accepted, no effect (S-16.2) |
+| `[[local_model]]` | `name`, `kind`, `description`, `source`, `sha256`, `context`, `thinking`, `parallel`, `gpu_layers`, `flash_attention`, `cache_type_k`, `cache_type_v`, `n_predict`, `chat_template_file`, `max_output`, `default_temperature`, `images`, `parallel_tool_calls` | S-9.2, S-11, S-11.25, S-18.37 |
+| `[[local_model]]` | `vram_gb`, `dominion`, `effort_levels`, `default_effort`, `adaptive_thinking`, `voices`, `provider` | Accepted, no effect (S-9.2, S-11.25) |
+| `[local_model.speculative]` | `type`, `source`, `sha256`, `draft_max` | S-15.30 |
+| `[local_model.multimodal_projector]` | `source`, `sha256` | S-14.34, S-18.37 |
+| `[[stt_model]]` | `name`, `role`, `source`, `sha256` | S-23.3 |
+| `[[stt_model]]` | `vram_gb`, `dominion` | Accepted, no effect (S-23.3) |
+| `[[profile]]` | `name`, `models` | C-7, S-1.2, S-2.5 |
+
+A key's value is still checked as its entry says (a key with no effect only for its kind: text, number, list or true/false as the existing format has it). A key or section that neither this specification nor this table names makes the configuration invalid (S-2.5).
+**Inputs.** A `gateway.toml` in the existing format.
+**Outputs.** The settings in effect; one log line per key with no effect that is set.
+**Errors.** As S-2.4 and S-2.5.
+**Related.** C-7, C-12.3, C-15.7, S-2.4, S-2.5, S-2.21, S-2.23, S-9.2, S-9.3, S-11, S-11.25, S-13.21, S-14.34, S-15.30, S-16, S-16.2, S-18.37, S-23.2, S-23.3, S-23.8.
 
 ## 3. Access and security
 

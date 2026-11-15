@@ -560,6 +560,7 @@ Each answer was applied to the documents on its own.
 **After the gap check (2026-11-15).** The conductor settled these from the owner's priority order (compatibility first) and standing rule, for findings of the gap check that needed a choice. Also not the owner's words; the owner may overrule any of them.
 
 - **D-87** Live transcription and web search work as the existing Gateway's do, because Workshop and the Harness client depend on them (compatibility first): SPEC.md section 23 describes the speech engine (whisper.cpp, from the builds the existing Gateway uses), where its files come from, the `[stt]`, `[[stt_model]]` and `[tools.web_search]` settings, the recommended speech models of the first-run file, and `speech` in `/admin/status`. The builder may read the existing Gateway's code but not copy it (R-4) (S-23).
+- **D-88** An existing gateway.toml must load: every key of the existing format is accepted, each with its effect or "accepted, no effect" for keys of features on the "later" list, such as dominions (S-2.5, S-2.32).
 
 ---
 
