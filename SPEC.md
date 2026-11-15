@@ -6841,3 +6841,569 @@ Both are reachable from any admitted peer with the key or the sign-in cookie (C-
 **Outputs.** The repo's files on the computer.
 **Errors.** As S-18.15.
 **Related.** S-18.15, S-18.26, S-18.27, S-22.
+
+## 19. Models already on the computer
+
+This section covers the GGUF models the Gateway finds on the computer without being told about them: in its own models folder, in the Hugging Face cache (read only), in other apps' folders (LM Studio, Ollama, Hermes; read only), in scan folders and in remembered download folders. It also covers the folder suggestions and folder browser used to pick scan folders, Remove from disk and its preview, a model's path and "Show in Explorer", and the cache sizes with "clear". The library route that lists every model is S-9.7, the names models get are S-9.8 and S-9.9, which files make up a version and which copies count are S-17.16 and S-17.18, and downloads (including the list of remembered download folders) are section 18's.
+
+### S-19.1 Where the Gateway looks, and in what order
+
+**Status:** built, tested with the fake server only
+**What it does.** Beside the `[[local_model]]` entries, the Gateway finds models in these places, looked at in this order: the models folder (`[local] models_dir`, S-19.7, S-19.8), the Hugging Face cache (S-19.6), LM Studio's folders (S-19.10), Ollama's folders (S-19.11), Hermes' folders (S-19.13), the remembered download folders (S-19.19), then the scan folders (S-19.15 to S-19.18). This order is the library's (S-9.7). A place whose text names another computer or a device (S-2.18), or that is, or leads into, another app's private folder (S-2.19), is skipped before any file call. Each list of folders keeps the folders that exist, once each (by the path the disk gives), spelled as listed. A file found a second time (a scan folder that is another app's folder, holds the Hugging Face cache or holds the models folder) is listed only where it was found first; two Ollama tags sharing one file are two models. Everything outside the models folder is only read: nothing there is created, written, renamed or deleted (S-2.16, S-2.17).
+**Inputs.** `[local] models_dir`, `[hf] cache_dir`, `[local] scan_dirs`, `--scan-dir`; the remembered download folders (S-18.24); the home folder and the variables named below.
+**Outputs.** The models found on disk.
+**Errors.** None of its own; a place that cannot be read gives no models (a scan folder reports why, S-19.18).
+**Related.** S-2.16 to S-2.19, S-9.7, S-18.24, S-19.6 to S-19.19.
+
+### S-19.2 When the lists follow the disk
+
+**Status:** built, tested with the fake server only
+**What it does.** The models found on disk are brought up to date with the disk at start-up (after the `[[local_model]]` entries are read and the `--scan-dir` folders added), at the start of every `GET /admin/library` (S-9.7) and of every `GET /admin/config` (for the scan folders' report, S-19.18), after an apply that changes `[local] models_dir`, `[local] scan_dirs` or `[hf] cache_dir` (S-2.9), and when a download finishes (S-18.18). One update runs at a time. A model found for the first time is added; a model added this way whose file is no longer found is unloaded and removed once it is answering nothing (until then it stays, and a later update removes it). `GET /v1/models` does not look at the disk (S-9.5): it lists the models known at the last update that are ready.
+**Inputs.** The disk.
+**Outputs.** The models found on disk, added or removed.
+**Errors.** None of its own.
+**Related.** S-2.9, S-9.5, S-9.7, S-18.18, S-19.18.
+
+### S-19.3 One model per thing
+
+**Status:** built, tested with the fake server only
+**What it does.** A model found on disk is not added when: a model of the same name is already known (a `[[local_model]]` entry always wins, then the earlier place in S-19.1's order); a `[[local_model]]` entry already runs the same file (same path; letter case ignored on Windows); or, for a version found by its repo name (`org/repo:QUANT`), a `[[local_model]]` entry's `source` is that same reference (letter case ignored). So no name is ever shared by two models (S-9.8).
+**Inputs.** The known models; the models found.
+**Outputs.** The models added.
+**Errors.** None.
+**Related.** S-9.8, S-19.1.
+
+### S-19.4 How a model found on disk loads
+
+**Status:** built and tested with a real model
+**What it does.** A model found on disk loads as a `[[local_model]]` whose `source` is its file: from the file where it was found (the Hugging Face cache's own files included, without asking Hugging Face and without fetching anything), with the projector found with it (S-14), and with a context of 8,192 tokens (S-11.4). An Ollama tag loads through links (S-19.12). Load settings and sampling defaults saved for it on the Settings page are staged as a new `[[local_model]]` entry (S-2.7). A GGUF file found on disk that is itself an adapter is listed but refused when loaded (S-15.7).
+**Inputs.** The model found.
+**Outputs.** A running model.
+**Errors.** As any load (S-10.28).
+**Related.** S-2.7, S-10, S-11.4, S-14, S-15.7, S-19.12.
+
+### S-19.5 Hidden models
+
+**Status:** built, tested with the fake server only
+**What it does.** Helper models that other features download are left out of everything found on disk (the models folder, the Hugging Face cache, other apps' folders, remembered download folders and scan folders); `[[local_model]]` entries are never hidden. A found model is hidden when its name, its repo (for a version found by repo), its file's path or its snapshot folder matches:
+- **a hidden repo**, compared whole and ignoring letter case, for values shaped `owner/name` (a letter or digit first, then letters, digits, `_`, `.`, `-`): `ggml-org/models` (llama.cpp's test models, https://huggingface.co/ggml-org/models); the embedding model in use (S-15.36, its name without `:QUANT`) and its GGUF repo; `audio-cpp/audio.cpp-GGUF`; the built-in default embedding model's repos and the speech-recognition repos listed in REQUIREMENTS.md; and these 30 repos: `convaiinnovations/laya`, `Cloudflare/clef-flash`, `Cloudflare/clef`, `mlx-community/clef-omni-8bit`, `ggml-org/Kev-0.8B-GGUF`, `ggml-org/Kev-4B-GGUF`, `ggml-org/Kev-9B-GGUF`, `ggml-org/lev-GGUF`, `ggml-org/Bespoke-Nimble-9B-v3-GGUF`, `ggml-org/OpenJev-GGUF`, `ggml-org/Laya-GGUF`, `ggml-org/Julia-1-GGUF`, `LiquidAI/d1-omni-600M-GGUF`, `LiquidAI/d1-2B-GGUF`, `LiquidAI/d1-Omni-2B-GGUF`, `LiquidAI/d1-3B-GGUF`, `nativ-community/decider-2b`, `ggml-org/Clef-Flash-GGUF`, `ggml-org/Clef-GGUF`, `SupersonicLabs/Julia-1`, `interfaze-ai/lev`, `jaredpalmer/kev-0.8b`, `jaredpalmer/kev-4b`, `jaredpalmer/kev-9b`, `bespokelabs/Bespoke-Nimble-9B-v3`, `openjev/openjev-MLX`, `LiquidAI/d1-omni-600M-MLX-8bit`, `LiquidAI/d1-2B-MLX-8bit`, `LiquidAI/d1-Omni-2B-MLX-8bit`, `LiquidAI/d1-3B-MLX-8bit`;
+- **for any other value** (a path; `\` read as `/`, letter case ignored): its last part is `stories260k.gguf` (llama.cpp's tiny test model, from https://huggingface.co/karpathy/tinyllamas); its last part is `bge-small-en-v1.5` or starts with it followed by `-`, `_` or `.`; one of its parts is `models--<owner>--<name>` of a hidden repo, or two parts in a row are a hidden repo's owner and name; or the file's own folder, or the `snapshots/*` folders of a cache repo, hold a `config.json` (at most 4 MiB read) whose `model_type` is `whisper` or whose `architectures` include `WhisperForConditionalGeneration` (Transformers' names, https://huggingface.co/docs/transformers/model_doc/whisper).
+Which repos and names are hidden: **Flag: only source is Studio**.
+**Inputs.** The models found; `[local] embedding_model`.
+**Outputs.** Hidden models left out.
+**Errors.** None.
+**Related.** S-15.36, S-19.1.
+
+### S-19.6 Models in the Hugging Face cache (read only)
+
+**Status:** built and tested with a real model
+**What it does.** Every GGUF model in the Hugging Face cache the Gateway is set to (S-2.17; only that folder) is listed and loads from the cache's own files. Nothing in the cache is ever created, written, renamed or deleted, and Hugging Face is never asked.
+- **Repos:** each entry of the cache folder, in name order (at most 2,000 looked at), that is a folder named `models--<rest>` where `<rest>`, with each `--` read as `/`, is a valid repo name (S-17.17's rule). Other entries (`datasets--...`, files) are skipped.
+- **Snapshot:** the folder in `<repo folder>/snapshots` modified last (on a tie, the greater path). A repo without one is skipped. Only its files are used; older snapshots are not listed.
+- **Versions:** the `.gguf` files under the snapshot, at any depth, labelled into versions with their files by S-17.16's rules (projectors, helper files and calibration files are not model files). A version whose files are not all there (a missing part of a split model) is left out.
+- **Each version is a model** named `<org>/<repo>:<label>` (the repo as the folder spells it, S-9.8); its file is the version's first file in the snapshot; its projector, when the snapshot holds one, is chosen by S-17.16's projector rule.
+A change of `[hf] cache_dir` takes effect at the next update (S-19.2). A cache refused by S-2.18 or S-2.19 is never read.
+**Inputs.** The Hugging Face cache.
+**Outputs.** The versions found there.
+**Errors.** None of its own.
+**Related.** S-2.17, S-9.8, S-17.16, S-17.17, S-19.2, S-19.14.
+
+### S-19.7 Downloaded models in the models folder
+
+**Status:** planned, not yet built
+**What it does.** A version downloaded into the models folder (S-18.1) is found there, not saved in `gateway.toml` (S-18.18): each download record `<models_dir>/<org>/<repo>/.runvil-<QUANT>.json` (S-18.6) whose files all have a copy (in the models folder, or in the Hugging Face cache as S-17.18 finds them) is a model named `<org>/<repo>:<QUANT>`, with the projector the record lists. In an `<org>/<repo>` folder, GGUF files no record lists are labelled into versions as S-17.16 says, and each version whose files are all there is a model too, with S-17.16's projector, so a download whose record could not be written is still listed. A version with a download mark (S-18.29) is not listed.
+**Inputs.** The models folder's `<org>/<repo>` folders and records.
+**Outputs.** The downloaded versions, listed with `added_by` `download` (S-19.14).
+**Errors.** None of its own.
+**Related.** S-17.16, S-17.18, S-18.1, S-18.6, S-18.18, S-18.29, S-19.14.
+
+### S-19.8 Files put into the models folder by hand
+
+**Status:** built, tested with the fake server only
+**What it does.** The GGUF files directly in the models folder and those directly in each folder directly inside it (not deeper, so the downloads in `<org>/<repo>/` are not among them) are found, entries in name order, at most 2,000 counted together, with S-19.9's rules for each folder. Each is a model named by its file's full path (a location, S-9.8; public name S-9.9).
+**Inputs.** The models folder.
+**Outputs.** The files found.
+**Errors.** None of its own.
+**Related.** S-9.8, S-9.9, S-19.9, S-19.14.
+
+### S-19.9 GGUF files in a folder
+
+**Status:** built, tested with the fake server only
+**What it does.** Rules for the GGUF files found in one folder of the models folder (S-19.8), a scan folder (S-19.17) or LM Studio's folders (S-19.10): entries in name order; files whose name ends `.gguf` (any letter case) count; files whose name starts with `mmproj` (any letter case) are projectors, the others models; a model whose name holds `-of-` counts only when it holds `-00001-of-` (the first part of a split model, which names it); when the folder holds exactly one model and some projectors, that model gets the first projector whose name holds `-f16.`, else `-bf16.`, else `-f32.` (any letter case), else the first in name order; with several models, none gets a projector. At most 200 models per scan folder.
+**Inputs.** A folder's entries.
+**Outputs.** Models with their projectors.
+**Errors.** None.
+**Related.** S-19.8, S-19.10, S-19.17.
+
+### S-19.10 LM Studio's models (read only)
+
+**Status:** built, tested with the fake server only
+**What it does.** LM Studio's folders are: the `downloadsFolder` text in `~/.lmstudio/settings.json` (read with or without a byte-order mark; a missing or unreadable file, or a value that is not text, is ignored), `~/.lmstudio/models` and `~/.cache/lm-studio/models`. In each, the GGUF files directly in it, directly in each folder in it, and directly in each folder inside those (LM Studio's `publisher/model` layout) are found, at most 2,000 entries looked at, with S-19.9's rules for each folder. Each is a model named by its file's full path (S-9.8). Sources: LM Studio's default models folder `~/.lmstudio/models` and its `publisher/model` layout (https://lmstudio.ai/docs/app/basics/download-model); the older `~/.cache/lm-studio/models` and the `downloadsFolder` setting: **Flag: only source is Studio**.
+**Inputs.** The home folder; LM Studio's settings file.
+**Outputs.** LM Studio's models.
+**Errors.** None of its own.
+**Related.** S-9.8, S-9.23, S-19.9, S-19.14.
+
+### S-19.11 Ollama's models (read only)
+
+**Status:** built, tested with the fake server only
+**What it does.** Ollama's folders are `OLLAMA_MODELS` (when set and not empty), `~/.ollama/models`, `/usr/share/ollama/.ollama/models` and `/var/lib/ollama/.ollama/models`. In each that has a `manifests` folder, every file under `manifests` (any depth, name order; folders reached through a link or junction are not entered) is read as the manifest of `<host>/<namespace...>/<repo>/<tag>` (at least three parts). The repo is: for host `registry.ollama.ai` with namespace `library`, the rest (`tiny`); for `registry.ollama.ai` otherwise, namespace and name; for another host, the host too (`hf.co/org/repo`).
+- **Skipped:** not JSON (a byte-order mark is allowed) or not an object; `config` present but not an object; a config file that exists but is not a JSON object; `layers` not a list; a layer whose `mediaType` is not one of `application/vnd.ollama.image.` followed by `model`, `projector`, `license`, `template`, `params`, `system`, `messages`, `prompt`, `draft` or `embed`; a model or projector layer whose file is missing; no model layer. A layer's file is `<folder>/blobs/<algorithm>-<value>` for a digest `<algorithm>:<value>`, its name only letters, digits, `.`, `_`, `+`, `-`.
+- **Each tag is a model** named `ollama/<repo>:<tag>` (S-9.8); its file is the model layer's file and its projector the projector layer's file, both read where they are (sizes, estimates).
+Sources: Ollama's model folders and `OLLAMA_MODELS` (https://github.com/ollama/ollama/blob/main/docs/faq.md, "Where are models stored?"); the manifest, layer and blob layout and media types (Ollama's own code, https://github.com/ollama/ollama, `server/images.go`). `/var/lib/ollama/.ollama/models`: **Flag: only source is Studio**.
+**Inputs.** `OLLAMA_MODELS`; the home folder.
+**Outputs.** Ollama's tags.
+**Errors.** None of its own.
+**Related.** S-9.8, S-19.12, S-19.14.
+
+### S-19.12 Running an Ollama model through links
+
+**Status:** built, tested with the fake server only
+**What it does.** Before the model server starts for an Ollama tag, links named `<repo with each / as ->-<tag>.gguf` (and `...-mmproj.gguf` for the projector) are made in `<home>/.runvil/runtime/ollama-links/<first 12 hexadecimal digits of SHA-256 of the Ollama folder's real path>/<first 10 hexadecimal digits of SHA-256 of the manifest's path under manifests, with />/`, in the program's own folder only, never in Ollama's folder and never as a copy: a symbolic link, else a hard link (same drive). Each is made under a temporary name and renamed into place; an existing link that is already the same file as the blob is kept (a hard link included); when the tag has no projector, an older projector link of that tag is removed (only the link). The model server is started with the links. Old links are not cleaned up otherwise ("clear" can empty them, S-19.38).
+**Inputs.** The tag's files.
+**Outputs.** The links; the model server started with them.
+**Errors.** When no link can be made, the load fails, 502 `model_load_failed` (S-10.28), with `Invalid Ollama manifest: could not materialize model blob` (or `... projector blob`, or `... link directory is unavailable`).
+**Related.** S-10.28, S-19.11, S-19.38.
+
+### S-19.13 Hermes' models (read only)
+
+**Status:** built, tested with the fake server only
+**What it does.** Hermes' own home is, on Windows, `%LOCALAPPDATA%\hermes` (else `~/AppData/Local/hermes`), elsewhere `~/.hermes`. Its root is that home when `HERMES_HOME` is unset, empty or inside that home; the folder above `profiles` when `HERMES_HOME` is `.../profiles/<name>`; else `HERMES_HOME` itself. Its folders are `<root>/models` and `<home>/models`. In each, its own `*.gguf` files (not deeper), in name order, that are not projectors (`mmproj` in the name), helper files (S-15.29) or calibration files (S-17.16); a split model once, as its first part, and only when every part is there. Each is a model named by its file's full path (S-9.8). Hermes' folders and variable: **Flag: only source is Studio**.
+**Inputs.** `HERMES_HOME`, `LOCALAPPDATA`; the home folder.
+**Outputs.** Hermes' models.
+**Errors.** None of its own.
+**Related.** S-9.8, S-15.29, S-17.16, S-19.14.
+
+### S-19.14 Library rows of models found on disk
+
+**Status:** built, tested with the fake server only
+**What it does.** The fields of `GET /admin/library` (S-9.7) for each kind of model found on disk:
+
+| Found in | `added_by` | `location` | `removable` | `title` | `author` | `quant` |
+|---|---|---|---|---|---|---|
+| A download in the models folder (S-19.7) | `download` | `gateway`, or `hf_cache` when a file is in the cache | true for `gateway` | The repo's name | Its owner | The label |
+| A file in the models folder (S-19.8) | `models_folder` | `gateway` | false (S-19.43) | The file's name without `.gguf` | `local file` | `GGUF` |
+| The Hugging Face cache (S-19.6) | `hf_cache` | `hf_cache` | false | The repo's name | Its owner | The label |
+| LM Studio (S-19.10) | `lmstudio` | `path` | false | The file's name without `.gguf` | `local file` | `GGUF` |
+| Ollama (S-19.11) | `ollama` | `path` | false | `<repo>:<tag>` | `ollama` | The config file's `file_type`, else `GGUF` |
+| Hermes (S-19.13) | `hermes` | `path` | false | The file's name without `.gguf` and without a split suffix | `local file` | `GGUF` |
+| A remembered download folder (S-19.19) | `download_folder` | `path` | false | The repo's name | Its owner | The label |
+| A scan folder (S-19.17) | `scan_folder` | `path` | false | The file's name without `.gguf` | `local file` | `GGUF` |
+
+`files` lists the model's files and projector as found (an Ollama tag's blob files), `""` each for a request with the key (S-3.9); `repo` is `org/repo:QUANT` for a download, else `null`.
+**Inputs.** The models found.
+**Outputs.** Their rows.
+**Errors.** None.
+**Related.** S-3.9, S-9.7, S-19.6 to S-19.19, S-19.24.
+
+### S-19.15 Scan folders: `[local] scan_dirs` and `--scan-dir`
+
+**Status:** planned, not yet built
+**What it does.** Scan folders are extra folders the owner chooses, whose models are listed and loadable and never deleted. They are `[local] scan_dirs` (S-2.23): each item a folder (its subfolders not searched) or `{ path = "<folder>", subfolders = true }`. The Settings page adds, changes and removes them by staging an edit and applying it (S-2.7, S-2.9); there is no separate scan-folder route. A folder given with `--scan-dir` counts for that run only and is never written to `gateway.toml` (S-1.5, S-2.2). At apply, a new folder's models are found (S-19.2); a removed folder's models are unloaded once answering nothing and leave the lists; its files are never touched. A folder that later goes missing (an unplugged drive) stays in the list and reports `missing` (S-19.18).
+**Inputs.** `[local] scan_dirs`; `--scan-dir`.
+**Outputs.** The scan folders in effect.
+**Errors.** A folder that fails a check: S-19.16.
+**Related.** S-1.5, S-2.2, S-2.7, S-2.9, S-2.23, S-19.2, S-19.16 to S-19.18.
+
+### S-19.16 Checking a scan folder
+
+**Status:** built, tested with the fake server only
+**What it does.** A scan folder's text is checked in this order, each failure with the message shown:
+1. Surrounding spaces removed; empty: `Path cannot be empty`.
+2. Another computer or a device (S-2.18), judged from the text before any file call: `A network or device path can't be a scan folder: only folders on this computer's drives may be named (Windows would contact the computer it names).`
+3. Another app's private folder (S-2.19), from the text and again where the folder leads once resolved: S-2.19's message.
+4. A leading `~`, alone or followed by `/` or `\`, is the home folder.
+5. Resolved to a full path, following links (on Windows without a `\\?\` prefix). Not found: `Path does not exist`.
+6. Not a folder: `Path must be a directory, not a file`.
+7. A bare drive or `/`: `The filesystem root cannot be registered`.
+8. A part named as a credential or configuration folder (S-2.19): `Credential or configuration directories are not allowed`.
+9. Equal to or inside a system folder (S-2.19): `Path under <folder> is not allowed`.
+10. Its entries cannot be listed: `Path is not readable`.
+Steps 1 to 4, 7 and 8 apply to every folder, at start-up and in every staged edit; steps 5, 6, 9 and 10 only to a folder a staged edit adds or changes (compared with `gateway.toml` on disk) and to `--scan-dir` folders, so a saved folder that is missing now is kept and reported (S-19.18). A folder already in the list (letter case ignored on Windows) is not added twice.
+**Inputs.** A folder's text.
+**Outputs.** The folder, or a refusal.
+**Errors.** In a staged edit: 422 `config_write_rejected` with `local.scan_dirs (<folder>): <message>` among its problems (S-2.7). In `gateway.toml` at start-up: an invalid configuration (S-2.4). For `--scan-dir`: the folder is skipped with a warning (S-1.5).
+**Related.** S-1.5, S-2.4, S-2.7, S-2.18, S-2.19.
+
+### S-19.17 What a scan folder holds
+
+**Status:** built, tested with the fake server only
+**What it does.** In each scan folder, looked at in this order, each file found once, at most 200 models per folder:
+1. **Hugging Face caches inside it** (the folder itself, and its `hub` folder), read as S-19.6 reads the cache, each version named **by the full path of its first file** (a location, S-9.8; public name `org/repo`, S-9.9), also checked against hidden models by its repo and snapshot (S-19.5);
+2. **the Gateway's download records** in each `<org>/<repo>` folder two levels down (with or without `subfolders`): each record whose files are all there at their recorded sizes is a model with the record's projector, named by its first file's full path, and its files are left out of the next steps;
+3. **the GGUF walk:** the folder's files, and with `subfolders` every folder below it, at most 2,000 entries looked at, with S-19.9's rules for each folder; files and folders inside the models folder are skipped;
+4. **LM Studio's layout:** GGUF files one and two folders down, as S-19.10, also when `subfolders` is off;
+5. **an Ollama layout** in it, as S-19.11 (named `ollama/<repo>:<tag>`, loaded through links, S-19.12).
+The walk never enters another app's private folder (S-2.19), the program's own `ollama-links` folder, or another app's link folder named in REQUIREMENTS.md.
+**Inputs.** The scan folder and its `subfolders` setting.
+**Outputs.** The scan folder's models (`added_by` `scan_folder`, S-19.14).
+**Errors.** None of its own (S-19.18 reports what could not be read).
+**Related.** S-2.19, S-9.8, S-9.9, S-19.5, S-19.6, S-19.9 to S-19.12, S-19.14.
+
+### S-19.18 A scan folder's status and models
+
+**Status:** built, tested with the fake server only
+**What it does.** `GET /admin/config` (S-2.6) reports each scan folder in effect under `settings["local.scan_dirs"]`, beside `value`, as `folders`: one row per folder, `{"path", "subfolders", "source", "status", "models"}`. `path` is the folder as written (it is in `config` anyway, which every admitted caller reads as it is, S-3.9); `source` is `file` or `command_line` (S-1.5); `models` the names of the scan-folder models whose file is inside the folder (an Ollama tag by its blob), given as the library gives them (location codes for a request with the key, S-3.9, S-3.11). `status` is worked out each time by opening the folder and then its folders, depth first, two levels down (a `snapshots` folder one level more, a `hub` folder at the top as deep again), at most 64 opens, never opening another app's private folder:
+- `ok`: everything opened (also when the 64 opens ran out first);
+- otherwise the first refusal: `missing` (gone; on Windows the system errors 2, 3, 15, 20, 21, 53, 55, 67, 161, 206 and 267), `permission_denied` (5, 65 or 1314, or access denied elsewhere) or `unreadable` (any other error);
+- but `partial` when the refusal was inside the folder and models were found in it.
+A folder that vanishes during the walk is passed over.
+**Inputs.** The scan folders in effect.
+**Outputs.** The report.
+**Errors.** None of its own.
+**Related.** S-1.5, S-2.6, S-3.9, S-3.11, S-19.17.
+
+### S-19.19 Models in remembered download folders
+
+**Status:** planned, not yet built
+**What it does.** The owner's decisions (items 10 and 13, DECISIONS.md): each folder a download went into is remembered (S-18.24), and its models are always listed, whether or not it is also a scan folder, and also when it sits inside the models folder. In each remembered folder, the versions downloaded there (each in its own revision subfolder, S-18.25, so an older and a newer version of one file can both be listed) are found by their download records, each whose files are all there being a model named by the full path of its first file (a location, S-9.8), with the projector its record lists, `added_by` `download_folder` (S-19.14). Their files are left out of every later place, so a remembered folder that is also a scan folder lists them once. A remembered folder that is gone, or that a check of S-18.22 now refuses, is skipped without being read and stays remembered; a folder leaves the list only as S-18.24 says. Their files are never deleted by the Gateway (S-19.26).
+**Inputs.** The remembered folders (S-18.24).
+**Outputs.** Their models.
+**Errors.** None of its own.
+**Related.** S-9.8, S-18.22, S-18.24, S-18.25, S-19.14, S-19.26.
+
+### S-19.20 Suggested folders: `GET /admin/folders/suggested`
+
+**Status:** built, tested with the fake server only
+**What it does.** Suggests folders other apps keep models in, for the Settings page's scan-folder chips (S-20).
+**Inputs.** None.
+**Outputs.** 200 `{"folders": [<path>, ...]}`: LM Studio's folders (S-19.10), then `OLLAMA_MODELS`, `~/.ollama/models`, `/usr/share/ollama/.ollama/models` and `/var/lib/ollama/.ollama/models` (not Hermes'), each as the disk names it and once, when it is a folder that can be listed and holds a downloaded model: an Ollama layout (`manifests` and `blobs`) with a manifest naming a model layer whose file is there; or, breadth first (folders whose name starts with `.` skipped, at most 4,000 entries looked at), a `.gguf` file that is not a calibration file (S-17.16), a `.safetensors` file, or a weights `.bin` file (named `pytorch_model*`, `model*`, `adapter_model*` or `consolidated*`). Places refused by S-2.18 or S-2.19 are never suggested. Paths are shown to every caller this route admits.
+**Errors.** Access: this computer only (S-3.4), with the key or the sign-in cookie (S-3.6).
+**Related.** S-2.18, S-2.19, S-3.4, S-3.6, S-19.10, S-19.11, S-20.
+
+### S-19.21 The folder browser: `GET /admin/folders`
+
+**Status:** built, tested with the fake server only
+**What it does.** Lists a folder's subfolders so the owner can pick a scan folder by browsing instead of typing its path, inside allowed places only. **Allowed places** (as the disk names them, those that are folders): the home folder; Windows' drive roots that answer within 2 seconds (all probed at once); the Hugging Face cache in use and `~/.cache/huggingface/hub`; the scan folders; and the well-known folders: LM Studio's, Ollama's and Hermes' folders (S-19.10, S-19.11, S-19.13), `~/.cache/huggingface/hub`, `~/models` and `~/Models`. Another app's private folder is never one. A bare `/` allows only itself.
+**Inputs.** `path` (optional; empty means the home folder; `~` and `~/...` the home folder; a relative path is taken from the Gateway's working folder; `.` and `..` are worked out from the text); `show_hidden` (`true` or `1`, `false` or `0`, any letter case; default false).
+**Outputs.** As S-19.23.
+**Errors.** As S-19.22. Access: this computer only (S-3.4), with the key or the sign-in cookie (S-3.6).
+**Related.** S-3.4, S-3.6, S-19.10, S-19.11, S-19.13, S-19.22, S-19.23.
+
+### S-19.22 The folder browser's checks
+
+**Status:** built, tested with the fake server only
+**What it does.** The `path` is checked in this order:
+1. Another computer or a device (S-2.18), as given or worked out: 403, `A network or device path can't be browsed: only folders on this computer's drives may be (Windows would contact the computer it names).`
+2. Another app's private folder (S-2.19), from the text: 403, S-2.19's message.
+3. It does not exist: 403 with step 5's message when it is not inside an allowed place, else 404 `Path does not exist: <name>`.
+4. Where it really leads (links followed) is another app's private folder: step 2's 403.
+5. Not inside an allowed place: 403, `Path is not in the browseable allowlist. Add it as a scan folder first, or pick a folder under your home folder.`
+6. A part named as a credential or configuration folder (S-2.19): 403, `Credential or configuration directories are not browseable.`
+7. Inside a system folder (S-2.19): 403, `System directories are not browseable.`
+8. Not a folder: 400, `Not a directory: <name>`.
+9. It cannot be listed: 403 `Permission denied reading <name>`, or 500 `Could not read <name>`.
+`show_hidden` that is not one of its words: 400.
+**Inputs.** As S-19.21.
+**Outputs.** A refusal, or S-19.23's answer.
+**Errors.** 403: type `authentication_error`, code `folder_not_browsable`. 404: type `invalid_request_error`, code `folder_not_found`. 400: type `invalid_request_error`, code `invalid_folder` (step 8) or `malformed_request` (`show_hidden`). 500: type `server_error`, code `folder_read_error`.
+**Related.** S-2.18, S-2.19, S-19.21, S-19.23.
+
+### S-19.23 The folder browser's answer
+
+**Status:** built, tested with the fake server only
+**What it does.** 200 `{"current", "parent", "entries", "suggestions", "truncated", "model_files_here"}`:
+- `current`: the folder, as the disk names it;
+- `entries`: its subfolders (links followed), at most 2,000 entries looked at (`truncated` true when there were more), each `{"name", "has_models", "hidden"}`. For each entry the name filters run first: hidden names (starting with `.`) only with `show_hidden`; never a credential or configuration folder name, another app's private folder, or a link or junction whose stored target (read, not followed; `\??\` and `\\?\` local forms read as local paths) names another computer, a device or another app's private folder, or cannot be read; only then is the entry asked whether it is a folder, and one leading into a system folder is left out. `has_models`: the name starts with `models--`, or among its first 64 entries is a `.gguf` or `.safetensors` file, a `config.json` or `adapter_config.json`, or a `models--...` folder, or a folder for which one of those holds among its own first 64 entries. Sorted: folders with models, then plain, then hidden; by name, letter case ignored;
+- `parent`: the folder above, when it is inside an allowed place; else null (also at a drive's top);
+- `suggestions`: the home folder, the drive roots, `~/.cache/huggingface/hub`, the scan folders and the well-known folders (S-19.21), as the disk names them, folders only, not system folders, each once;
+- `model_files_here`: the `.gguf` and `.safetensors` files among the folder's first 200 entries.
+Paths are shown to every caller this route admits.
+**Inputs.** The checked folder (S-19.22).
+**Outputs.** The answer above.
+**Errors.** As S-19.22.
+**Related.** S-2.18, S-2.19, S-19.21, S-19.22.
+
+### S-19.24 Remove from disk: `POST /admin/library/remove`
+
+**Status:** built, tested with the fake server only
+**What it does.** Unloads a model and deletes its files, only inside the program's own models folder, for the Settings page's Remove from disk button (which asks for confirmation first, S-20). Steps: the model is unloaded (not forced); the targets are its files and its download record (when there is one); for each target that still exists, its resolved path is checked again to be inside the resolved models folder, its size is added, and it is deleted, with its `<file>.part` when present (errors on that ignored); a target that another listed model also uses (compared where it really leads) is kept and not counted (S-19.25). Empty folders are left. A model with a `[[local_model]]` entry stays listed, now `downloaded: false`; a model found on disk leaves the list at the next update (S-19.2).
+**Inputs.** `{"model": "<name>"}`.
+**Outputs.** 200 `{"removed": "<name>", "freed_bytes": <n>}`.
+**Errors.**
+- Body not JSON, not an object, or no text `model`: 400 `malformed_request`.
+- No such model: 404 `model_not_found`, `The model '<name>' does not exist.`
+- Nothing on disk: 409 `not_on_disk`, `'<name>' has no files on disk`.
+- Not removable (S-19.26), each 409 `not_removable`, nothing deleted: a file named by a `[[local_model]]` path: `'<name>' was not removed: it is a file you set in gateway.toml; the Gateway does not delete it`; in the Hugging Face cache: `'<name>' was not removed: it is stored in the Hugging Face cache, outside the Gateway's models folder; it is not removed here`; a file put into the models folder by hand: `'<name>' was not removed: it is a file put into the models folder by hand; the Gateway does not delete it` (until S-19.43); another app's: `'<name>' was not removed: it belongs to <LM Studio|Ollama|Hermes>; the Gateway never deletes another app's files`; a scan folder's or a remembered download folder's: `'<name>' was not removed: it is in a folder you chose; the Gateway does not delete files there`; the models folder missing: `the models folder does not exist`; a target resolving outside the models folder: `<path> is outside the models folder` (earlier targets may already be deleted).
+- The model is answering: 409 `model_busy`, nothing deleted (S-10.28).
+- A deletion fails: 500, type `server_error`, code `model_remove_error`, `could not delete <path>: <reason>`.
+Every type is `invalid_request_error` unless given. Access: this computer only (S-3.4), with the key or the sign-in cookie (S-3.6).
+**Related.** S-3.4, S-3.6, S-10.28, S-19.2, S-19.25, S-19.26, S-19.43, S-20.
+
+### S-19.25 Remove from disk keeps shared files
+
+**Status:** built, tested with the fake server only
+**What it does.** A file that another listed model also uses (compared where each really leads) is neither deleted nor counted in `freed_bytes`; the last model using it deletes it. So removing one version of a repo whose projector another version uses frees only that version's own files and record, and the preview (S-19.28) promises the same.
+**Inputs.** The other listed models' files.
+**Outputs.** Shared files kept.
+**Errors.** None.
+**Related.** S-19.24, S-19.28.
+
+### S-19.26 What is never deleted
+
+**Status:** built, tested with the fake server only
+**What it does.** A kept decision (DECISIONS.md): the Gateway deletes models only inside its own models folder. It never deletes from the Hugging Face cache, other apps' folders (LM Studio, Ollama, Hermes), scan folders, remembered download folders (also one that sits inside the models folder), or a file a `[[local_model]]` entry names by its path. Remove from disk refuses those (S-19.24), the preview counts them as 0 (S-19.28), and "clear" never empties them (S-19.38). An Ollama link the Gateway made in its own folder is only a link: removing it never touches Ollama's file.
+**Inputs.** None.
+**Outputs.** None of its own.
+**Errors.** As S-19.24.
+**Related.** S-2.16, S-2.17, S-19.12, S-19.24, S-19.28, S-19.38.
+
+### S-19.27 Unused companion files: `GET /admin/orphans`
+
+**Status:** built, tested with the fake server only
+**What it does.** Answers the existing Gateway's route (C-8.5) with the unused companion files a "free up space" screen would offer. Companion files are the shared parts of image and video models, which the Gateway does not list, so the list is always empty and nothing is ever removed.
+**Inputs.** None.
+**Outputs.** 200 `{"orphans": [], "total_bytes": 0}`.
+**Errors.** Access: this computer only (C-10.4, S-3.4), with the key or the sign-in cookie (S-3.6).
+**Related.** C-8.5, C-10.4, S-3.4, S-3.6.
+
+### S-19.28 What Remove from disk would free: `POST /admin/library/remove-preview`
+
+**Status:** built, tested with the fake server only
+**What it does.** Says, before the owner confirms, how many bytes Remove from disk would free for a repo or one of its versions. Nothing is deleted. The models counted are the listed models whose repo (the `org/repo` of a `[[local_model]]` `source` or of a download, or of a version found in the Hugging Face cache) equals `repo`, letter case ignored, and, with `version`, whose quant label equals it, letter case ignored. For each such model that Remove from disk would delete (`removable`, S-19.14), its files and its download record count, each once (where it really leads, inside the models folder) and only when no other listed model uses it (S-19.25). Every other model counts 0 (S-19.26).
+**Inputs.** `{"repo": "<org>/<repo>", "version": "<label>"}`; `version` optional, and blank after trimming means the whole repo.
+**Outputs.** 200 `{"repo": <as sent>, "version": <trimmed, or null>, "freed_bytes": <n>}`; 0 when no model matches.
+**Errors.** 400 `malformed_request`: the body is not JSON or has no text `repo`; `repo` not a valid repo name (`name` or `owner/name`, each part as S-17.17's rule): `Invalid repo: '<repo>'`; `version` not a valid version name (1 to 512 characters, no control character, no surrounding spaces, no empty, `.` or `..` part between `/`): `Invalid version: '<version>'`. Access: this computer only (S-3.4), with the key or the sign-in cookie (S-3.6).
+**Related.** S-3.4, S-3.6, S-17.17, S-19.14, S-19.24 to S-19.26.
+
+### S-19.29 A repo's or version's place
+
+**Status:** built, tested with the fake server only
+**What it does.** Used by S-19.30 and S-19.31. `model` is `<org>/<repo>` (the repo) or `<org>/<repo>:<label>` (one version), the repo checked as S-19.28 checks it.
+- When neither `<models_dir>/<org>/<repo>` nor the Hugging Face cache's `models--<org>--<repo>` folder exists: not found.
+- With a version: the version's first file (the first part of a split model), found without asking Hugging Face, as a load finds it (its download record, else matching names; the models folder first, then the cache, S-17.18); none: not found.
+- Without: `<models_dir>/<org>/<repo>` when it is a folder; else the cache's newest snapshot of the repo (S-19.6); else the cache's repo folder.
+- A place that is, or leads into, another app's private folder (S-2.19) is refused.
+**Inputs.** `model`.
+**Outputs.** The place, and whether it is a folder.
+**Errors.** As S-19.30 and S-19.31 give them.
+**Related.** S-2.19, S-17.18, S-19.6, S-19.28, S-19.30, S-19.31.
+
+### S-19.30 A model's path: `GET /admin/model-path?model=`
+
+**Status:** built, tested with the fake server only
+**What it does.** Gives where a repo or version sits on the computer (S-19.29). The path is given to every caller this route admits (S-3.9).
+**Inputs.** `model`: `<org>/<repo>` or `<org>/<repo>:<label>`.
+**Outputs.** 200 `{"path": "<the place, as found>", "folder": <true when it is a folder>}`.
+**Errors.** `model` missing or not a valid repo or version: 400 `malformed_request` (`Invalid repo: '<repo>'`, `Invalid version: '<version>'`). Not found: 404 `model_not_found`, `Model not found on the computer` or `Version <label> not found on the computer for <org>/<repo>`. Another app's private folder: 403, type `authentication_error`, code `not_revealable`, S-2.19's message. Access: this computer only (S-3.4), with the key or the sign-in cookie (S-3.6).
+**Related.** S-2.19, S-3.4, S-3.6, S-3.9, S-19.29.
+
+### S-19.31 "Show in Explorer": `POST /admin/reveal`
+
+**Status:** built, tested with the fake server only
+**What it does.** Opens the computer's file manager at a model's file (selected) or folder (S-19.32), for the Settings page's "Show in Explorer" button. It answers the existing Gateway's route (C-8.5). The body takes one of two forms:
+- **By repo:** `{"model": "<org>/<repo>"}` or `{"model": "<org>/<repo>:<label>"}`: the place of S-19.29.
+- **By file:** `{"path": "<file>", "model": "<name>"}` (`model` optional): a listed model outside the Hugging Face cache (a `[[local_model]]` file, a file in the models folder, a scan folder, a remembered download folder, LM Studio, Ollama, Hermes), named by the path it runs from. Checks in order: `path` blank: refused; another computer or a device (S-2.18): refused; another app's private folder (S-2.19), from the text: refused; then the listed models (not those found in the Hugging Face cache) whose file, compared where it really leads when it exists (else made absolute; letter case ignored on Windows), equals `path`, and whose name equals `model` when it is sent: more than one (Ollama tags sharing a file): refused; none: not found; the file really leads into another app's private folder: refused; the file is gone: not found.
+Nothing is written or deleted. Paths are shown to every caller this route admits (S-3.9).
+**Inputs.** The body above.
+**Outputs.** 200 `{"path": "<the place opened>"}`.
+**Errors.** Body not JSON, or neither `path` nor `model` given: 400 `malformed_request`, `path or model is required`. A bad repo or version: as S-19.30. Several models share the file: 400 `malformed_request`, `Several models share this path; pass its model`. Another computer: 403, type `authentication_error`, code `not_revealable`, `A network or device path can't be opened: only files on this computer's drives may be (Windows would contact the computer it names).` Another app's private folder: the same status and code with S-2.19's message. Not found: 404 `reveal_path_not_found`, `Model not found on the computer`. The file manager cannot be started: 500 `reveal_error`, `Failed to open file manager`. Access: this computer only (C-10.4, S-3.4), with the key or the sign-in cookie (S-3.6).
+**Related.** C-8.5, C-10.4, C-11.2, S-2.18, S-2.19, S-3.4, S-3.6, S-3.9, S-19.29, S-19.32.
+
+### S-19.32 How the file manager is opened
+
+**Status:** built, untested
+**What it does.** The file manager is started and not waited for. Windows: a file with `explorer /select,"<file>"` (the folder above when the name holds `"`), a folder with `explorer <folder>`. macOS: `open -R <file>`, `open <folder>`. Elsewhere: `xdg-open` on the file's folder, or on the folder (S-19.47 plans selecting the file). Tests replace the file manager with a stand-in program and never open a window (REQUIREMENTS.md).
+**Inputs.** The place.
+**Outputs.** A file manager window.
+**Errors.** It cannot be started: S-19.31's 500.
+**Related.** S-19.31, S-19.47.
+
+### S-19.33 The caches listed
+
+**Status:** built, tested with the fake server only
+**What it does.** The cache sizes list (S-19.36) shows other programs' caches, the Hugging Face caches and the program's own folders (S-19.34), measured read only. "The usual cache folder for `<name>`" is, on Windows, `%LOCALAPPDATA%\<name>\Cache` (`LOCALAPPDATA`, else `<home>\AppData\Local`); on macOS `<home>/Library/Caches/<name>`; elsewhere `$XDG_CACHE_HOME/<name>` (else `<home>/.cache/<name>`). A variable counts when it is set and not blank. In order, each row's `key`, `group` and folders:
+
+| `key` | `group` | Folders | Source |
+|---|---|---|---|
+| `uv` | `packages` | `UV_CACHE_DIR`, else the usual folder for `uv` | https://docs.astral.sh/uv/concepts/cache/ |
+| `pip` | `packages` | `PIP_CACHE_DIR`, else the usual folder for `pip` | https://pip.pypa.io/en/stable/topics/caching/ |
+| `npm` | `packages` | `<base>/_cacache` and `<base>/_npx`; `<base>` is `npm_config_cache`, else `NPM_CONFIG_CACHE`, else on Windows `<LOCALAPPDATA>\npm-cache`, else `<home>/.npm` | https://docs.npmjs.com/cli/configuring-npm/folders |
+| `bun` | `packages` | `BUN_INSTALL_CACHE_DIR`, else `<home>/.bun/install/cache` | https://bun.sh/docs/install/cache |
+| `torch_inductor` | `compile` | `TORCHINDUCTOR_CACHE_DIR`, else `<temporary folder>/torchinductor_<user>` (`USERNAME`, else `USER`, else `unknown_user`; `\ / : * ? " < > \|` made `_`) | PyTorch's Inductor settings (https://pytorch.org/docs/stable/torch.compiler_troubleshooting.html) |
+| `torch_extensions` | `compile` | `TORCH_EXTENSIONS_DIR`, else on Windows `<LOCALAPPDATA>\torch_extensions\torch_extensions\Cache`, else the usual folder for `torch_extensions` | https://pytorch.org/docs/stable/cpp_extension.html |
+| `triton` | `compile` | `TRITON_CACHE_DIR`, else `<home>/.triton/cache` | Triton's own code (https://github.com/triton-lang/triton) |
+| `cuda` | `compile` | `CUDA_CACHE_PATH`, else on Windows `<APPDATA or <home>\AppData\Roaming>\NVIDIA\ComputeCache`, on macOS `<home>/Library/Application Support/NVIDIA/ComputeCache`, else `<home>/.nv/ComputeCache` | https://docs.nvidia.com/cuda/cuda-c-programming-guide/ (CUDA environment variables) |
+| `numba` | `compile` | `NUMBA_CACHE_DIR`, else the usual folder for `numba` | https://numba.readthedocs.io/en/stable/reference/envvars.html |
+| `matplotlib` | `compile` | `MPLCONFIGDIR`, else on Windows `<home>\.matplotlib` when it exists, else `<LOCALAPPDATA>\matplotlib` (when that variable is set) or `<home>\.matplotlib`; on macOS `<home>/.matplotlib`; else `<XDG cache>/matplotlib`. Where the folder also holds settings (a set `MPLCONFIGDIR`, Windows, macOS) only entries named `fontlist-*.json`, `tex.cache` and `ttfcache` count | https://matplotlib.org/stable/install/environment_variables_faq.html |
+| `vllm` | `compile` | `VLLM_CACHE_ROOT`, else `<XDG cache>/vllm` | https://docs.vllm.ai/en/latest/configuration/env_vars.html |
+| `hf_xet` | `models` | The Hugging Face cache's Xet folder (S-2.17's `xet_dir`) | https://huggingface.co/docs/huggingface_hub/package_reference/environment_variables |
+| `hf_assets` | `models` | `HF_ASSETS_CACHE`, else `<HF_HOME or <XDG cache>/huggingface>/assets` | As above |
+| `hf_datasets` | `models` | `HF_DATASETS_CACHE`, else `.../datasets` as for assets | https://huggingface.co/docs/datasets/cache |
+| `hf_hub` | `models` | The Hugging Face cache (S-2.17) | As `hf_xet` |
+| `gateway_models`, `gateway_runtime`, `gateway_llama_cpp`, `gateway_logs` | `gateway` | S-19.34 | |
+
+`hf_datasets`, `hf_hub` and `gateway_models` are `opt_in`: never part of a "clear everything" choice, only cleared when named (and the Hugging Face rows never are, S-19.38). A folder that is, or is inside, another app's private folder (S-2.19), as written or where it leads, is left out of every row. Other programs' caches are listed so the owner sees their sizes; the Gateway never clears them (S-19.38). Which caches are listed and the Windows folders for `torch_extensions` and `matplotlib`: **Flag: only source is Studio**.
+**Inputs.** The variables above; the home folder; the computer's temporary folder.
+**Outputs.** The rows and their folders.
+**Errors.** None of its own.
+**Related.** S-2.17, S-2.19, S-19.34 to S-19.38.
+
+### S-19.34 The program's own folders in the list, and which are caches
+
+**Status:** planned, not yet built
+**What it does.** The owner's decision (item 12, DECISIONS.md): "clear" empties the program's own caches as the program this was modeled on does, never other programs' caches, the Hugging Face cache or other apps' folders. The program's own rows, group `gateway`:
+
+| `key` | Folder (S-2.16) | A cache? | `opt_in` |
+|---|---|---|---|
+| `gateway_runtime` | `<home>/.runvil/runtime`: processor-only copies of the model server (S-1.16), links to other apps' model files (S-19.12), saved conversations (S-10.18) | Yes: it is remade when needed | false |
+| `gateway_models` | `<models_dir>`: downloaded models | Yes, only when named: downloaded models, cleared only when the owner ticks them | true |
+| `gateway_llama_cpp` | `<cache_dir>/llama.cpp`: the llama.cpp install | No: listed for its size, never cleared | true |
+| `gateway_logs` | `<home>/.runvil/logs` | No: listed for its size, never cleared | true |
+
+The settings (`gateway.toml` and its companions, `secret.key`, the remembered lists), the logs and the llama.cpp install are never cleared. `clearable` (S-19.36) is true for `gateway_runtime` and `gateway_models` only, and `clear_size_bytes` and `clear_entry_count` say what a clear would remove now (what S-19.38 skips left out).
+**Inputs.** The program's folders.
+**Outputs.** The four rows.
+**Errors.** None of its own.
+**Related.** S-1.16, S-2.16, S-10.18, S-19.12, S-19.33, S-19.36, S-19.38.
+
+### S-19.35 Measuring, read only
+
+**Status:** built, tested with the fake server only
+**What it does.** A row's `paths` are its folders that are folders now, each once (by where they really lead), in order. Before a folder is measured it must pass these checks, the first failure's message becoming the row's `blocked_reason` and the folder being neither measured nor cleared: absolute (`Cache root is not an absolute path: <p>`); not a link or junction (`Cache root is a symlink: <p>`); resolvable (`Cache root cannot be resolved: <p>`); at least two folders deep (`Cache root is too close to the filesystem root: <p>`); a folder (`Cache root is not a directory: <p>`); not a protected place (`Refusing to delete a protected location: <p>`) and not holding one (`Refusing to empty <p>: it contains the protected location <q>`); not inside one of the program's folders (`Refusing to empty <p>: it sits inside the protected folder <q>`); not holding another opt-in or pattern-limited row's folder (`Refusing to empty <p>: it holds the opt-in cache <q>, which is only ever cleared when it is asked for by name`, or `... the matplotlib cache`). Protected places: the home folder, `<home>/.runvil` and the program's folders (S-2.16), every known Hugging Face home and its `token`, `HF_HOME` and its `token`, and `HF_TOKEN_PATH`. The program's own rows are checked only against the home folder and the known Hugging Face homes. So a cache variable set to the home folder never has the home folder walked.
+- **A walk:** every file below the folder, links and junctions not followed, other apps' private folders never entered; `entry_count` is the number of entries directly in the folder (that match the row's patterns). On Linux and macOS a file with several hard links counts once all of them were seen, and in the Hugging Face rows each file counts once; on Windows every file counts.
+- **Hugging Face rows** measure `measured_paths`: the row's folder plus the same folder in every known Hugging Face home (for `hf_hub`, every known hub folder: the cache in use, each earlier location of S-2.17, and `<known home>/hub`), each existing, passing the checks, and none inside another (the outer one kept). Known homes: the cache's home (S-2.17), each earlier location's home (the folder above it when it is named `hub`), and `<home>/.cache/huggingface`, each once (letter case ignored on Windows). `system_disk_bytes`: the bytes of those on the drive the system runs from (Windows: `%SystemDrive%`; elsewhere the device of `/`). Other rows: `measured_paths` is `paths` and `system_disk_bytes` is null.
+- Sizes are kept a minute per row and set of places, then measured again when asked.
+**Inputs.** The rows' folders.
+**Outputs.** Sizes and entry counts.
+**Errors.** None of their own; a failed check is the row's `blocked_reason`.
+**Related.** S-2.16, S-2.17, S-2.19, S-19.33, S-19.36.
+
+### S-19.36 Cache sizes: `GET /admin/caches`
+
+**Status:** built, tested with the fake server only
+**What it does.** Lists the caches of S-19.33 and S-19.34 with their sizes, for the Settings page.
+**Inputs.** `refresh` (optional; `1`, `true`, `yes`, `on`, `t` or `y`, any letter case, measures every row again; `0`, `false`, `no`, `off`, `f`, `n` or absent does not).
+**Outputs.** 200 `{"caches": [<row>, ...], "total_bytes", "clearable_bytes", "free_bytes", "total_disk_bytes", "refreshing": false}`. Each row: `key`, `group`, `opt_in`, `paths`, `measured_paths`, `size_bytes`, `entry_count`, `system_disk_bytes`, `present` (any `paths` or `measured_paths`), `clearable`, `clear_size_bytes`, `clear_entry_count`, `blocked_reason`. `clearable` is false, and `clear_size_bytes` and `clear_entry_count` 0, for every row except the program's own caches (S-19.34); `blocked_reason` is a failed check (S-19.35), else for the four Hugging Face rows `The Gateway never deletes from the Hugging Face cache.`, for other programs' rows `This cache belongs to another program; the Gateway only clears its own.`, for `gateway_llama_cpp` `The Gateway never clears its llama.cpp install.`, for `gateway_logs` `The Gateway never clears its logs.`, else null. `total_bytes` adds up `size_bytes` of present rows; `clearable_bytes` adds up `clear_size_bytes` of present, clearable rows that are not `opt_in`. `free_bytes` and `total_disk_bytes` are those of the drive of `<home>/.runvil`, else of the home folder; null when neither can be read. Paths are shown to every caller this route admits (S-3.9).
+**Errors.** `refresh` not one of its words: 400 `malformed_request`. Access: this computer only (S-3.4), with the key or the sign-in cookie (S-3.6).
+**Related.** S-3.4, S-3.6, S-3.9, S-19.33 to S-19.35, S-19.37, S-19.38.
+
+### S-19.37 One cache in detail: `GET /admin/caches/{key}`
+
+**Status:** built, tested with the fake server only
+**What it does.** Lists what is directly in a Hugging Face cache row's measured folders, for the page's detail view. Read only.
+**Inputs.** `key`: one of `hf_xet`, `hf_assets`, `hf_datasets`, `hf_hub`.
+**Outputs.** 200 `{"entries": [{"name", "path", "size_bytes"}, ...]}`: every entry directly in each measured folder (links, junctions and other apps' private folders left out), a folder's size being its walk (S-19.35), each file counted once across the answer; largest first, then by path. Nothing in it can be deleted (S-19.26).
+**Errors.** Any other key: 400 `malformed_request`, `Only Hugging Face caches have a directory breakdown.` Access: this computer only (S-3.4), with the key or the sign-in cookie (S-3.6).
+**Related.** S-3.4, S-3.6, S-19.26, S-19.33, S-19.35.
+
+### S-19.38 Clearing the program's own caches: `POST /admin/caches/clear`
+
+**Status:** planned, not yet built
+**What it does.** The owner's decision (item 12, DECISIONS.md). Empties the named caches that are the program's own (S-19.34) and refuses every other, so the owner can free space from the Settings page.
+- **`gateway_runtime`:** everything in `<home>/.runvil/runtime` is deleted, except what a model server that is starting or running uses (its processor-only copy, its Ollama links) and a save being written. The kept saved conversations (S-10.20) are dropped. Ollama's own files are never touched (S-19.26).
+- **`gateway_models`** (only when named): everything in the models folder is deleted (downloaded models, their records, marks and unfinished files, and files put there by hand), except anything inside a scan folder or a remembered download folder that lies within it (S-19.26) and the files of a model that is loading, loaded or being downloaded. A model with a `[[local_model]]` entry stays listed, `downloaded: false`; models found on disk leave the list at the next update (S-19.2).
+- **Every other key** is not cleared: its result carries its `blocked_reason` (S-19.36). The Hugging Face cache, other programs' caches, other apps' folders, the logs, the settings and the llama.cpp install are never cleared.
+Each refusal and each file that could not be deleted is logged. Nothing outside the named rows' folders is touched.
+**Inputs.** `{"keys": ["<key>", ...]}`; a key named twice counts once.
+**Outputs.** 200 `{"results": [{"key", "freed_bytes", "removed_entries", "errors": [<text>, ...]}, ...], "freed_bytes", "sizes": <the answer of S-19.36, measured again>}`. An entry kept because it is in use is reported in `errors` (`<path> is in use`).
+**Errors.** 400 `malformed_request`: body not JSON; `keys` not a list of text; empty, or longer than the number of rows: `` `keys` must name 1 to <N> caches``; a key not listed: `Unknown cache key: '<key>'`. Access: this computer only (S-3.4), with the key or the sign-in cookie (S-3.6).
+**Related.** S-2.16, S-3.4, S-3.6, S-10.20, S-19.2, S-19.26, S-19.34, S-19.36.
+
+### S-19.39 The existing Gateway's cache routes
+
+**Status:** planned, not yet built
+**What it does.** On the "later" list (owner's decision 9): the existing Gateway's file cache by checksum, `GET /v1/cache` and `DELETE /v1/cache/{sha256}` (C-8.4, C-8.5) and the download `POST /v1/cache` (C-15.5), is not part of the first release. The Settings page does not call them; until they are built, the Gateway answers them 404, code `not_found`.
+**Inputs.** None.
+**Outputs.** None.
+**Errors.** 404 `not_found`.
+**Related.** C-8.4, C-8.5, C-15.5.
+
+### S-19.40 Models in other Hugging Face caches
+
+**Status:** planned, not yet built
+**What it does.** Besides the cache in use, the models in Hugging Face caches the Gateway knows of are listed too, read only as S-19.6 says: the default cache (`<home>/.cache/huggingface/hub`) when another one is set, an older cache location some tools used, and the earlier cache locations remembered in S-2.17. A model downloaded by another tool before the cache was moved then stays listed.
+**Inputs.** Those caches.
+**Outputs.** Their models.
+**Errors.** None of its own.
+**Related.** S-2.17, S-19.6.
+
+### S-19.41 A slow scan folder
+
+**Status:** planned, not yet built
+**What it does.** A scan folder whose scan takes too long (a network folder that hangs, a sleeping drive) is given up on and reported with the status `slow` (S-19.18), so the library still answers; each folder's last status is kept between scans.
+**Inputs.** The scan folders.
+**Outputs.** The `slow` status.
+**Errors.** None of its own.
+**Related.** S-19.17, S-19.18.
+
+### S-19.42 Models in other formats, and folders as one model
+
+**Status:** planned, not yet built
+**What it does.** For the other engines (section 22), other apps' folders and scan folders also list `.safetensors` checkpoints, adapters and image-model folders, and a folder holding a `config.json` and weights is listed as one model.
+**Inputs.** The folders.
+**Outputs.** Those models.
+**Errors.** None of its own.
+**Related.** S-19.10 to S-19.17, S-22.
+
+### S-19.43 Removing files put into the models folder
+
+**Status:** planned, not yet built
+**What it does.** Remove from disk also deletes a GGUF file put into the models folder by hand (S-19.8), with its projector when no other listed model uses it (S-19.25): its row reads `removable: true`, and the preview counts it (S-19.28). The route then also takes the file's location code (S-3.11), since a program with the key sees that code in place of the file's name.
+**Inputs.** As S-19.24.
+**Outputs.** As S-19.24.
+**Errors.** As S-19.24.
+**Related.** S-3.11, S-19.8, S-19.24, S-19.25, S-19.28.
+
+### S-19.44 More rows from the Hugging Face cache
+
+**Status:** planned, not yet built
+**What it does.** The library also shows, from the Hugging Face cache, unfinished downloads (a version partly there, or a repo whose version must be chosen), repos without GGUF files (full models, for the other engines, section 22), and text-to-speech GGUF repos as speech models rather than chat models.
+**Inputs.** The Hugging Face cache.
+**Outputs.** Those rows.
+**Errors.** None of its own.
+**Related.** S-9.7, S-19.6, S-22.
+
+### S-19.45 oMLX's folders, and external drives on Linux and macOS
+
+**Status:** planned, not yet built
+**What it does.** The oMLX app's model folders (macOS) are read like the other apps' folders, read only, and the folder browser can start from Linux's and macOS's external-drive places (`/media`, `/mnt`, `/Volumes` and the like). macOS `._` metadata files are left out of every list.
+**Inputs.** Those folders.
+**Outputs.** Their models; more allowed places.
+**Errors.** None of its own.
+**Related.** S-19.1, S-19.21.
+
+### S-19.46 Reading an Ollama tag again at load
+
+**Status:** planned, not yet built
+**What it does.** When an Ollama model's load starts, its manifest is read again, so a tag pulled again since the list was made loads the new file; one tag's links are made at a time.
+**Inputs.** The tag's manifest.
+**Outputs.** Links to the current files.
+**Errors.** As S-19.12.
+**Related.** S-19.11, S-19.12.
+
+### S-19.47 Showing the file selected on Linux
+
+**Status:** planned, not yet built
+**What it does.** On Linux, "Show in Explorer" opens the desktop's file manager with the file selected (through the desktop's standard file-manager call), and under WSL opens Windows' Explorer, before falling back to opening the folder (S-19.32).
+**Inputs.** The place.
+**Outputs.** A file manager window with the file selected.
+**Errors.** As S-19.31.
+**Related.** S-19.31, S-19.32.
+
+### S-19.48 Asking pip and npm where their caches are
+
+**Status:** planned, not yet built
+**What it does.** Other programs' caches are listed but never cleared (S-19.33, S-19.38). The `pip` and `npm` rows ask those programs where their caches are (`pip cache dir`, `npm config get cache`) when they are installed, so a pip or npm set up with another cache folder is measured where it really is.
+**Inputs.** pip and npm.
+**Outputs.** The two rows' folders.
+**Errors.** None of its own; a program that does not answer leaves the row as S-19.33 places it.
+**Related.** S-19.33.
+
+### S-19.49 Measuring big caches in the background
+
+**Status:** planned, not yet built
+**What it does.** A cache whose last measuring took over 2 seconds is answered with its last size and measured again in the background, with `refreshing` true in S-19.36's answer until it is done.
+**Inputs.** The rows.
+**Outputs.** Faster answers; `refreshing`.
+**Errors.** None of its own.
+**Related.** S-19.35, S-19.36.
+
+### S-19.50 More places counted with the Hugging Face sizes
+
+**Status:** planned, not yet built
+**What it does.** The Hugging Face rows also count the remembered download folders (S-18.24), and a folder's share of another drive in the same storage pool.
+**Inputs.** Those folders.
+**Outputs.** Fuller sizes.
+**Errors.** None of its own.
+**Related.** S-18.24, S-19.35.
