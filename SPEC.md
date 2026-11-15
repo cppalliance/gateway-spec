@@ -7851,3 +7851,279 @@ The format box shows GGUF, with MLX, ONNX and Safetensors shown but not choosabl
 **Outputs.** None.
 **Errors.** As S-4.17.
 **Related.** S-4.17.
+
+## 21. Logs, monitoring and statistics
+
+This section covers the logs the Gateway keeps and the routes that read them, the hiding of keys in what those routes return, the request monitor (recent requests and replies with their timings, kept in memory), and the speed lines written to the log. The Gateway's own log file is the contract's (C-12.5), keys never reach any log (S-3.15), and the model server log files are S-1.12's; the behaviors below name those items and describe what goes beyond them. Other monitoring is described where it lives: `/metrics` and `/slots` (S-4.12), the list of replies in progress and stopping them (S-8.19, S-8.22), loads and models in `GET /admin/status` (C-7.2, S-10.24) and the progress stream (C-7.4). The log viewer on the Settings page is S-20.36.
+
+### S-21.1 The Gateway's own log file
+
+**Status:** planned, not yet built
+**What it does.** The Gateway writes its own log to `<home>/.runvil/logs/gateway.log` from the start, also to standard output, rotating the previous run's file at each start, as C-12.5 says; the folder is fixed and not a setting (S-2.16). Every line has keys hidden before it is written (S-3.15), with the same rules as the log routes (S-21.11 to S-21.13, S-21.26). The lines other sections name (a model server starting and becoming ready, S-1.7 and S-1.10; a failed start-up model, S-1.3; the stop sequence, S-1.24; and the like) and the speed lines (S-21.25) go to this file. `RUST_LOG` sets how much is written (C-12.5). The file can be read through the log routes (S-21.4) and is counted, never cleared, in the cache sizes (S-19).
+**Inputs.** Everything the Gateway logs.
+**Outputs.** `gateway.log` and its rotated copies.
+**Errors.** None reported to callers. A failure before the Gateway serves goes to this file with its reason (S-1.1).
+**Related.** C-12.5, S-1.1, S-2.16, S-3.15, S-19, S-21.4, S-21.25.
+
+### S-21.2 Who may use the log routes and the request monitor
+
+**Status:** planned, not yet built
+**What it does.** `GET /admin/logs/sources`, `GET /admin/logs`, `GET /admin/logs/export`, `GET /admin/requests`, `GET /admin/requests/{id}` and `DELETE /admin/requests` answer only requests from this computer (S-3.4) that carry the key or the Settings page's sign-in cookie (S-3.1, S-3.3, S-3.6). So the log viewer works both in a browser opened from the tray and in Workshop's panel, which sends the key (S-20.36). Programs without a key never reach them, even with `trust_loopback` on, so they can neither read stored conversations nor clear them. Paths in these routes (the log folder, each log's path, model names) are shown as they are to every caller let in: S-3.9's hiding does not apply here, as the logs themselves name files.
+**Inputs.** The peer address; the request's credentials.
+**Outputs.** None of its own.
+**Errors.** From another computer: 403 with an empty body (S-3.4). Without the key or the cookie: 401, type `authentication_error`, code `unauthorized`, with S-3.2's message.
+**Related.** S-3.1 to S-3.4, S-3.6, S-3.9, S-20.36.
+
+### S-21.3 Which model server logs are log sources
+
+**Status:** built, tested with the fake server only
+**What it does.** The model server logs offered by the log routes are the files in `<home>/.runvil/logs` named `llama-*.log` (S-1.12) that are regular files (symbolic links and other links are skipped): the 10 most recently changed, newest first. Each has an id, `llama-server:` followed by the first 16 lower-case hexadecimal digits of the SHA-256 of its full path. An id sent by a caller is only ever compared with the ids of a list made afresh for that request; it is never turned into a path, so no file outside this list, and nothing outside the log folder, can be read.
+**Flag: only source is Studio** (the 10 logs).
+**Inputs.** The log folder's files.
+**Outputs.** The model server sources, used by S-21.5 to S-21.10.
+**Errors.** None of its own; an id that matches nothing: S-21.9.
+**Related.** S-1.12, S-21.4, S-21.5.
+
+### S-21.4 The Gateway's own log as a log source
+
+**Status:** planned, not yet built
+**What it does.** `gateway.log` and its rotated copies (C-12.5) in `<home>/.runvil/logs` are log sources too, with the family `gateway`, newest first, listed after the model server logs. Each has an id, `gateway:` followed by the first 16 lower-case hexadecimal digits of the SHA-256 of its full path, treated as S-21.3 says. They are read, followed and exported like the model server logs, with the same hiding of keys.
+**Inputs.** The log folder's files.
+**Outputs.** The Gateway's own sources.
+**Errors.** As S-21.9 and S-21.10.
+**Related.** C-12.5, S-21.1, S-21.3, S-21.5.
+
+### S-21.5 The list of logs: `GET /admin/logs/sources`
+
+**Status:** built, tested with the fake server only
+**What it does.** Lists the log sources (S-21.3, S-21.4).
+**Inputs.** None.
+**Outputs.** 200 `{"sources": [...], "default_source_id": <id or null>, "log_dir": "<home>/.runvil/logs"}`. Each source: `{"id", "family": "llama-server" | "gateway", "label": <file name>, "path": <full path>, "size_bytes", "modified_at": <seconds since 1970>, "is_current": <true when a running model server writes it, or for the current gateway.log>}`. The default is the newest log of a running model server, else the newest model server log, else `gateway.log`, else `null`.
+**Errors.** None of its own. Access: S-21.2.
+**Related.** S-21.2 to S-21.4, S-21.6.
+
+### S-21.6 Reading a log: `GET /admin/logs`
+
+**Status:** built and tested with a real model
+**What it does.** Returns the end of one log, so the owner can see why a model failed to load: the model server's command line (S-1.12) and its last words. With no `cursor`, or one that does not fit (S-21.7), the reply holds the log's last `lines` whole lines, taken from within its last 1 MiB (starting at a line boundary when the file is longer), with `reset: true` and `reset_reason`: `initial` (no cursor), `cursor_stale` (not a cursor this Gateway made), `rotated` (made for another file) or `truncated` (pointing past the file's end). `truncated_head` is true when lines before them were left out. The lines are prepared as S-21.8 says.
+**Flag: only source is Studio** (1,000 and 2,000 lines, 1 MiB).
+**Inputs.** Query `source` (a source id; left out: the default of S-21.5), `cursor` (optional), `lines` (a whole number from 1 to 2000; default 1000).
+**Outputs.** 200 `{"status": "ok" | "empty" | "unreadable", "reason": <text or null>, "source_id", "path", "lines": [...], "cursor": <for the next read>, "reset", "reset_reason", "dropped_bytes", "truncated_head", "more_pending", "size_bytes"}`. The `cursor` is `c1.` followed by hexadecimal digits; it names the file and a place in it, and callers treat it as opaque.
+**Errors.** `lines` that is not a whole number from 1 to 2000: 400, type `invalid_request_error`, code `malformed_request`. Others: S-21.9. Access: S-21.2.
+**Related.** S-1.12, S-10.28, S-21.5, S-21.7 to S-21.9, S-20.36.
+
+### S-21.7 Following a log with a cursor
+
+**Status:** built, tested with the fake server only
+**What it does.** A caller "follows" a log by sending back the `cursor` of its last read. When the cursor fits (this Gateway made it, for this file, and it does not point past the file's end), the reply holds only the whole lines added since: at most 512 KiB (when more was added, the older added bytes are skipped and counted in `dropped_bytes`) and at most `lines` lines (`more_pending: true` when there are more; the next read goes on from there), with `reset: false`, `reset_reason: null` and a new cursor. Nothing is pushed: following is reading again, which also works through Workshop's bridge (C-8.2).
+**Flag: only source is Studio** (512 KiB).
+**Inputs.** `source`, `cursor`, `lines`.
+**Outputs.** The new lines and the next cursor.
+**Errors.** A cursor that does not fit: answered as S-21.6 with `reset: true` and its reason, never an error.
+**Related.** C-8.2, S-21.6, S-21.8.
+
+### S-21.8 How lines are returned
+
+**Status:** built, tested with the fake server only
+**What it does.** For every read and every export: a last line without its line break is held back for the next read (so a half-written line is never shown); a line longer than 32 KiB comes as several lines; terminal colour codes (escape sequences) are removed; every line has keys hidden (S-21.11 to S-21.13, S-21.26).
+**Flag: only source is Studio** (32 KiB).
+**Inputs.** The log's bytes.
+**Outputs.** The lines.
+**Errors.** None.
+**Related.** S-21.6, S-21.7, S-21.10 to S-21.13.
+
+### S-21.9 Unknown, empty and unreadable logs
+
+**Status:** built, tested with the fake server only
+**What it does.** Says what `GET /admin/logs` answers when it cannot return lines.
+**Inputs.** `source`.
+**Outputs.** No log files at all: 200 with `status: "empty"`, `reason: "No log files have been written yet."` and no lines. An empty file: 200 with `status: "empty"`. A file that cannot be read: 200 with `status: "unreadable"` and the reason (keys hidden).
+**Errors.** A `source` that matches no listed source: 404, type `invalid_request_error`, code `log_source_not_found`, `Unknown log source.`
+**Related.** S-21.3 to S-21.6.
+
+### S-21.10 Exporting the logs: `GET /admin/logs/export`
+
+**Status:** built, tested with the fake server only
+**What it does.** Packs the listed logs into one ZIP file for the owner to save or send. Each listed log is one member, `llama-server/<file name>` or `gateway/<file name>`: its last 8 MiB at most, with no more than 32 MiB for all logs together, starting at a line boundary, with `[skipped the first N bytes of this log]` as its first line when the start was left out; every line is prepared as S-21.8 says. Logs that could not be read or did not fit are named (by member name only) in a member `EXPORT_WARNINGS.txt`. One export is built at a time.
+**Flag: only source is Studio** (8 MiB, 32 MiB).
+**Inputs.** None.
+**Outputs.** 200, `Content-Type: application/zip`, `Content-Disposition: attachment; filename="runvil-gateway-logs-YYYYmmdd-HHMMSS.zip"` (the time in UTC), `Cache-Control: no-store, no-cache, must-revalidate, private`, `Pragma: no-cache`.
+**Errors.** An export asked for while another is being built: 429, type `rate_limit_error`, code `log_export_running`, `A log export is already running. Wait for it to finish and try again.` Building it fails: 500, type `server_error`, code `log_export_failed`. Access: S-21.2.
+**Related.** S-21.3, S-21.4, S-21.8, S-20.36.
+
+### S-21.11 Keys hidden in logs: names, options and addresses
+
+**Status:** built, tested with the fake server only
+**What it does.** Every line a log route returns or exports, and every line of `gateway.log` (S-3.15), has these replaced by `<redacted>`, names compared ignoring letter case:
+- the value after the options `--api-key`, `--hf-token`, `--token`, `--password` and `--secret`, written after a space or `=`;
+- the value of `api_key`, `access_token`, `token`, `secret`, `password`, `passwd`, `authorization`, `cookie` and `sig`, written as `<name>=<value>` or `<name>: <value>`, up to the next white space, `&`, `,`, `;` or quote;
+- the value after `Bearer `;
+- the password in `<user>:<password>@` inside an address;
+- the key shapes of S-21.13 and S-21.26.
+**Flag: only source is Studio** (the lists of options and names).
+**Inputs.** A line.
+**Outputs.** The line with keys hidden.
+**Errors.** None.
+**Related.** S-3.15, S-21.12, S-21.13.
+
+### S-21.12 Keys hidden in logs: written as JSON or as a Python dictionary
+
+**Status:** built, tested with the fake server only
+**What it does.** Before S-21.11's rules: a name in double quotes that is, ignoring letter case, `api_key`, `api-key`, `apikey`, `access_token`, `hf_token`, `token`, `secret`, `password`, `passwd`, `authorization` or `cookie` (each optionally starting `x-`), then `:` with any spaces around it, then a value in double quotes (backslash escapes allowed inside): the value becomes `<redacted>`, keeping both quotes. The same with single quotes. So `{"api_key": "abc123"}` becomes `{"api_key": "<redacted>"}`, a single-quoted `hf_token` value is hidden the same way, several keys in one object are all hidden, and an object with no such name is left alone.
+**Flag: only source is Studio** (the list of names).
+**Inputs.** A line.
+**Outputs.** The line with keys hidden.
+**Errors.** None.
+**Related.** S-21.11.
+
+### S-21.13 Keys hidden in logs: well-known key shapes
+
+**Status:** built, tested with the fake server only
+**What it does.** Wherever they appear in a line, these key shapes are replaced by `<redacted>` (each prefix followed by at least 16 letters, digits, `_` or `-`, taken to the end of that run, unless a length is given):
+- Hugging Face tokens, `hf_` (https://huggingface.co/docs/hub/security-tokens);
+- OpenAI-style keys, `sk-`, which also covers Anthropic's `sk-ant-` (https://platform.openai.com/docs/api-reference/authentication);
+- GitHub tokens, `ghp_`, `gho_`, `ghu_`, `ghs_`, `ghr_` and `github_pat_` (https://github.blog/2021-04-05-behind-githubs-new-authentication-token-formats/);
+- GitLab personal access tokens, `glpat-` (https://docs.gitlab.com/ee/security/tokens/);
+- Slack tokens, `xox` followed by one letter and `-` (https://api.slack.com/authentication/token-types);
+- Google API keys, `AIza` followed by 35 letters, digits, `_` or `-` (https://cloud.google.com/docs/authentication/api-keys);
+- AWS access key ids, `AKIA` or `ASIA` followed by 16 capital letters and digits (https://docs.aws.amazon.com/IAM/latest/UserGuide/reference_identifiers.html);
+- JSON web tokens: three base64url parts joined by `.`, the first starting `eyJ` (https://www.rfc-editor.org/rfc/rfc7519).
+Two more shapes: S-21.26.
+**Inputs.** A line.
+**Outputs.** The line with keys hidden.
+**Errors.** None.
+**Related.** S-3.15, S-21.11, S-21.26.
+
+### S-21.14 The request monitor: what it records
+
+**Status:** built and tested with a real model
+**What it does.** While `[server] request_monitor` is `true` (the default; a change takes effect from the next request, S-2.21), every request to `POST /v1/chat/completions`, `POST /v1/completions`, `POST /v1/messages` and `POST /v1/responses` whose body is a JSON object is recorded, for local and online models alike and whoever sent it (keyless requests included), from its arrival until its reply has been sent. Requests the route refuses after arrival are recorded with their error (for example a model a request asked to download, S-18.33). The record is kept in memory only: nothing is written to disk, and a restart empties it. Not recorded: embeddings, rerank, token counts, `/tokenize` and `/detokenize`, and the Gateway's own readings of model servers (S-21.25). With `request_monitor` off, new requests are not recorded and the routes still answer.
+**Inputs.** The requests and their replies; `[server] request_monitor`.
+**Outputs.** One row per request (S-21.15).
+**Errors.** None; recording never changes a request or its reply.
+**Related.** S-2.21, S-18.33, S-21.15 to S-21.25.
+
+### S-21.15 A monitor row
+
+**Status:** built and tested with a real model
+**What it does.** Each recorded request has a row:
+- `id` (`mon-` followed by 32 lower-case hexadecimal digits), `route` (the path asked), `method` (`POST`), `model` (the `model` the request sent, or `null`), `with_key` (true when the request came with the key or the sign-in cookie, false for a keyless request), `kind` (`request`);
+- `status`: `running`, then `completed`, `error` or `cancelled` (S-21.19);
+- `started_at`, `updated_at`, `finished_at` (seconds since 1970, with fractions; `finished_at` is `null` while running) and `duration_ms` (to the end, or to now while running);
+- `prompt_preview` and `reply_preview`: the first 360 characters of the prompt (S-21.16) and of the reply (S-21.17), longer text cut to 357 characters followed by `...`; `prompt_truncated` (the preview is shorter than the prompt, or the full prompt was let go, S-21.20) and `reply_truncated` (the reply passed 12,000 characters);
+- `prompt_tokens`, `completion_tokens`, `total_tokens`, `tokens_per_second`, `prompt_tokens_per_second`, `decode_ms` and `first_token_ms` (S-21.18);
+- `stop_reason`: the first choice's `finish_reason`, or Anthropic's `stop_reason`; `error`: the error's message, at most 1,000 characters (cut with `...`).
+**Flag: only source is Studio** (360 and 357 characters, 1,000 characters).
+**Inputs.** The request and its reply.
+**Outputs.** The row.
+**Errors.** None.
+**Related.** S-21.14, S-21.16 to S-21.21.
+
+### S-21.16 The prompt as text
+
+**Status:** built, tested with the fake server only
+**What it does.** The monitor keeps the prompt as readable text, never the request body: an Anthropic `system` field or a Responses `instructions` field first, as `system: <text>`, then each message (or each Responses `input` item) as `<role>: <text>`, joined by blank lines. Text parts of a message are joined by line breaks; picture parts (`image_url`, `input_image`, `image`) become `[image]` and other parts `[<their type>]`; an assistant turn with tool calls and no text becomes `[tool calls]`. Old-style completions keep their `prompt` as it was (a prompt that is not text, as its JSON). Headers, keys and pictures' data are never kept.
+**Inputs.** The request body.
+**Outputs.** The prompt text.
+**Errors.** None.
+**Related.** S-21.15, S-21.20.
+
+### S-21.17 The reply as gathered
+
+**Status:** built and tested with a real model
+**What it does.** The reply is gathered as it passes to the caller, without delaying it: chat text (`choices[0].delta.content` in a stream, `message.content` in a whole reply), old-style completion text, Anthropic `text_delta` pieces and text blocks, and Responses `output_text` pieces; each tool call adds `Tool call: <name>(<arguments>`. At most 12,000 characters are kept (cut with `...`).
+**Flag: only source is Studio** (12,000 characters).
+**Inputs.** The reply.
+**Outputs.** The reply text.
+**Errors.** None.
+**Related.** S-21.15.
+
+### S-21.18 Token counts and speeds in a row
+
+**Status:** built and tested with a real model
+**What it does.** `prompt_tokens` and `completion_tokens` come from the reply's `usage` (OpenAI's `prompt_tokens` and `completion_tokens`, or Anthropic's `input_tokens` and `output_tokens`), else from the model server's `timings` (`prompt_n` plus `cache_n`, and `predicted_n`), so a stream whose caller did not ask for usage is still counted; `null` when unknown. `total_tokens` is their sum when either is known. `tokens_per_second`, `prompt_tokens_per_second` and `decode_ms` are the model server's `timings` (`predicted_per_second`, `prompt_per_second`, `predicted_ms`), else `null`. `first_token_ms` is, for a stream, the milliseconds from the request's arrival (waiting in line included) to the first event with text; for a plain reply, `null`.
+**Inputs.** The reply's `usage` and `timings`.
+**Outputs.** The row's numbers.
+**Errors.** None.
+**Related.** C-4.2, S-21.15.
+
+### S-21.19 How a row ends
+
+**Status:** built, tested with the fake server only
+**What it does.** A row is `running` until its reply has been sent, then:
+- `completed`: the reply ended normally;
+- `error`: the reply's status was not 2xx, the stream carried an `error` event, or the stream broke;
+- `cancelled`: the stream carried S-8.7's `request_cancelled` event, the reply was S-8.21's 499 `request_cancelled`, or the caller went away before the reply ended (S-8.10).
+**Inputs.** The reply.
+**Outputs.** The row's `status`, `finished_at` and `error`.
+**Errors.** None.
+**Related.** S-8.7, S-8.10, S-8.21, S-21.15.
+
+### S-21.20 What the monitor keeps
+
+**Status:** built, tested with the fake server only
+**What it does.** The monitor keeps every running row and the newest 50 finished rows, newest first; a row moves to the front when it finishes, and older finished rows are dropped. Full prompts are kept up to 64 MiB for all rows together, newest first: an older row past that keeps only its preview, its full prompt is let go, and `prompt_truncated` becomes true.
+**Flag: only source is Studio** (50 rows, 64 MiB).
+**Inputs.** The rows.
+**Outputs.** The kept rows.
+**Errors.** None.
+**Related.** S-21.15, S-21.16.
+
+### S-21.21 Reading the monitor: `GET /admin/requests`
+
+**Status:** built and tested with a real model
+**What it does.** Shows the recent requests and what the local models are doing.
+**Inputs.** None.
+**Outputs.** 200 `{"status", "server_time", "active_model", "context_length", "active_requests", "queue", "enabled", "entries"}`:
+- `status`: `generating` when any row is running, else `ready` when a local model is loaded, else `idle`;
+- `server_time`: seconds since 1970; `active_model`: the first loaded local model's name (helper models left out), or `null`; `context_length`: its context as the model server reports it, or `null`;
+- `active_requests`: how many rows are running; `queue`: `{"capacity", "active", "queued", "free"}`, the slots, running requests, waiting requests and free slots summed over the loaded local models' waiting lines (S-8.11 to S-8.13), or `null` when none is loaded;
+- `enabled`: `[server] request_monitor`; `entries`: the rows (S-21.15), newest first, without their full prompt and reply.
+**Errors.** None of its own. Access: S-21.2.
+**Related.** S-8.11 to S-8.13, S-8.22, S-21.2, S-21.15.
+
+### S-21.22 One request in full: `GET /admin/requests/{id}`
+
+**Status:** built, tested with the fake server only
+**What it does.** Returns one row with everything kept for it.
+**Inputs.** The row's `id` in the path; query `include_prompt` (`true` or `false`, default `true`).
+**Outputs.** 200, the row (S-21.15) plus `reply` (the gathered reply, S-21.17) and `prompt` (the prompt text, S-21.16, or `null` when `include_prompt=false` or the full prompt was let go, S-21.20).
+**Errors.** An id the monitor does not hold: 404, type `invalid_request_error`, code `request_not_found`, `Monitor entry not found`. Access: S-21.2.
+**Related.** S-21.2, S-21.15 to S-21.17, S-21.20.
+
+### S-21.23 Clearing the monitor: `DELETE /admin/requests`
+
+**Status:** built, tested with the fake server only
+**What it does.** Drops every finished row; running rows stay and are recorded to their end.
+**Inputs.** None.
+**Outputs.** 200 `{"cleared": true}`.
+**Errors.** None of its own. Access: S-21.2.
+**Related.** S-21.2, S-21.14.
+
+### S-21.24 The monitor id on replies
+
+**Status:** built, tested with the fake server only
+**What it does.** Every reply to a recorded request carries the header `X-Runvil-Monitor-Id: <the row's id>`, so the owner can find the row of a reply a program got (S-21.22). It is separate from `X-Runvil-Request-Id` (S-8.17), which names the request for stopping it.
+**Inputs.** A recorded request.
+**Outputs.** The header.
+**Errors.** None.
+**Related.** S-8.17, S-21.15, S-21.22.
+
+### S-21.25 Speed lines in the log
+
+**Status:** built, tested with the fake server only
+**What it does.** Every `[local] stats_interval_seconds` seconds (default 10; 0 turns it off; a change applies at once, S-2.23), for each loaded local model, the Gateway reads its model server's `GET /metrics` (with the model server's key, a 3-second limit) and, when `llamacpp:requests_processing` is above 0, its `GET /slots`. From `/metrics` it reads the `llamacpp:<name> <value>` lines (labels in braces ignored) `tokens_predicted_total`, `prompt_tokens_total`, `n_decode_total`, `requests_processing` and `requests_deferred`; from `/slots`, the sum of `next_token[0].n_decoded` over the slots with `is_processing` true. From two readings of the same running model server (the first reading after a load writes nothing), it writes one information line to the log (S-21.1): `model_speed`, with `model` (the model's name) and `generated_tokens_per_second=<g> prompt_tokens_per_second=<p> running=<requests_processing> waiting=<requests_deferred> decode_calls_per_second=<d>`. `g` is the tokens generated per second by the slots at work (from `/slots`), else from the growth of `tokens_predicted_total` (which the model server moves only when a reply ends), and is left out when neither grew; `p` is the growth of `prompt_tokens_total` per second, left out when it did not grow; `d` is the growth of `n_decode_total` per second. Numbers have one decimal. Nothing is written when nothing was generated, no prompt was read, nothing runs or waits, and the decode count did not move. These readings are not requests: the request monitor does not record them (S-21.14), and they never hold up or change a caller's request. Model servers are started with statistics on (S-11), so only a model whose own options turn them off has no speed lines.
+**Flag: only source is Studio** (10 seconds, 3 seconds).
+**Inputs.** `[local] stats_interval_seconds`; each loaded local model's `/metrics` and `/slots`.
+**Outputs.** Speed lines in `gateway.log`.
+**Errors.** A reading that fails is skipped; after 3 failures in a row for a model, a debug line `model speed: reading /metrics keeps failing, still trying`. Never reported to callers.
+**Related.** S-2.23, S-4.12, S-11, S-21.1, S-21.14.
+
+### S-21.26 Keys hidden in logs: Groq and xAI key shapes
+
+**Status:** planned, not yet built
+**What it does.** Two more common key shapes are replaced by `<redacted>` as S-21.13's are: Groq keys, `gsk_` (https://console.groq.com/docs/quickstart), and xAI keys, `xai-` (https://docs.x.ai/docs/overview), each followed by at least 16 letters, digits, `_` or `-`.
+**Inputs.** A line.
+**Outputs.** The line with keys hidden.
+**Errors.** None.
+**Related.** S-3.15, S-21.13.
