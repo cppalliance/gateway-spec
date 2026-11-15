@@ -4057,3 +4057,385 @@ For a model that is not running these are `null` (and `[]`).
 **Outputs.** As S-12.30, for a version not on disk.
 **Errors.** As S-12.30; Hugging Face unreachable: every figure `null`.
 **Related.** S-12.30, S-17, S-18.
+
+## 13. llama.cpp: install, update, builds, fallback
+
+This section covers where the Gateway finds the model server program, and how it installs, checks, updates and switches its own copy of llama.cpp, taken only from llama.cpp's official releases on GitHub, never from a fork's or another app's builds. Nothing outside the program's own llama.cpp folder is ever installed into, replaced or deleted, and nothing in it changes unless someone starts an install, update or switch. It also covers the processor fallback: one retry on the processor when an automatically chosen graphics-card build crashes or hangs while a model starts. The command-line option is S-1.6; which graphics library a build uses is S-12.1.
+
+### S-13.1 Where the model server program is looked for
+
+**Status:** planned, not yet built
+**What it does.** The Gateway picks the model server program once, at start-up (S-1.1, S-1.4), and again after an update or switch (S-13.25, S-13.33). The program is `llama-server.exe` on Windows and `llama-server` elsewhere. The first of these that applies wins:
+1. `[local] llama_server_path`: used if it is a file; set but missing is an error (no fallback).
+2. `RUNVIL_LLAMA_SERVER` (ignored if empty), standing in for the setting when the file leaves it out (S-2.2): used if it is a file; otherwise read as a folder and searched in `<dir>/`, `<dir>/build/bin/`, `<dir>/build/bin/Release/`, in that order; nothing there is an error (no fallback).
+3. The program's own llama.cpp install (S-13.2): the program its install record names, when the record exists and that file is there.
+4. Each folder on `PATH`, in order.
+The Gateway never looks in another app's install folder or private folder: a setting or variable naming one is refused (S-2.19), and a `PATH` folder inside one is skipped without being read. The paths in steps 1 and 2 also get S-2.18's check. The choice is logged as `using llama-server at <path>`.
+**Inputs.** `[local] llama_server_path`, `RUNVIL_LLAMA_SERVER`, `<cache_dir>/llama.cpp`, `PATH`.
+**Outputs.** The program in use, and where it came from (S-13.22).
+**Errors.** The setting names no file: `local.llama_server_path is set to <path> but no file is there`. The variable finds nothing: `RUNVIL_LLAMA_SERVER is set to <path> but no llama-server is there`. Nothing found: `could not find llama-server: set [local] llama_server_path in gateway.toml or the RUNVIL_LLAMA_SERVER environment variable`. None of these stops the Gateway; each becomes the reason local loads fail (S-1.4).
+**Related.** S-1.1, S-1.4, S-2.2, S-2.18, S-2.19, S-13.2, S-13.22.
+
+### S-13.2 The program's own llama.cpp install and its record
+
+**Status:** built and tested with a real model
+**What it does.** The program's own llama.cpp install is the folder `<cache_dir>/llama.cpp` (S-2.16), which only a hand edit can move (S-2.11) and which may not overlap the Hugging Face cache (S-2.20). An install writes a record, `runvil-llama.json`, inside it: `tag` (the release), `backend` (`cpu`, `cuda`, `rocm`, `vulkan` or `metal`), `asset` (the build file's name), `sha256`, `size_bytes`, `binary` (the program's path relative to the folder, with `/`), `installed_at` (UTC, `YYYY-MM-DDTHH:MM:SSZ`), `backend_choice` (S-13.19) and, when set, `backend_choice_unavailable: true`. Beside the folder, and only there, the Gateway uses three working folders of its own: `<cache_dir>/llama.cpp.download`, `<cache_dir>/llama.cpp.staging` and `<cache_dir>/llama.cpp.rollback`.
+**Inputs.** `[local] cache_dir`.
+**Outputs.** The install and its record.
+**Errors.** None of its own; a record that is missing or cannot be read means the folder is not counted as an install (S-13.1).
+**Related.** S-2.11, S-2.16, S-2.20, S-13.1, S-13.14, S-13.19.
+
+### S-13.3 Builds come only from llama.cpp's official releases
+
+**Status:** planned, not yet built
+**What it does.** Every build the Gateway installs comes from the official llama.cpp project's releases on GitHub, `https://github.com/ggml-org/llama.cpp/releases`: the release list and release details from `<api>/repos/ggml-org/llama.cpp/releases` (S-13.8), and the files from those releases' own download addresses. Builds published by a fork of llama.cpp, by another app, or anywhere else are never installed, and a program in another app's folder is never used (S-13.1).
+**Inputs.** None.
+**Outputs.** None of its own.
+**Errors.** None of its own.
+**Related.** S-13.4, S-13.7, S-13.8.
+
+### S-13.4 Which release is installed
+
+**Status:** planned, not yet built
+**What it does.** llama.cpp publishes its ready-made builds in releases tagged `b<number>`. Unless a tag is asked for (`--llama-tag`, S-1.6), "the latest release" is the newest release tagged `b<number>`, by publication date, that is not a draft and has at least one build file. GitHub marks these releases as prereleases, so that mark is not used. A tag asked for must name such a release; a tag with characters other than ASCII letters, digits, `.`, `_` and `-` is refused without asking GitHub. A switch (S-13.33) reads the installed release itself by its tag, however old.
+**Inputs.** `--llama-tag`; for a switch, the record's `tag`.
+**Outputs.** One release and its files.
+**Errors.** No such release: `llama.cpp has no published release` or `no published llama.cpp release is tagged <tag>` (a draft, or a release without build files, counts as missing).
+**Related.** S-1.6, S-13.3, S-13.8, S-13.33.
+
+### S-13.5 Looking at this computer's graphics hardware
+
+**Status:** built and tested with a real model
+**What it does.** Before choosing a build, the Gateway looks at the graphics hardware once per run (not on macOS): `nvidia-smi --query-gpu=compute_cap --format=csv,noheader` gives each NVIDIA card's generation, and when there is one, plain `nvidia-smi` gives the driver's CUDA version (the first `CUDA ... Version: X.Y`); on Windows, the names of the display adapters Windows reports (15-second limit); on Linux, each `/sys/class/drm/*/device/vendor` (`0x8086` Intel, `0x1002` AMD, `0x10de` NVIDIA). A name containing `intel` means Intel; `amd` or `radeon` means AMD (letter case ignored). For AMD, `hipinfo` (on `PATH`, Windows) or `rocminfo` (on `PATH`, else `/opt/rocm/bin/rocminfo`) is run, and every `gfx...` word in its output is an AMD target. A tool that is missing, fails or times out adds nothing. `RUNVIL_NVIDIA_SMI` names `nvidia-smi` as in S-12.3.
+**Inputs.** The tools above.
+**Outputs.** NVIDIA generations and CUDA version; whether Intel or AMD graphics are present; AMD targets.
+**Errors.** None.
+**Related.** S-12.3, S-13.6.
+
+### S-13.6 Choosing the backend
+
+**Status:** built and tested with a real model
+**What it does.** The backend is the one asked for (`--backend`, or the routes' `backend`), else the remembered choice (S-13.19), else automatic: macOS: `metal`; any NVIDIA card: `cuda`; AMD with a target ROCm's tools see: `rocm`; Intel or AMD: `vulkan`; otherwise `cpu`. On macOS with Apple Silicon, `cpu` means `metal`. `auto` asks for the automatic choice. On the owner's laptop (Intel Arc 140V) the automatic choice is `vulkan`.
+**Inputs.** The hardware (S-13.5); the backend asked for; the record.
+**Outputs.** One of `cpu`, `cuda`, `rocm`, `vulkan`, `metal`.
+**Errors.** Another value: `unknown llama.cpp backend "<x>"; choose one of auto, cpu, cuda, rocm, vulkan, metal`. CUDA without an NVIDIA card `nvidia-smi` can see: `a CUDA build needs an NVIDIA card that nvidia-smi can see`. ROCm without an AMD target: `a ROCm build needs an AMD card that ROCm's tools (rocminfo or hipinfo) can see`.
+**Related.** S-13.5, S-13.7, S-13.19.
+
+### S-13.7 Picking the build file from the release
+
+**Status:** planned, not yet built
+**What it does.** The release's build files are named `llama-<tag>-bin-<system>.zip` or `.tar.gz` (llama.cpp's own names). For the backend chosen (S-13.6) the `<system>` part is:
+
+| Computer | `cpu` | `vulkan` | `cuda` | `rocm` | `metal` |
+|---|---|---|---|---|---|
+| Windows x64 | `win-cpu-x64` | `win-vulkan-x64` | `win-cuda-<version>-x64` | `win-rocm-<version>-x64` | none |
+| Windows arm64 | `win-cpu-arm64` | `win-vulkan-arm64` | `win-cuda-<version>-arm64` | none | none |
+| Linux x64 | `ubuntu-x64` | `ubuntu-vulkan-x64` | `ubuntu-cuda-<version>-x64` | `ubuntu-rocm-<version>-x64` | none |
+| Linux arm64 | `ubuntu-arm64` | `ubuntu-vulkan-arm64` | `ubuntu-cuda-<version>-arm64` | none | none |
+| macOS arm64 | `macos-arm64` | none | none | none | `macos-arm64` |
+| macOS x64 | `macos-x64` | none | none | none | `macos-x64` |
+
+Among CUDA builds, the one with the highest CUDA version whose major number is at most the driver's (S-13.5); among ROCm builds, the highest version. When the backend was chosen automatically and the release has no such build for this computer, the next of `vulkan`, then `cpu`, that it has is used. A CUDA build comes with NVIDIA's libraries (S-13.17). The update check's `update_size_bytes` (S-13.24) is the size of the build this rule would pick from the latest release for the installed backend.
+**Inputs.** The release's files; the backend; the operating system and processor.
+**Outputs.** One build file (and, for CUDA, its libraries' file).
+**Errors.** A backend asked for or remembered that has no build: `no <backend> build of llama.cpp is published for this computer (<os> <arch>) in release <tag>`. A file listed but not downloadable: `release <tag> lists <asset> but doesn't have it`.
+**Related.** S-13.4, S-13.6, S-13.11, S-13.17, S-13.24.
+
+### S-13.8 Asking GitHub
+
+**Status:** built and tested with a real model
+**What it does.** The GitHub API address is `https://api.github.com`, or `RUNVIL_GITHUB_API_URL` (for tests). A token in `GH_TOKEN` or `GITHUB_TOKEN` is sent as a bearer token only to `api.github.com` itself, over https on port 443, never to another host and never with a file download. Requests ask for `application/vnd.github+json`.
+**Inputs.** `GH_TOKEN`, `GITHUB_TOKEN`, `RUNVIL_GITHUB_API_URL`.
+**Outputs.** Release lists and details.
+**Errors.** 403 or 429: `GitHub refused the request (<status>); it may be rate limiting. Set GH_TOKEN to a GitHub token and try again`. Other failures: `GitHub answered <status> ...`.
+**Related.** S-13.4, S-13.9.
+
+### S-13.9 GitHub's rate limit
+
+**Status:** built, tested with the fake server only
+**What it does.** A GitHub API answer 403 or 429 starts a hold when it is a rate limit: a 429, a `Retry-After` header, `X-RateLimit-Remaining: 0`, or (a 403 without either) `rate limit` or `abuse detection` in the first 2048 bytes of the body, letter case ignored. Its length: `Retry-After` seconds, else `X-RateLimit-Reset` less now, else 15 minutes (also when a number cannot be read), kept between 0 and 1 hour; a hold is never shortened. While it lasts, the update check, the build list, the switch's release lookup and the release notes do not call GitHub. The installs' own lookups (the command, the update, the switch's install step) do not check it.
+**Inputs.** GitHub's answers.
+**Outputs.** The hold.
+**Errors.** The latest-release lookup's error during a hold: `GitHub is rate limiting the Gateway's requests; asking again in <s> s` (kept 60 seconds, as S-13.23).
+**Related.** S-13.8, S-13.23, S-13.28.
+
+### S-13.10 The large-download confirmation
+
+**Status:** built, tested with the fake server only
+**What it does.** A build whose download (with its libraries, S-13.17) is over 1,000,000,000 bytes is not downloaded unless the install is confirmed: `--confirm-large` on the command line, `confirm_large: true` on the routes. Nothing is downloaded before this check. A switch to the build already installed is not checked.
+**Inputs.** The build's size; the confirmation.
+**Outputs.** None of its own.
+**Errors.** `the <backend> build is <N> GB, over the 1 GB limit; ask again with confirm_large to download it`.
+**Related.** S-1.6, S-13.25, S-13.32.
+
+### S-13.11 Checking the download against GitHub's checksum
+
+**Status:** planned, not yet built
+**What it does.** Each file is checked against the SHA-256 GitHub publishes for that release file (its `digest`, `sha256:<64 hex digits>`, in the release details), compared in lower case. A file whose checksum differs is downloaded once more; still different, it is refused and the download folder removed. A file without a published SHA-256 is never installed.
+**Inputs.** The release details; the downloaded bytes.
+**Outputs.** Checked files.
+**Errors.** `no published SHA-256 for <asset>; not installing an unchecked build`. `<asset> checksum mismatch after retry: expected=<x> actual=<y>`.
+**Related.** S-13.7, S-13.12.
+
+### S-13.12 Downloading and unpacking
+
+**Status:** built and tested with a real model
+**What it does.** The files are downloaded into `<cache_dir>/llama.cpp.download` (emptied first), with progress, then unpacked into `<cache_dir>/llama.cpp.staging` (emptied first): `.zip` (Unix permissions kept) or `.tar.gz`/`.tgz`. An entry that would land outside the staging folder is refused. The download folder is then removed.
+**Inputs.** The build files.
+**Outputs.** The unpacked build in the staging folder.
+**Errors.** A download or unpacking failure ends the install, with the old install left in place (S-13.14).
+**Related.** S-13.11, S-13.13, S-13.14.
+
+### S-13.13 Trying the new build
+
+**Status:** built and tested with a real model
+**What it does.** The shallowest `llama-server` program in the staging folder (searched breadth first, folders in name order) is run with `--version` (60-second limit). Only a build that starts is put in place; the record (S-13.2) is then written in the staging folder.
+**Inputs.** The staging folder.
+**Outputs.** A tried build.
+**Errors.** No program: `the build has no llama-server`. It fails to start: the staging folder is removed; `the new llama-server failed to start (<status>): <output>`.
+**Related.** S-13.2, S-13.12, S-13.14.
+
+### S-13.14 Putting the new build in place safely
+
+**Status:** built and tested with a real model
+**What it does.** An old `<cache_dir>/llama.cpp.rollback` is removed; the current install folder, if any, is renamed to `llama.cpp.rollback`; the staging folder is renamed to `llama.cpp`; then the rollback folder is removed. If the second rename fails, the old install is renamed back. Each rename or removal is retried up to 8 times over about 6 seconds while the system answers "access denied" or "in use" (an antivirus, or Windows still releasing a program just run). These are the only folders an install deletes.
+**Inputs.** The staging folder; the current install.
+**Outputs.** The new build in `<cache_dir>/llama.cpp`.
+**Errors.** `moving the old build aside (<reason>); is a llama-server from it still running?`; `putting the new build in place at <folder> (<reason>)`, with the old build put back.
+**Related.** S-13.2, S-13.13, S-13.15.
+
+### S-13.15 Repairing an interrupted install
+
+**Status:** built, tested with the fake server only
+**What it does.** At start-up (step 6 of S-1.1) and before every install, when `<cache_dir>/llama.cpp` does not exist but `<cache_dir>/llama.cpp.rollback` holds an install record, the rollback folder is renamed back to `llama.cpp`, before anything else, and a warning is logged. So a crash between the two renames of S-13.14 never leaves the program without its build.
+**Inputs.** The two folders.
+**Outputs.** The earlier install back in place.
+**Errors.** A failed rename is logged and nothing else changes.
+**Related.** S-1.1, S-13.14.
+
+### S-13.16 What the install command prints
+
+**Status:** built and tested with a real model
+**What it does.** `runvil-gateway --install-llama-cpp` (S-1.6) runs S-13.4 to S-13.15 and prints, in order: `looking at this computer's graphics hardware...`, `llama.cpp <tag> (<backend> build, <asset>, <MB> MB) into <folder>`, `downloading <asset> (<MB> MB)`, progress every 10%, `unpacking`, `trying the new llama-server`, `switching to the new build`, `installed llama.cpp <tag> (<backend>)`, `installed: <path>`. It keeps or replaces the remembered choice as S-13.19 says; `--backend auto` asks for the automatic choice. It never starts serving.
+**Inputs.** S-1.6's options.
+**Outputs.** The lines above; exit status 0.
+**Errors.** Any failure: its message and exit status 1, with the old install left in place.
+**Related.** S-1.6, S-13.4 to S-13.15, S-13.19.
+
+### S-13.17 NVIDIA's libraries with a CUDA build
+
+**Status:** planned, not yet built
+**What it does.** llama.cpp's CUDA builds need NVIDIA's CUDA runtime libraries, which each release publishes as a separate file for the same CUDA version (`cudart-llama-bin-win-cuda-<version>-<arch>.zip` on Windows, `cudart-llama-<tag>-bin-ubuntu-cuda-<version>-<arch>.tar.gz` on Linux). A CUDA install downloads, checks (S-13.11) and unpacks that file beside the program in the same install folder, so the build runs without NVIDIA's toolkit installed. The record also names it (`runtime_asset`, `runtime_sha256`).
+**Inputs.** The release's files.
+**Outputs.** A CUDA install that runs.
+**Errors.** The release has no libraries file for that CUDA version: that CUDA build counts as not published (S-13.7).
+**Related.** S-13.7, S-13.10, S-13.11.
+
+### S-13.18 Building llama.cpp from source
+
+**Status:** planned, not yet built
+**What it does.** When the release has no ready-made build that fits this computer, or the ready-made build fails its try (S-13.13), the Gateway can build llama.cpp from that same official release's source code, so unusual computers still get a working model server. It needs build tools already on the computer (a C++ compiler and CMake; for CUDA, NVIDIA's toolkit) and never installs them. The result is tried and put in place like a ready-made build (S-13.13, S-13.14), and the record says it was built here.
+**Inputs.** The release's source; the build tools.
+**Outputs.** A working install.
+**Errors.** Build tools missing or the build failing: the install fails with the reason, and the old install stays.
+**Related.** S-13.7, S-13.13, S-13.14.
+
+### S-13.19 Remembering the chosen build
+
+**Status:** built and tested with a real model
+**What it does.** The record keeps `backend_choice`: the backend asked for, or `auto`. An install that names no backend (the command without `--backend`, the update without `backend`) uses the remembered choice when it is not `auto`. If the release or this computer has no build for it, the automatic build is installed (logged; the command prints `the <b> backend chosen earlier isn't available here; installing the automatic choice`) and the record keeps the choice with `backend_choice_unavailable: true`, so a later update tries it again. An install that names a backend, or `auto`, records it. A record whose `backend_choice` is `auto`, or with `backend_choice_unavailable: true`, counts as automatic for the processor fallback (S-13.35).
+**Inputs.** The record; the backend asked for.
+**Outputs.** The record's choice.
+**Errors.** A remembered choice not among `cpu`, `cuda`, `rocm`, `vulkan`, `metal`: `this install records an unsupported llama.cpp backend choice ("<x>"); install with --backend to replace it`.
+**Related.** S-13.2, S-13.6, S-13.20, S-13.35.
+
+### S-13.20 Old records, and nothing changes unless asked
+
+**Status:** planned, not yet built
+**What it does.** An install record without `backend_choice` (written before the choice was recorded) counts, for updates, the install command and switching, as a choice of the backend it records, so an update keeps that build instead of choosing again; for the processor fallback (S-13.35) it counts as automatic. Nothing ever installs, updates, replaces or deletes a llama.cpp build unless someone starts it: the install command (S-1.6), an update (S-13.25) or a switch (S-13.32). The Gateway never updates by itself, at start-up or on a schedule; the update check (S-13.24) only reports. Only the program's own folder and its three working folders (S-13.2) are changed, and no other llama.cpp install on the computer is changed or deleted. An install replaces whatever is in `<cache_dir>/llama.cpp`, including builds the existing Gateway placed there.
+**Inputs.** The record.
+**Outputs.** None of its own.
+**Errors.** None of its own.
+**Related.** S-1.6, S-13.2, S-13.19, S-13.24, S-13.25, S-13.32, S-13.35.
+
+### S-13.21 `[local] llama_backend` from the existing format
+
+**Status:** planned, not yet built
+**What it does.** An existing `gateway.toml` may hold `[local] llama_backend` (`auto`, `cuda-blackwell`, `cuda` or `vulkan`), with which the existing Gateway chose the build it downloaded at start (C-12.3). It is accepted, kept when the file is written, and has no effect, since builds are installed only when someone asks (S-13.20); a log line at start-up says so once.
+**Inputs.** `[local] llama_backend`.
+**Outputs.** A log line.
+**Errors.** Another value: a problem of S-2.4, `local.llama_backend must be auto, cuda-blackwell, cuda, or vulkan`.
+**Related.** C-12.3, S-2.4, S-2.5, S-13.20.
+
+### S-13.22 Where the program in use came from
+
+**Status:** built and tested with a real model
+**What it does.** The Gateway records where the program in use came from (S-13.1): `config_file` (`[local] llama_server_path`), `env` (`RUNVIL_LLAMA_SERVER`), `own` (the program's own install), `path` or `none`. Only `own` can be updated or switched. Otherwise the reason is: `config_file`: `llama_server_path in gateway.toml names the llama-server to use; the Gateway only updates its own install`; `env`: `RUNVIL_LLAMA_SERVER names the llama-server to use; the Gateway only updates its own install`; `path` or `none`: `the Gateway has no llama.cpp install of its own; install one with runvil-gateway --install-llama-cpp`.
+**Inputs.** S-13.1's result.
+**Outputs.** `source` and `reason` in S-13.24 and S-13.31.
+**Errors.** None of its own.
+**Related.** S-13.1, S-13.24, S-13.25, S-13.31, S-13.32.
+
+### S-13.23 The latest release, kept for a day
+
+**Status:** built and tested with a real model
+**What it does.** The latest release (S-13.4) and its build files are looked up only for the Gateway's own install (`own`), kept 24 hours after success and 60 seconds after a failure; `force_refresh=true` asks again (except during a hold, S-13.9). After an update or switch the kept answer is dropped.
+**Inputs.** `force_refresh`.
+**Outputs.** The latest release.
+**Errors.** A failure is kept as the lookup's `error`.
+**Related.** S-13.4, S-13.9, S-13.24.
+
+### S-13.24 Is an update available: `GET /admin/llama/update`
+
+**Status:** built and tested with a real model
+**What it does.** Reports whether the program's own llama.cpp is out of date. Reachable from this computer only (S-3.4), with the key or the sign-in cookie (S-3.6).
+**Inputs.** Query `force_refresh` (`true` or `false`, optional).
+**Outputs.** 200 with `supported`, `reason` (null when supported), `source` (S-13.22), `release_repo` (`ggml-org/llama.cpp`), `installed_tag`, `installed_at`, `backend` (from the record, or null), `latest_tag`, `update_available`, `stale`, `age_days`, `update_size_bytes` (S-13.7), `error` and `job` (S-13.26). The latest release is looked up only when supported; if that fails, `error` holds the reason and the rest stays null or false.
+- `update_available`: no when either tag is empty or both are the same; the build number is the digits after a leading `b`; when both have one and they differ, yes only if the latest's is higher (never a downgrade); with the same number, yes only if the latest tag is not the plain `b<number>`; when either has none, yes.
+- `age_days`: whole days from the record's `installed_at` to today (UTC dates). `stale`: an update is available and `age_days` is at least 3 (**Flag: only source is Studio**: the 3 days).
+**Errors.** A keyless request: 401 (S-3.2). Another computer: 403 (S-3.4).
+**Related.** S-3.2, S-3.4, S-3.6, S-13.7, S-13.22, S-13.23, S-13.26.
+
+### S-13.25 Updating while running: `POST /admin/llama/update`
+
+**Status:** built and tested with a real model
+**What it does.** Installs the latest release into the program's own folder while the Gateway runs, and uses it from then on. Loopback only, with the key or the cookie (S-3.4, S-3.6). It refuses while a local model is answering unless `force`; otherwise it marks the job running (operation `update`), refuses new loads (S-13.27), unloads every local model (with force, cutting off any reply), and answers. In the background it looks at the hardware (once per run) and runs the install (S-13.4 to S-13.15, S-13.19) with `backend` and `confirm_large`. On success every later load uses the new program; models load with it the next time they are needed.
+**Inputs.** JSON body, may be empty: `backend` (`auto`, `cpu`, `cuda`, `rocm`, `vulkan`, `metal`; left out: the remembered choice), `force` and `confirm_large` (booleans).
+**Outputs.** 200 `{"started": true, "job": <job>}` once the models are unloaded. The job (S-13.26) ends `success` with `to_tag`, `reload_required: true` and the message `Updated llama.cpp from <from> to <to> (<backend>). Reload your model to use it.`, or `error` with the reason and `The update failed; the installed build was kept.`. Either way loads are allowed again, `finished_at` is set, and the kept latest release is dropped.
+**Errors.** In order, each with the error envelope (C-11.1) and type `invalid_request_error`: another key in the body, or a value of the wrong kind: 400 `malformed_request`; an unknown backend: 400 `malformed_request`, `unknown llama.cpp backend ...`; not `own`: 409 `llama_update_unsupported` with S-13.22's reason; an update or switch running: 409 `llama_update_running`, `llama.cpp is already being updated`; requests in progress on a local model and no `force`: 409 `model_busy`, `<N> request(s) are being answered; wait, or update with force (which cuts them off)`. Keyless: 401; another computer: 403.
+**Related.** C-11.1, S-3.4, S-3.6, S-13.19, S-13.22, S-13.26, S-13.27, S-13.34.
+
+### S-13.26 The llama.cpp job
+
+**Status:** built and tested with a real model
+**What it does.** One llama.cpp job runs at a time, shared by updates and switches, and is shown in `GET /admin/llama/update` and `GET /admin/llama/backend`: `{"state": "idle" | "running" | "success" | "error", "operation": "update" | "switch", "requested_backend", "message", "from_tag", "to_tag", "reload_required", "error", "progress", "phase", "started_at", "finished_at"}`, `idle` with nulls before the first job. `progress` goes from 0 to 0.9 while downloading (by bytes), 0.9 unpacking, 0.95 trying, 0.98 putting in place, 1.0 done; `phase` and `message` follow the install's steps (S-13.16).
+**Inputs.** None.
+**Outputs.** The job.
+**Errors.** None of its own.
+**Related.** S-13.16, S-13.24, S-13.25, S-13.31, S-13.33.
+
+### S-13.27 Loads during an update or switch
+
+**Status:** built, tested with the fake server only
+**What it does.** While an update or switch is stopping models and installing, every new load of a local model (by a request, the load routes or `POST /models/load`) is refused; loads are allowed again as soon as the job ends, whether it succeeded or failed.
+**Inputs.** None.
+**Outputs.** None of its own.
+**Errors.** 503, `Retry-After: 5`, type `server_error`, code `model_busy`, `llama.cpp is being updated; try again shortly` (S-10.28).
+**Related.** S-10.28, S-13.25, S-13.33.
+
+### S-13.28 Release notes: `GET /admin/llama/release-notes`
+
+**Status:** built and tested with a real model
+**What it does.** Shows what the newest release changes over the installed one, before updating. Loopback only, with the key or the cookie.
+**Inputs.** Query `force_refresh` (`true`/`false`, `1`/`0`, `yes`/`no`, `on`/`off`, `t`/`f`, `y`/`n`, any letter case); `installed_tag` and `latest_tag` (optional, at most 200 characters each).
+**Outputs.** 200 `{"matched", "installed_tag", "latest_tag", "changes": [{"summary", "links": [{"label", "url"}]}], "total_changes", "truncated", "release_url", "error"}`, by default `false`, null, null, `[]`, 0, `false`, null, null. Not `own`, or no record: the defaults. Otherwise `installed_tag` is the record's tag and the latest release is S-13.23's (not refreshed by `force_refresh`); if it cannot be read, only `installed_tag` is given; when the installed release is not behind it (S-13.24's rule), the answer stops there. When the query gives both tags and its `installed_tag` equals the installed one, its `latest_tag` replaces the latest. `release_url` is the newest release's page under `https://github.com/`. The changes are S-13.29's. Each release read is kept 24 hours after success; after a failure it is not asked again for 60 seconds (a copy under 24 hours old is used meanwhile); `force_refresh` asks again at most once every 30 seconds per release, and never during a hold (S-13.9). Each read has a 6-second limit; an answer over 4 MiB, not a JSON object, or not 2xx counts as no release.
+**Errors.** A bad `force_refresh`: 400 `malformed_request`, `force_refresh: Input should be a valid boolean, unable to interpret input`, `param` `force_refresh`. A tag over 200 characters: 400 `malformed_request`, `<name>: String should have at most 200 characters`. Keyless: 401; another computer: 403.
+**Related.** S-3.4, S-3.6, S-13.9, S-13.23, S-13.24, S-13.29, S-13.30.
+
+### S-13.29 What counts as a change in the release notes
+
+**Status:** planned, not yet built
+**What it does.** Each llama.cpp build release carries one change, named on the first line of its notes. The changes listed are those of every build release published after the installed one, up to and including the newest, newest first: `summary` is that first line as plain text (Markdown links replaced by their label, backticks and `**` removed, runs of white space made one space), and `links` are the release's own page (labelled with its tag) and the `https://github.com/...` links written in that line. At most 50 are listed; `total_changes` counts them all and `truncated` is true when there are more than 50. `matched` is true when the releases between could be read; otherwise `error` is `release_notes_unavailable`.
+**Inputs.** The releases between the installed and the newest.
+**Outputs.** `changes`, `total_changes`, `truncated`, `matched`, `error`.
+**Errors.** As above.
+**Related.** S-13.28, S-13.30.
+
+### S-13.30 Release notes are data
+
+**Status:** built, tested with the fake server only
+**What it does.** GitHub's text is returned only as JSON data (`application/json`), never as a page, so a script written in a release note stays text. Only links to `https://github.com/` are returned as links; any other link is plain text.
+**Inputs.** GitHub's text.
+**Outputs.** As above.
+**Errors.** None.
+**Related.** S-3.14, S-13.28, S-13.29.
+
+### S-13.31 The builds this computer can use: `GET /admin/llama/backend`
+
+**Status:** built and tested with a real model
+**What it does.** Lists each backend and whether the latest release has a build of it for this computer. Loopback only, with the key or the cookie.
+**Inputs.** None.
+**Outputs.** 200 `{"supported", "reason", "backend" (installed), "automatic" (S-13.6's automatic choice here), "installed_tag", "backend_choice" (the remembered choice; `auto` without a record), "backend_choice_applied", "options": [{"backend", "available", "unavailable_reason", "release_tag", "asset", "download_size_bytes"}], "error", "job"}`. `options` has one entry per backend, in the order `cpu`, `cuda`, `rocm`, `vulkan`, `metal`, from S-13.7 against the latest release (empty when it cannot be read). `backend_choice_applied` is true without a record; for a backend, when it is the installed `backend`; for `auto`, when the automatic choice against the latest release is the installed `backend`.
+**Errors.** Keyless: 401; another computer: 403.
+**Related.** S-13.6, S-13.7, S-13.19, S-13.22, S-13.26.
+
+### S-13.32 Switching builds: `POST /admin/llama/backend`
+
+**Status:** built and tested with a real model
+**What it does.** Switches the program's own llama.cpp to another build of the installed release (for example from the Vulkan build to the processor-only one, or back with `auto`), and remembers the choice. Loopback only, with the key or the cookie. A switch is not refused while a model answers (S-13.33).
+**Inputs.** A JSON object: `backend` (`auto`, `cpu`, `cuda`, `rocm` or `vulkan`, exact text); `confirm_large` (optional boolean or null, S-13.10); other keys ignored.
+**Outputs.** Always 200 `{"started", "reason", "message", "job"}`. Steps, in order: (1) a job running: `started: false`, `reason` `llama_switch_running`, `Another llama.cpp install is already running.`, the job unchanged. (2) The job is taken: `running`, operation `switch`, `requested_backend`, message `Checking the <b> llama.cpp build...`, `started_at`. Each refusal below ends it (`error`, or `success` with `progress` 1 for `llama_backend_selected`; `message` and `error` the refusal's message; `finished_at` set) and answers `started: false` with its `reason` and `message`: (3) the program comes from `[local] llama_server_path`: `llama_path_configured`, `llama_server_path in gateway.toml names the llama-server to use; the Gateway won't replace it. Switch that build yourself, or remove the setting to use the Gateway's own install.`; from `RUNVIL_LLAMA_SERVER`: `llama_path_configured`, `RUNVIL_LLAMA_SERVER names the llama-server to use; the Gateway won't replace it. Switch that build yourself, or unset it to use the Gateway's own install.`; otherwise not `own`: `llama_not_managed`, `This llama.cpp was not installed by the Gateway, so its backend cannot be switched from here. Install the Gateway's own copy with runvil-gateway --install-llama-cpp.`. (4) The latest release is looked up again (forced); failing: `llama_release_unavailable`, `Could not verify the available llama.cpp backends. Try again online.`. (5) S-13.7's build for `<b>` (or the automatic choice) against it; none: `llama_backend_unavailable`, `No <b> llama.cpp build is available for this machine.`. (6) The remembered choice equals `<b>` and is applied (S-13.31): `llama_backend_selected`, `llama.cpp is already set to <b>.`. (7) Started: message `Installing the <b> llama.cpp build...`, `from_tag` the installed tag; `started: true`, `reason` and `message` null.
+**Errors.** Not a JSON object: 400 `malformed_request`, `Invalid JSON in request body: ...`; `backend` missing: 400 `malformed_request`, `backend: Field required`; another value: 400 `malformed_request`, `backend: Input should be 'auto', 'cpu', 'cuda', 'rocm' or 'vulkan'`; `confirm_large` not a boolean: 400 `malformed_request`, `confirm_large: Input should be a valid boolean`; each with `param`, and nothing else happens. Keyless: 401; another computer: 403.
+**Related.** S-3.4, S-3.6, S-13.10, S-13.19, S-13.22, S-13.26, S-13.31, S-13.33, S-13.34.
+
+### S-13.33 The switch in the background
+
+**Status:** built and tested with a real model
+**What it does.** First, with no model stopped: the installed release is read by its tag (S-13.4), its build for `<b>` is picked (S-13.7), the large-download rule applied (S-13.10, unless it is the build already installed), and the choice and backend the record would hold are checked to be `<b>`. Any failure ends the job (`error`, `Could not switch llama.cpp to <b>; no model was stopped.`, the reason in `error`, `reload_required` false), with loads still allowed. Only then are new loads refused (S-13.27) and every local model the Gateway started unloaded with force, cutting off replies in progress; nothing else is stopped. If the build picked is the one installed, only the record is rewritten (`backend_choice` `<b>`, no `backend_choice_unavailable`; written to a new file renamed over the record). Otherwise the install runs (S-13.11 to S-13.15). **Success:** later loads use the new program; job `success`, `progress` 1, `phase` `done`, `to_tag`, `reload_required` true when a model had been loaded, message `llama.cpp is now running on <backend>.` plus ` Reload your model to use it.` when a model had been loaded. **Failure:** job `error`, message `Could not switch llama.cpp to <b>.`, the reason in `error`; the old build stays. Either way `finished_at` is set, loads are allowed again and the kept latest release is dropped.
+**Inputs.** The job from S-13.32.
+**Outputs.** The new build, the record, the job.
+**Errors.** As above.
+**Related.** S-13.4, S-13.7, S-13.10 to S-13.15, S-13.19, S-13.27, S-13.32.
+
+### S-13.34 A request dropped before the change starts
+
+**Status:** built, tested with the fake server only
+**What it does.** If the request that started a switch ends before its background step starts, the job ends as `error` with `The request that started this llama.cpp change ended before the change began; nothing was installed.`. The same holds for an update whose request ends while it is unloading models, and loads are allowed again. So a dropped request never leaves a job running.
+**Inputs.** The client going away.
+**Outputs.** The job ended.
+**Errors.** None of its own.
+**Related.** S-13.25, S-13.32.
+
+### S-13.35 Processor fallback: when it can happen
+
+**Status:** built, tested with the fake server only
+**What it does.** A load of a local model may fall back to the processor only when all of these hold: the program in use is the program's own install (`own`); that build is Vulkan (S-12.1); its record counts as automatic (S-13.19, S-13.20); and the placement is automatic: no `gpu_layers` set, no `gpus` (or an empty list), no `tensor_split`, `n_cpu_moe` 0 or unset, none of these llama.cpp options in `extra_args` (also written `--flag=value`, `_` read as `-`): `-sm`, `--split-mode`, `-ts`, `--tensor-split`, `-ngl`, `--gpu-layers`, `--n-gpu-layers`, `-fit`, `--fit`, `-ncmoe`, `--n-cpu-moe`, `-cmoe`, `--cpu-moe`, `--device`, `-dev`, `--main-gpu`, `-mg`, `-ot`, `--override-tensor`, `-otd`, `--override-tensor-draft`, `--spec-draft-override-tensor`, `--spec-draft-device`, `-devd`, `--device-draft`, `--spec-draft-ngl`, `-ngld`, `--gpu-layers-draft`, `--n-gpu-layers-draft`, `--mmproj-offload`, `--no-mmproj-offload`; and none of these set and not empty in the model server's environment (the model's `env`, else the Gateway's): `LLAMA_ARG_CPU_MOE`, `LLAMA_ARG_N_CPU_MOE`, `LLAMA_ARG_N_GPU_LAYERS`, `LLAMA_ARG_TENSOR_SPLIT`, `LLAMA_ARG_FIT`, `LLAMA_ARG_FIT_TARGET`, `LLAMA_ARG_FIT_CTX`, `LLAMA_ARG_DEVICE`, `LLAMA_ARG_MAIN_GPU`, `LLAMA_ARG_SPLIT_MODE`, `LLAMA_ARG_OVERRIDE_TENSOR`, `LLAMA_ARG_N_GPU_LAYERS_DRAFT`, `LLAMA_ARG_MMPROJ_OFFLOAD`, `GGML_BACKEND_PATH` (llama.cpp's own option and variable names). A program named by the setting, the variable or `PATH`, and a build chosen by hand, never fall back.
+**Inputs.** The program in use, its record, the load's settings and environment.
+**Outputs.** Whether the load may fall back.
+**Errors.** None.
+**Related.** S-11, S-12.1, S-13.19, S-13.20, S-13.36.
+
+### S-13.36 Processor fallback: the Vulkan reading and the time limits
+
+**Status:** built, tested with the fake server only
+**What it does.** For a load that may fall back, the outcome of the Vulkan reading (S-12.5) is `devices` (at least one found), `none` (it ran and found none), `timeout` (no answer within 15 seconds), `crashed` (it died of a fault: on Windows an exit code of 0xC0000000 or above, elsewhere a signal) or `error`. After `timeout` or `crashed` the load is "suspect". With W = `[timeouts] load_stall_seconds` and T = `[timeouts] load_max_seconds`, each start on the card of such a load uses: after a suspect reading, for the first start, a no-progress window of the smaller of W and 300 seconds and a total limit of the larger of that window and 60 seconds per GiB of the model file; later starts keep W, with the same total-limit rule; after any other outcome, the window W and a total limit of the larger of 3 × W and 180 seconds per GiB. The total never exceeds T. After a suspect reading only memory growth of more than 1 MiB over the highest reading counts as progress; new output lines do not (a model server prints its start-up lines before a driver hangs). Other starts keep S-1.11's limits and signals. (**Flag: only source is Studio**: the 300 seconds, the 60 and 180 seconds per GiB, and 3 × W.)
+**Inputs.** The Vulkan reading; the two time settings; the model file's size.
+**Outputs.** The limits for each start.
+**Errors.** None of their own (S-13.37).
+**Related.** S-1.11, S-12.5, S-13.35, S-13.37.
+
+### S-13.37 Processor fallback: when a start is replayed on the processor
+
+**Status:** built, tested with the fake server only
+**What it does.** After the out-of-memory retries (S-12.38), the offload plan's retry (S-12.43) and the retry without a helper model (S-15), a start of a load that may fall back, not yet on the processor and not cancelled, is replayed once on the processor (S-13.38) when it (a) crashed hard: on Windows an exit code of 0xC0000000 or above (an access violation and the like) or 3 (a failed assert); elsewhere killed by SIGILL, SIGABRT, SIGBUS, SIGFPE or SIGSEGV (a kill, such as running out of memory or a stop, or an ordinary error exit, is not a hard crash); or (b) after a suspect reading, showed no loading progress for its window (not the total limit). A warning is logged: `The auto-selected Vulkan build hard-crashed (stopped making progress) during startup; retrying once with llama.cpp devices disabled`. When the start had been retried without a helper model, the start with the helper is replayed first, if the replay can keep its helper off the card, then the one without it. A reading that found no device (`none`) starts the load on the processor at once. A replay that fails ends the load with its error; there is never a second round.
+**Inputs.** The start's exit, its progress, the Vulkan reading.
+**Outputs.** A replay on the processor, with its reason (S-13.40).
+**Errors.** A failed replay: 502 `model_load_failed` with its error (S-10.28). A start on the card that ends by its limits without a replay: `model "<name>": llama-server did not finish starting on the auto-selected Vulkan build (<no loading progress | startup time limit reached>). If this keeps happening, switch llama.cpp to the processor-only build (from the Settings page, or runvil-gateway --install-llama-cpp --backend cpu) to run models without the Vulkan driver. Last output:` and its last lines.
+**Related.** S-10.28, S-12.38, S-12.43, S-13.36, S-13.38, S-13.40, S-15.
+
+### S-13.38 Processor fallback: the processor-only copy
+
+**Status:** built, tested with the fake server only
+**What it does.** A replay runs from a folder `<home>/.runvil/runtime/llama-cpu-<16 hex digits>` holding links (copies where linking fails) of the model server program and every shared library beside it (`.dll`, `.dylib`, or a name containing `.so`) except the graphics ones (names starting `ggml-` or `libggml-` followed by `cann`, `cuda`, `hip`, `metal`, `musa`, `opencl`, `sycl`, `virtgpu` or `vulkan`, any letter case: llama.cpp's own library names), plus the owner file `runvil-gateway-owner.pid` holding the Gateway's process id. Without a processor library (`ggml-cpu*` or `libggml-cpu*`) the folder is removed and no replay is made. The replay uses the load's options, less "every layer on the card" and any offload plan (S-12), plus `--gpu-layers 0 --fit off --device none`; then `--no-mmproj-offload` with a projector (no replay when the program's help is read and does not list it); then, when the start opens a separate helper model (`--model-draft`, `-md`, `--spec-draft-model`), the first of `--spec-draft-ngl`, `-ngld`, `--gpu-layers-draft`, `--n-gpu-layers-draft` that the help lists (`--gpu-layers-draft` when the help cannot be read; no replay when it lists none) with `0 --device-draft none`. S-11.12's Windows defaults are not used. The folder is removed when that model server stops (retried for 3 seconds while Windows holds the files), when the replay fails, and at start-up as S-1.16 says; the owner file is always removed last. A retry on the processor always makes a new copy, never reusing one being removed.
+**Inputs.** The install's folder; the load's options; the program's help (S-11.13).
+**Outputs.** A processor-only copy and the replay's start.
+**Errors.** No copy can be made: no replay (the load fails with the start's own error).
+**Related.** S-1.16, S-11.12, S-11.13, S-12, S-13.37.
+
+### S-13.39 Processor fallback: kept for the model, then forgotten
+
+**Status:** built, tested with the fake server only
+**What it does.** A model running on the processor after a crash (`vulkan_startup_crash`) starts on the processor straight away when it is started again without being unloaded: a restart after its model server died (S-1.17) and a reload by the load route (changed settings or `reload`), while the build may still fall back and the placement is still automatic or `gpu_layers` 0. The other reasons are decided again at each start. Unloading (the unload routes, making room, idle unload, a change of cards) forgets it, so the next load tries the card again; so does a failed load, including one refused or failing before any model server starts.
+**Inputs.** The model's state.
+**Outputs.** Starts on the processor, or on the card again.
+**Errors.** The copy cannot be made again: 502 `model_load_failed`, `The earlier processor fallback could not be set up again; reinstall the Gateway's llama.cpp (runvil-gateway --install-llama-cpp) to repair it.`, and the kept reason is forgotten.
+**Related.** S-1.17, S-10.5, S-10.8, S-10.14, S-13.37, S-13.38.
+
+### S-13.40 Processor fallback: what is reported
+
+**Status:** built, tested with the fake server only
+**What it does.** The load report (S-10.25: the load route's answer and the model's entry in `/admin/status`) has `cpu_fallback`: `vulkan_startup_crash`, `vulkan_startup_stall`, `vulkan_no_device`, or `null` (also while the model is not running). On the processor, `fit` is `null` and the model holds no card memory for other loads (S-12.32, S-12.37); `memory_warning`, `context` and `fit_retries` stay as the load made them. The fallback is logged at warning level.
+**Inputs.** None.
+**Outputs.** `cpu_fallback`.
+**Errors.** None.
+**Related.** S-10.5, S-10.25, S-12.32, S-12.37.
