@@ -428,7 +428,7 @@ While an apply runs, the progress summary is busy with the text `applying settin
 ### S-2.11 Settings changed only by editing `gateway.toml`
 
 **Status:** planned, not yet built
-**What it does.** Six settings can be changed only by editing the file by hand: `[server] bind`, `[server] api_key`, `[server] trust_loopback`, `[local] cache_dir` (which places the program's llama.cpp folder), `[local] llama_server_path` and `[hf] base_url`. The models folder, `[local] models_dir`, is not one of them: it is staged and applied like any other setting (S-2.23). Every program holding the key may stage edits, so otherwise any of them could open access without a key, make the Gateway run another program (a model server placed in a new folder), or send the Hugging Face token to another address. These settings show `changeable: false` (S-2.6); a staged edit that leaves them as they are on disk is accepted. Hand edits take effect at the next start.
+**What it does.** Six settings can be changed only by editing the file by hand: `[server] bind`, `[server] api_key`, `[server] trust_loopback`, `[local] cache_dir` (which places the program's llama.cpp folder), `[local] llama_server_path` and `[hf] base_url`. A model's `env` table is also hand-edit only (S-11.24), since it can set the model server's own address and key. The models folder, `[local] models_dir`, is not one of them: it is staged and applied like any other setting (S-2.23). Every program holding the key may stage edits, so otherwise any of them could open access without a key, make the Gateway run another program (a model server placed in a new folder), or send the Hugging Face token to another address. These settings show `changeable: false` (S-2.6); a staged edit that leaves them as they are on disk is accepted. Hand edits take effect at the next start.
 **Inputs.** `gateway.toml`.
 **Outputs.** None of its own.
 **Errors.** A staged edit that changes one: 422 `config_write_rejected` (S-2.7).
@@ -3225,3 +3225,319 @@ The messages are those of the entries named. On the Anthropic routes these come 
 **Outputs.** The download made with that token.
 **Errors.** A token Hugging Face refuses: as S-18 says.
 **Related.** S-3.8, S-10.5, S-18.
+
+## 11. Load settings and model server options
+
+This section covers each local model's load settings: the keys of its `[[local_model]]` entry and the fields of the load route, their checks, and the options and environment they give the model server. It also covers asking the installed model server which options it knows, extra options and their checks, a chat template given at load and its check, the model server's start-up defaults, GPU layers per load, and the context size used when none is given. Memory estimates and automatic fitting are section 12's, helper models and adapters 15's, and picture and audio projector files 14's.
+
+### S-11.1 The load settings and where they are set
+
+**Status:** built, tested with the fake server only
+**What it does.** A local model's load settings are keys of its `[[local_model]]` entry (S-2.26), changed by staging and applying an edit (S-2.7, S-2.9). Some of them may also be given in a call to `POST /admin/load-model` (S-10.5), with the same names; what a call gives is kept for the model's later loads as S-10.6 says. A changed setting takes effect at the model's next load; until then a running model shows `reload_required` (S-10.7).
+
+| Key | Value | Left out | Load route | Described in |
+|---|---|---|---|---|
+| `context` | Context size in tokens, 1 to 1,048,576 | Picked by the Gateway | no | S-11.4 |
+| `parallel` | Request slots, 1 to 64 | The model server's own number | no | S-11.5 |
+| `gpu_layers` | `"auto"`, or a whole number from -1 to 2147483647 | `"auto"` | yes | S-11.6, S-11.7 |
+| `flash_attention` | `true` or `false` | `true` | no | S-11.8 |
+| `cache_type_k`, `cache_type_v` | Memory format of the conversation memory's keys and values | The model server's own (`f16`) | yes | S-11.8 |
+| `n_batch` | Batch size, 1 to 65536 | The model server's own | yes | S-11.9 |
+| `n_ubatch` | Micro-batch size, 1 to 65536 | The model server's own | yes | S-11.9 |
+| `ctx_checkpoints` | Conversation checkpoints, 0 (off) to 256 | The model server's own | yes | S-11.9 |
+| `cache_ram` | Prompt cache size in MiB, -1 (no limit), 0 (off) or up to 1048576 | The model server's own | yes | S-11.9 |
+| `memory_mapping` | `auto`, `none`, `mmap`, `mlock`, `mmap-mlock` or `direct-io` | `auto` | yes | S-11.10 |
+| `chat_template` | A chat template as text | The model's own template | yes | S-11.18 |
+| `chat_template_file` | A chat template file on this computer | The model's own template | no | S-11.19 |
+| `n_predict` | Longest reply the model server writes, -1 (no limit) to 2147483647 | Not passed | no | S-11.25 |
+| `extra_args` | Extra model server options, a list of text | `[]` | no | S-11.3, S-11.15, S-11.16 |
+| `env` | Extra environment variables, a table of text | `{}` | no | S-11.23, S-11.24 |
+| `reasoning_budget`, `reasoning_budget_message` | Thinking budget | No limit | no | S-6 |
+| `n_cpu_moe`, `gpus`, `tensor_split` | Experts kept in the computer's memory; graphics cards | None | yes | S-12 |
+| `adapters`, `[local_model.speculative]` | Adapters; helper-model decoding | None | as S-15 says | S-15 |
+| `images`, `[local_model.multimodal_projector]` | Pictures and audio | As S-14 says | as S-14 says | S-14 |
+
+The entry's other keys are not load settings: `name` and `source` (S-9, S-18, S-19), `kind`, `description`, `thinking`, `max_output`, `parallel_tool_calls` (S-9), the sampling defaults (S-6), `sha256` (S-18), `vram_gb` and `dominion` (S-11.25). The load route takes only the settings marked "yes" (and those its section allows); any other field in its body is ignored (S-10.5). `"auto"` for `gpu_layers` is the same as leaving it out.
+**Inputs.** `[[local_model]]` entries; load route calls.
+**Outputs.** The settings each load uses; `load_settings` in the model's details (S-9.17).
+**Errors.** The checks of S-11.2.
+**Related.** S-2.7, S-2.9, S-2.26, S-6, S-9.17, S-10.5, S-10.6, S-10.7, S-12, S-14, S-15.
+
+### S-11.2 Checks on load setting values
+
+**Status:** built, tested with the fake server only
+**What it does.** Each load setting's value is checked wherever it is given: in `gateway.toml` at start-up, in a staged edit and again at apply (S-2.4), and in a load route call before anything is stopped or loaded. Every problem is reported, not only the first. The messages:
+- a whole number out of its range (S-11.1): `` `<key>` must be a whole number from <low> to <high> ``;
+- `true` or `false` where a number belongs: `` `<key>`: Expected a number, got a boolean. ``;
+- `cache_type_k` or `cache_type_v` not text: `` `<key>` must be a string ``. Text that is not one of `f16`, `bf16`, `q8_0`, `q4_0`, `q4_1`, `q5_0`, `q5_1`, `iq4_nl` or `f32` (surrounding spaces removed, any letter case) is accepted but not passed to the model server;
+- `memory_mapping` not one of its values (surrounding spaces removed, any letter case): `` `memory_mapping` must be one of auto, none, mmap, mlock, mmap-mlock, direct-io ``;
+- `gpu_layers` neither `"auto"` nor a whole number in its range: `` `gpu_layers` must be "auto" or a whole number from -1 to 2147483647 ``;
+- `flash_attention` not `true` or `false`: `` `flash_attention` must be true or false ``;
+- `chat_template`: S-11.18; `chat_template_file`: S-11.19; `extra_args`: S-11.15, S-11.16; `env`: S-11.23.
+The other sections' settings have their own checks (S-6, S-12, S-14, S-15).
+**Inputs.** The values.
+**Outputs.** Accepted settings, or the problems.
+**Errors.** In the configuration: a problem of S-2.4, written `local_model "<name>": <message>` (start-up stops, or 422 `config_write_rejected` when staging or applying). On the load route: 400, type `invalid_request_error`, code `invalid_load_settings`, the messages joined by `; `, and nothing is stopped, loaded or remembered (S-10.6, S-10.28).
+**Related.** S-2.4, S-2.7, S-2.9, S-10.5, S-10.6, S-10.28.
+
+### S-11.3 How the load settings reach the model server
+
+**Status:** built and tested with a real model
+**What it does.** A model server's command line is the Gateway's fixed start (S-1.7), then the options this section and sections 6, 12, 14 and 15 give for the load, then the model's `extra_args`, last. The model server takes the last of an option given twice, so an option in `extra_args` always wins over the Gateway's own, except where S-11.10 takes options out of `extra_args`. Where the Gateway itself gives an option twice (section 12's plan after the default `--fit on`), the later one counts. Each option the Gateway adds for a setting is left out when `extra_args` already set it, as each entry says. An option that depends on the model server build is given only when the build has it, as read from its help (S-11.13). Two sets of load settings that would start the model server with the same command line and environment count as the same (they do not set `reload_required` or start a model again, S-10.7).
+**Inputs.** The load settings in effect (S-10.6); the model server build (S-11.13).
+**Outputs.** The model server's command line and environment.
+**Errors.** The model server refusing an option: S-11.17.
+**Related.** S-1.7, S-6, S-10.6, S-10.7, S-11.10, S-11.13, S-11.17, S-12, S-14, S-15.
+
+### S-11.4 The context size, and when none is given
+
+**Status:** built and tested with a real model
+**What it does.** With `context` set, the model server is started with `-c <context>`; a context set this way is never shortened (S-12). `context` may be left out of a `[[local_model]]` entry (the existing format requires it, C-12.3; here it is optional): the Gateway then picks the size itself by section 12's fitting, the largest that fits on the graphics card within the model's own context; when no plan is made (layers set by hand, S-11.6; no card to measure; a header that cannot be read; S-12), no `-c` is passed and the model server uses its own. `-c` or `--ctx-size` in `extra_args` counts as a set context. A model found on disk that has no `[[local_model]]` entry loads with a context of 8,192 tokens, as a set context (S-19). Whatever was picked, `GET /v1/models` reports the model's `context` as a whole number above 0 (C-5.1, S-9).
+**Inputs.** `context`; `extra_args`; section 12's plan.
+**Outputs.** The `-c` option, or none.
+**Errors.** As S-11.2.
+**Related.** C-5.1, C-5.2, C-12.3, S-9, S-10.25, S-11.6, S-12, S-19.
+
+### S-11.5 Request slots: `parallel`
+
+**Status:** built and tested with a real model
+**What it does.** With `parallel` set, the model server is started with `--parallel <n>`, and the model takes that many requests at once (S-8). Left out, no `--parallel` is passed and the model server chooses (4 slots sharing one memory pool on current builds); the number it reports is used (S-8). `-np`, `--parallel` and `--n-parallel` may not be given in a checked `extra_args` list (S-11.15).
+**Inputs.** `parallel`.
+**Outputs.** The `--parallel` option, or none.
+**Errors.** As S-11.2.
+**Related.** S-8, S-11.15, S-12.
+
+### S-11.6 GPU layers in a model's entry
+
+**Status:** built, tested with the fake server only
+**What it does.** `gpu_layers` in a `[[local_model]]` entry says how much of the model goes on the graphics card for loads that use the entry's value (S-11.7 says which):
+- `"auto"`, or left out: section 12's fitting places the model (its plan, or `--fit on` when no plan is made).
+- A whole number from 1 up: layers chosen by hand: `--n-gpu-layers <n> --fit off`, with no plan and no fitting (S-12).
+- `0`, the processor only: `--n-gpu-layers 0 --fit off`, and `CUDA_VISIBLE_DEVICES=-1` in the model server's environment unless the model's `env` sets that variable, so no NVIDIA card is used.
+- `-1`: S-10.29.
+`-ngl`, `--gpu-layers`, `--n-gpu-layers`, `--fit` or `-fit` in `extra_args` also count as layers chosen by hand (S-12).
+**Inputs.** `gpu_layers`; `env`; `extra_args`.
+**Outputs.** The layer options and environment.
+**Errors.** As S-11.2.
+**Related.** S-10.29, S-11.7, S-11.23, S-12.
+
+### S-11.7 GPU layers per load: the load route decides its own
+
+**Status:** built and tested with a real model
+**What it does.** Every call to `POST /admin/load-model` decides the model's GPU layers for that load, whatever the entry's `gpu_layers` says: `gpu_layers` a whole number from 0 up gives those layers as in S-11.6 (with `n_cpu_moe` applying, S-12); `"auto"`, `null`, or left out, gives section 12's fitting (with no `n_cpu_moe`); `-1` gives S-10.29. This holds for a call that gives no other load setting too: such a call sets the layers and leaves the other remembered settings as they were (S-10.6). The call's choice is kept for the model's later loads and put back if the call fails, as S-10.6 says, so a plain call to a running model whose layers came from its entry starts it again with fitting. Loads started by a request or by the start-up profile use the kept choice of the last successful call, else the entry's `gpu_layers` (S-11.6). On the load route `gpu_layers` is read as a whole number when it is a JSON whole number, a number with no fraction (`7.0`), or text holding one: spaces around it, a leading `+` or `-`, `_` only between digits, and a `.` followed only by zeros (`" 7 "`, `"7.00"`, `"1_000"`); a fraction, other text, or a number beyond 64 bits is refused.
+**Inputs.** The call's `gpu_layers`.
+**Outputs.** The load's layers.
+**Errors.** As S-11.2: 400 `invalid_load_settings`, `` `gpu_layers` must be "auto" or a whole number from -1 to 2147483647 ``, or `` `gpu_layers`: Expected a number, got a boolean. ``
+**Related.** S-10.5, S-10.6, S-10.29, S-11.2, S-11.6, S-12.
+
+### S-11.8 Flash attention and the conversation memory's format
+
+**Status:** built and tested with a real model
+**What it does.**
+- **Flash attention:** the model server is started with `--flash-attn on` (a bare `--flash-attn` when its help shows the option takes no value) when its build has the option, unless `extra_args` set `-fa` or `--flash-attn`. Section 12's out-of-memory retries may turn it off. `flash_attention = false`: S-11.25.
+- **Memory formats:** `cache_type_k` (surrounding spaces removed, lower case, one of the formats of S-11.2) gives `--cache-type-k <it>` unless `extra_args` set `-ctk` or `--cache-type-k`; `cache_type_v` likewise gives `--cache-type-v <it>` unless they set `-ctv` or `--cache-type-v`. When flash attention is off (the build has none, `extra_args` or `flash_attention = false` turn it off, or a retry did), a quantized value format (anything but `f16`, `bf16` and `f32`) is given as `f16`, which llama.cpp needs. The Settings page sets both to the same format. Section 12's estimates count them.
+**Inputs.** `cache_type_k`, `cache_type_v`, `flash_attention`; `extra_args`; the build's help.
+**Outputs.** The options above.
+**Errors.** As S-11.2.
+**Related.** S-11.2, S-11.13, S-11.25, S-12.
+
+### S-11.9 Batch sizes, checkpoints and the prompt cache
+
+**Status:** built, tested with the fake server only
+**What it does.**
+- `n_batch`: `--batch-size <the largest of n_batch, 2 and the model's request slots>` (the model server stops below 2 or below its slots).
+- `n_ubatch`: `--ubatch-size <n>`.
+- `ctx_checkpoints`: `--ctx-checkpoints <n>`, or `--swa-checkpoints <n>` on a build that has only that older name; left out, with an information line in the log, on a build that has neither.
+- `cache_ram`: `--cache-ram <n>` when the build has the option; else left out with an information line.
+Section 12's estimates count the micro-batch size; the batch size does not change an estimate.
+**Inputs.** Those settings; the build's help.
+**Outputs.** The options above.
+**Errors.** As S-11.2.
+**Related.** S-11.2, S-11.12, S-11.13, S-12.
+
+### S-11.10 Keeping a model in the computer's memory
+
+**Status:** built, tested with the fake server only
+**What it does.** `[local] pin_in_memory`, `[local] reserve_ram` (S-2.23) and the model's `memory_mapping` decide how the model file is held in memory, in this order:
+- **`pin_in_memory = true` and `reserve_ram = true`:** `--mlock`, `--no-mmap`, `--mmap`, `--direct-io`, `-dio`, `--no-direct-io`, and `--load-mode` or `-lm` with its value, are taken out of `extra_args`. Then, unless the model is wholly on a card of its own (S-11.12; it is then kept by never being unloaded for idleness, S-10.17), `--load-mode mmap+mlock` when the build's help lists `--load-mode`, else `--mlock` when the help was read, else nothing. `memory_mapping` is not used.
+- **`reserve_ram = false`** (whatever `pin_in_memory` says): `--mlock`, `--no-mmap`, `--no-direct-io`, and `--load-mode` or `-lm` with `none`, `mlock` or `mmap+mlock`, are taken out of `extra_args`, and a `memory_mapping` of `none`, `mlock` or `mmap-mlock` is not used. On Windows, for a model wholly on a card of its own on a build listing `--load-mode`: `--load-mode dio`. Otherwise `memory_mapping` applies as below.
+- **Otherwise, `memory_mapping`:** `auto` gives nothing; any other value gives `--load-mode <value>`, with `mmap-mlock` written `mmap+mlock` and `direct-io` written `dio`, when the build's help lists `--load-mode` or could not be read; on a build without it, `none` gives `--no-mmap`, `mlock` gives `--no-mmap --mlock`, `mmap-mlock` gives `--mlock`, and `mmap` and `direct-io` give nothing.
+- **Environment:** while `pin_in_memory` is `true` or `reserve_ram` is `false`, the variables `LLAMA_ARG_MLOCK`, `LLAMA_ARG_MMAP`, `LLAMA_ARG_NO_MMAP`, `LLAMA_ARG_LOAD_MODE`, `LLAMA_ARG_DIO` and `LLAMA_ARG_DIRECT_IO` inherited from the Gateway's own environment are removed from the model server's (the model's `env` still sets them, S-11.23).
+**Inputs.** `[local] pin_in_memory`, `[local] reserve_ram`; `memory_mapping`; `extra_args`; the build's help.
+**Outputs.** The options and environment above.
+**Errors.** As S-11.2.
+**Related.** S-2.23, S-10.17, S-11.2, S-11.12, S-11.13, S-11.23.
+
+### S-11.11 The model server's start-up defaults
+
+**Status:** built and tested with a real model
+**What it does.** Every model server is also started with `--metrics` (its statistics, S-4, S-21), unless `extra_args` have `--metrics` or `--no-metrics`, and with these, each only when the build's help was read and lists the option:
+- `--no-context-shift`, unless `extra_args` have `--context-shift` or `--no-context-shift`: a full context is an error instead of the start of the conversation being dropped quietly;
+- `--slot-save-path <home>/.runvil/runtime/llama-slots` (as an absolute path; the folder is created before the start, readable by its owner only on Linux and macOS), the folder saved conversations go to (S-10.18), except on Windows when that path is not plain ASCII. `--slot-save-path` may not be given in a checked `extra_args` list (S-11.15), so the folder cannot be moved.
+`--jinja` is always given (S-1.7).
+**Inputs.** The build's help; `extra_args`.
+**Outputs.** The options above.
+**Errors.** None of its own.
+**Related.** S-1.7, S-4, S-10.18, S-11.13, S-11.15, S-21.
+
+### S-11.12 Defaults on Windows for a model wholly on a card of its own
+
+**Status:** built, tested with the fake server only
+**What it does.** A model is **wholly on a card of its own** when, at this try of its start, section 12's plan put every layer on the graphics card (a retry has not undone it), every card it uses reports that it does not share the computer's memory, and `extra_args` do not name `--device` or `-dev`. On Windows such a model is also started with `--threads 2` (unless `extra_args` set `-t` or `--threads`), and with `cache_ram` 0 and `ctx_checkpoints` 0 (passed as S-11.9 says) when its load settings and `extra_args` do not set them. Not for layers chosen by hand, cards sharing the computer's memory (built-in graphics), or other systems.
+**Inputs.** Section 12's plan; the cards; `extra_args`.
+**Outputs.** The options above.
+**Errors.** None of its own.
+**Related.** S-11.9, S-11.10, S-12.
+
+### S-11.13 What the installed model server accepts
+
+**Status:** built and tested with a real model
+**What it does.** The Gateway learns which options the model server program accepts by running it with `--help` (10-second limit) and reading the answer, once per program file (its path, change time and size), again when the file changes. An option counts when it is named in the option column of a line beginning with `-`. When the help cannot be read, the options of S-11.8 and S-11.9 and `memory_mapping`'s `--load-mode` (S-11.10) are given as if the build had them, while the locking of `pin_in_memory` (S-11.10) and the defaults of S-11.11 (`--metrics` aside) and S-11.12 are not given. The same reading feeds `GET /admin/llama/options` (S-11.14).
+**Inputs.** The model server program (S-13).
+**Outputs.** The options it accepts.
+**Errors.** None reported: an unreadable help is treated as above.
+**Related.** S-11.8 to S-11.12, S-11.14, S-13.
+
+### S-11.14 Options this model server accepts: `GET /admin/llama/options`
+
+**Status:** built and tested with a real model
+**What it does.** Lists the options the model server in use accepts, for an editor of extra options. Reachable from this computer only, with the key or the sign-in cookie (S-3.4, S-3.6). It never fails because of the model server.
+**Inputs.** Query parameter `managed_only` (`true`, `false`, `1`, `0`, `yes`, `no`, `on`, `off`; default `false`).
+**Outputs.** 200 `{"flags", "managed", "switch_flags", "max_bytes", "windows_command_budget", "default_parallel_slots", "parallel_slots_clamped", "probe_ok"}`:
+- `flags`: every option name (each alias apart, `-c` and `--ctx-size` alike) with its description, from the help (S-11.13). An option's block starts at a line beginning with `-`; its names are the leading words that look like `-x` or `--long-name` (a letter first), separated by commas and spaces, up to the first other word; the description is the rest of that line after the names and any value placeholder, joined with the block's following indented lines by single spaces, up to a blank line or the next block. Blocks whose description says "argument has been removed" are left out; lines such as `----- common params -----` name nothing.
+- `switch_flags`: the names in `flags` that take no value (the first word after the last name is a value placeholder only when exactly one space separates them).
+- `managed`: the options a checked `extra_args` list may not hold (S-11.15), sorted.
+- `max_bytes`: 24576 on Windows, else 32768. `windows_command_budget`: 24575 on Windows, else 0.
+- `default_parallel_slots`: the model server's own number of slots when `parallel` is not set, 4; 1 when the help does not list `--kv-unified`, and then `parallel_slots_clamped` is `true`.
+- `probe_ok`: whether the help was read. When it was not (no model server, a program that prints none, a time-out), `flags` and `switch_flags` are empty and `parallel_slots_clamped` is `false`, so a caller says "unverified", not "unknown". With `managed_only=true` the model server is not asked: `flags` is empty and `probe_ok` is `false`.
+**Errors.** A `managed_only` that is not one of its values: 400 `malformed_request`. A keyless request: 401 (S-3.2). Another computer: 403 (S-3.4).
+**Related.** S-3.2, S-3.4, S-3.6, S-11.13, S-11.15.
+
+### S-11.15 Checks on extra options
+
+**Status:** built, tested with the fake server only
+**What it does.** A checked `extra_args` list (S-11.16 says which lists are checked) is refused at its first problem, in this order:
+1. More than 256 items: `too many extra llama-server args (limit 256 tokens)`; more than `max_bytes` (S-11.14) in UTF-8: `extra llama-server args are too large (limit <n> bytes)`.
+2. Walking the list, where an item is an option when it starts with `-`, is not just `-` or `--`, and is not a number (a second character that is a digit or `.`); its name is the part before any `=`, with `_` read as `-` in `--` names, and `-np` followed by digits read as `-np`:
+   - a NUL or a control character other than tab and line feed: `extra llama-server args cannot contain control characters`;
+   - an option the Gateway manages: `llama-server flag '<option>' is managed by the Gateway and cannot be passed as an extra arg` (for `-np`, `--parallel` and `--n-parallel`, followed by `; set parallel instead`). These are: the model and slots (`-np`, `--parallel`, `--n-parallel`, `-m`, `--model`, `-a`, `--alias`, `-mu`, `--model-url`, `-dr`, `--docker-repo`, `-hf`, `-hfr`, `--hf-repo`, `-hff`, `--hf-file`, `-hfv`, `-hfrv`, `--hf-repo-v`, `-hffv`, `--hf-file-v`, `-hft`, `--hf-token`, `-mmu`, `--mmproj-url`); network and keys (`--host`, `--port`, `--path`, `--api-prefix`, `--reuse-port`, `--api-key`, `--api-key-file`, `--ssl-key-file`, `--ssl-cert-file`); the model server's own web page (`--webui`, `--no-webui`, `--ui`, `--no-ui`, `--ui-config`, `--webui-config`, `--ui-config-file`, `--webui-config-file`, `--ui-mcp-proxy`, `--webui-mcp-proxy`, `--no-ui-mcp-proxy`, `--no-webui-mcp-proxy`); router mode (`--models-dir`, `--models-preset`, `--models-max`, `--models-autoload`, `--no-models-autoload`); model type and tools (`--embedding`, `--embeddings`, `--rerank`, `--reranking`, `--pooling`, `--tools`, `-ag`, `--agent`, `-no-ag`, `--no-agent`, `--tools-runtime`, `--mcp-servers-config`, `--mcp-servers-json`); cross-site access (`--cors-origins`, `--cors-headers`, `--cors-methods`, `--cors-credentials`, `--no-cors-credentials`); files the model server writes (`--media-path`, `--log-file`, `--log-disable`, `--slot-save-path`); and options that only print and exit (`-h`, `--help`, `--usage`, `--version`, `--list-devices`, `-cl`, `--cache-list`, `--completion-bash`);
+   - a value with no option before it: `extra llama-server args cannot contain a bare value ('<its first 64 characters>'); every value must follow its flag`;
+   - spaces around an option: `llama-server does not accept the spaces around '<item>': write it as '<option>'`;
+   - `--option=value`: `llama-server does not read an attached value: write '<option>' and '<value, first 32 characters>' as two separate arguments, not '<item, first 64 characters>'`.
+3. Each option may be followed by one value, except `--control-vector-layer-range`, which must be followed by two: `llama-server flag '--control-vector-layer-range' takes two values` (also when the list ends after one).
+4. On Windows: the list's length as one Windows command line (each item quoted the Windows way: in quotes when it has a space or tab or is empty, a quote preceded by a backslash, backslashes before a quote or the closing quote doubled), counted in characters, above 24575: `extra llama-server args are too long for a Windows command line (<n> characters after quoting, limit 24575)`.
+5. Values the Gateway reads, each at its last use (the one the model server takes): `-c` or `--ctx-size` missing or not a whole number: `llama-server flag '<option>' requires an integer value`, negative: `... requires a non-negative integer value`; `-ngl`, `--gpu-layers` or `--n-gpu-layers` not `auto`, `all` or a whole number: `llama-server GPU layers flag requires an integer value, auto, or all`, below -1: `... requires an integer value of at least -1`; `-ts` or `--tensor-split` with S-12's messages; `--reasoning-budget` with S-6's messages.
+6. **Files on other computers and in other apps' folders:** for `-mm`, `--mmproj`, `--spec-draft-model`, `-md`, `--model-draft`, `-mv`, `--model-vocoder`, `--lora`, `--lora-scaled`, `--control-vector`, `--control-vector-scaled`, `--chat-template-file`, `--grammar-file`, `-jf`, `--json-schema-file`, `-lcs`, `--lookup-cache-static`, `-lcd`, `--lookup-cache-dynamic`, `--log-prompts-dir` and `--video-ffmpeg-dir`, a value any of whose `,`-separated parts is a network or device path (S-2.18): `llama-server flag '<option>' names a network or device path ('<value, first 64 characters>'); only files on this computer's drives may be given (Windows would contact the computer it names)`; inside another app's private folder (S-2.19): `llama-server flag '<option>' names a file inside another app's private folder, which the Gateway never reads or writes`. These options are otherwise accepted (as are `--rpc`, `-hfd` and `-hfrd`, whose values are addresses or repositories), so a key holder may name a file on this computer.
+An option the model server does not know is not refused here; S-11.17 explains it if the model server refuses it.
+**Inputs.** An `extra_args` list.
+**Outputs.** The list accepted, or the first problem.
+**Errors.** As S-11.2 (a problem of S-2.4 when staging, `local_model "<name>": <message>`).
+**Related.** S-2.4, S-2.18, S-2.19, S-6, S-11.2, S-11.14, S-11.16, S-11.17, S-12.
+
+### S-11.16 Which `extra_args` lists are checked
+
+**Status:** planned, not yet built
+**What it does.** Every program holding the key may stage edits (S-2.11), so an `extra_args` list that a staged edit adds or changes, compared with `gateway.toml` as it is on disk now (a new entry's list included), gets every check of S-11.15. A list written by hand in `gateway.toml` is the owner's: at start-up, and while a staged edit leaves it as it is, it gets only step 6 of S-11.15 (files on other computers and in other apps' private folders), applied also to the `--option=value` form; options the Gateway manages may stay in it (for example `--embeddings`, S-9.16). The load route takes no `extra_args` (S-11.1).
+**Inputs.** The staged edit; `gateway.toml` on disk.
+**Outputs.** Which checks apply.
+**Errors.** As S-11.15.
+**Related.** S-2.4, S-2.7, S-2.11, S-9.16, S-11.15.
+
+### S-11.17 The model server refusing an option at start
+
+**Status:** built and tested with a real model
+**What it does.** When a model server exits while starting and its output holds `error: invalid argument: <arg>`, the load fails with `llama-server does not recognise the argument '<arg>'. Check it in this model's extra arguments, or reinstall llama.cpp if you did not set it.` When it holds `error while handling argument "<arg>": <why>`, with `llama-server rejected the value for '<arg>': <why>. Fix it in the extra arguments for this model.`, where a `<why>` naming `stoi`, `stof`, `stod`, `stol`, `stoul`, `stoull` or `invalid_argument` becomes `the value is not a number`. Either message is followed by `Last output:` and the model server's last lines, and the load fails as other load failures do (502 `model_load_failed`, S-10.28). Other start failures are unchanged (section 12's out-of-memory retries still see them).
+**Inputs.** The model server's output while starting.
+**Outputs.** The failure message.
+**Errors.** As S-10.28.
+**Related.** S-1.10, S-10.28, S-11.15, S-12.
+
+### S-11.18 A chat template given as text: `chat_template`
+
+**Status:** built and tested with a real model
+**What it does.** `chat_template` is a chat template used in place of the model's own. It may be set in the entry or given by a load route call (kept as S-10.6 says).
+- **Checks:** blank or only spaces: not set (the model's own template is used); not text: `` `chat_template` must be a string ``; above 524,288 bytes in UTF-8: `Chat template exceeds the 524288-byte limit.` The template's contents are checked by S-11.20, when S-11.21 says.
+- **At launch:** unless `extra_args` name `--chat-template` or `--chat-template-file` (those win), the text is written to `<home>/.runvil/runtime/chat-templates/override-<name>-<h>.jinja`, where `<name>` is the model's name with every character other than letters, digits, `-` and `.` made `_`, and `<h>` the first 8 hexadecimal digits of the SHA-256 of the name; the file is rewritten only when its text changed, and passed as `--chat-template-file <that path>`. It takes the place of `chat_template_file` (S-11.19) and of the corrected Gemma 4 template (S-6). If the file cannot be written, a warning is logged and the model starts with its own template.
+- **Reload:** a model running with another template (or none) shows `reload_required` and is started again by the next load route call (S-10.7).
+- **When the model stops** (unload, making room, idle unload, a crash, the Gateway stopping), that file is deleted; never a file the settings name.
+**Inputs.** `chat_template`.
+**Outputs.** The template file and the option.
+**Errors.** As S-11.2; content: S-11.21.
+**Related.** S-5.12, S-6, S-10.6, S-10.7, S-11.19 to S-11.21.
+
+### S-11.19 A chat template file: `chat_template_file`
+
+**Status:** planned, not yet built
+**What it does.** `chat_template_file`, the existing format's key (C-12.3), names a chat template file on this computer. Unless `extra_args` name `--chat-template` or `--chat-template-file`, or `chat_template` is set (S-11.18), the model server is started with `--chat-template-file <the path as written>`, in place of the corrected Gemma 4 template (S-6). The file is read by the model server itself; its contents are not checked by S-11.20, and the Gateway never writes or deletes it. Blank means not set. A value starting `builtin:` (the existing Gateway's names for its bundled template families) is accepted and has no effect; a log line at start-up says so once for each model. A changed value shows `reload_required` until the next load (S-10.7).
+**Inputs.** `chat_template_file`.
+**Outputs.** The option.
+**Errors.** Not text: `` `chat_template_file` must be a string ``; a path on another computer or a device (S-2.18) or in another app's private folder (S-2.19): their messages. Each is a problem of S-2.4. A file that does not exist fails the load when the model server cannot read it (S-10.28).
+**Related.** C-12.3, S-2.18, S-2.19, S-5.12, S-6, S-10.7, S-11.18.
+
+### S-11.20 The chat template check
+
+**Status:** built, tested with the fake server only
+**What it does.** Decides whether a chat template given as text can be used, without running it. A blank template passes. Otherwise:
+1. `{% generation %}` and `{% endgeneration %}` (with `-` or `+` whitespace marks) are read as a block, since both Jinja and llama.cpp's template engine accept them.
+2. The template is parsed as Jinja, with loop controls and macros. A parse error gives `Line <n>: syntax error: <the parser's description of the problem>`, for example `Line 3: syntax error: unknown statement endif`; `<n>` counts from 1. Any character may appear: a curly quote (`‘`, `’`) or other text outside plain ASCII inside a tag gives a syntax error with its line, never a dropped connection.
+3. A `with`, `autoescape`, `do`, `block`, `extends`, `include`, `import`, `from` or `raw` statement anywhere gives `Line <n>: '<statement>' can't be used: llama-server's template engine doesn't support it (only set, if, for, macro, call, filter, break, continue, and generation).` (the first one found). llama.cpp's own engine (`common/jinja/` in https://github.com/ggml-org/llama.cpp) knows only those nine statements and stops on any other after the model's weights have been read; this check catches them first. Text, comments and strings that only mention these words pass.
+Not caught: unknown filters or tests, and `break` outside a loop. A template of the largest allowed size made of 20,000 tags is checked within 3 seconds, and checking never holds up other requests.
+**Inputs.** A template.
+**Outputs.** Pass, or `Line <n>: ...`.
+**Errors.** None of its own; its users answer as S-11.21 and S-11.22 say.
+**Related.** S-11.18, S-11.21, S-11.22.
+
+### S-11.21 When a chat template is checked
+
+**Status:** built, tested with the fake server only
+**What it does.** A `chat_template` is checked by S-11.20:
+- when a load route call gives one: a template that fails is one of the call's problems (S-11.2), `Chat template can't be used: Line <n>: ...`, and nothing is stopped, loaded or remembered;
+- when a staged edit adds or changes one (compared with `gateway.toml` on disk now): a problem of S-2.4, `local_model "<name>": Chat template can't be used: Line <n>: ...`;
+- before every load (by a request, a load route call or the start-up profile), for the template that load would use (the entry's or the one a call left behind): a template that fails refuses the load before any model is unloaded to make room and before the model server is started.
+A template written by hand in `gateway.toml` does not stop start-up; only its model's loads are refused. Templates named by `--chat-template` or `--chat-template-file` in `extra_args`, by `chat_template_file`, and a model file's own template are not checked (the model server reads them itself).
+**Inputs.** The template; the moment.
+**Outputs.** The load or edit goes on, or is refused.
+**Errors.** Before a load: 400, type `invalid_request_error`, code `invalid_chat_template`, `The chat template given for '<model>' can't be used: Line <n>: ...`; the model's state is unchanged (S-10.28). On the load route: 400 `invalid_load_settings` (S-11.2). Staging: 422 `config_write_rejected` (S-2.7).
+**Related.** S-2.4, S-2.7, S-10.5, S-10.28, S-11.2, S-11.18, S-11.20.
+
+### S-11.22 Checking a template before use: `POST /admin/validate-chat-template`
+
+**Status:** built, tested with the fake server only
+**What it does.** Checks a chat template by S-11.20 for the Settings page, without loading or saving anything. Reachable from any computer with the key or the sign-in cookie (S-3.4, S-3.6).
+**Inputs.** A JSON object `{"template": <text>}`.
+**Outputs.** 200 `{"valid": true, "error": null}` when the template passes, is blank, or `template` is missing or `null`; 200 `{"valid": false, "error": "Line <n>: <message>"}` when it does not.
+**Errors.** The body is not JSON: 400, type `invalid_request_error`, code `malformed_request`; `template` not text: 400 `malformed_request`, `` `template` must be a string ``; above 524,288 bytes: 422, type `invalid_request_error`, code `chat_template_too_large`, `Chat template exceeds the 524288-byte limit.` A keyless request: 401 (S-3.2).
+**Related.** S-3.2, S-3.4, S-3.6, S-11.20, S-20.
+
+### S-11.23 A model's environment: `env`
+
+**Status:** built, tested with the fake server only
+**What it does.** A model server inherits the Gateway's environment, with these changes, later winning: the model server's own key `LLAMA_API_KEY` (S-1.7); the variables other settings remove or add (S-11.10 removes the memory variables; S-12 adds the card choice; S-15 adds helper-model variables); `CUDA_VISIBLE_DEVICES=-1` for the processor only, unless `env` sets it (S-11.6); then each entry of the model's `env`, which replaces a variable of the same name, `LLAMA_API_KEY` included. The Gateway's own key and callers' headers are never put in a model server's environment (S-1.7). A changed `env` shows `reload_required` until the next load (S-10.7).
+**Inputs.** `env`, a table of names to text values.
+**Outputs.** The model server's environment.
+**Errors.** `env` not a table, or a value not text: `` local_model "<name>".env must be a table of text values ``, a problem of S-2.4.
+**Related.** S-1.7, S-10.7, S-11.6, S-11.10, S-11.24, S-12, S-15.
+
+### S-11.24 `env` is changed only by editing `gateway.toml`
+
+**Status:** planned, not yet built
+**What it does.** A model's `env` can set variables the model server reads as its own options (for example its listening address or its key), which the checks of S-11.15 keep out of `extra_args`. So, like the settings of S-2.11, it is changed only by editing `gateway.toml` by hand: a staged edit that adds, changes or removes an entry's `env`, compared with `gateway.toml` on disk now, is refused (a new entry may have none), and `GET /admin/config` shows it with `changeable: false`. Hand edits take effect at the next start. The load route takes no `env` (S-11.1).
+**Inputs.** The staged edit; `gateway.toml` on disk.
+**Outputs.** None of its own.
+**Errors.** 422 `config_write_rejected`, `these settings can only be changed by editing gateway.toml: local_model.<name>.env` (S-2.7).
+**Related.** S-2.6, S-2.7, S-2.11, S-11.15, S-11.23.
+
+### S-11.25 The existing format's other load keys
+
+**Status:** planned, not yet built
+**What it does.** A `[[local_model]]` entry written for the existing Gateway (C-12.3) keeps loading, with its keys read as follows; where its defaults differ, this specification's apply.
+- `flash_attention = false`: `--flash-attn off` (unless `extra_args` set `-fa` or `--flash-attn`), so a quantized value format is given as `f16` (S-11.8). `true` or left out: S-11.8.
+- `cache_type_k` and `cache_type_v` may name different formats; each is passed as S-11.8 says. Left out, neither is passed (the model server's own, `f16`).
+- `n_predict`: other than -1, `--n-predict <n>`, the model server's longest reply. Left out: not passed (a request's own reply length applies, S-4).
+- `gpu_layers`: a number such as `99` means layers chosen by hand (S-11.6); left out means `"auto"`.
+- `parallel` left out means the model server's own number (S-11.5); `context` may be left out (S-11.4).
+- `sha256` is the download's checksum pin (S-18). `vram_gb` and `dominion` are accepted and have no effect here (S-2.5; graphics card memory is planned as section 12 says).
+**Inputs.** Those keys.
+**Outputs.** As above.
+**Errors.** `flash_attention` not `true` or `false`, or `n_predict` out of range: problems of S-2.4 with the messages of S-11.2. `sha256`'s checks: S-18.
+**Related.** C-12.3, S-2.5, S-4, S-11.4 to S-11.6, S-11.8, S-12, S-18.
