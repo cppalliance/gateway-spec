@@ -723,6 +723,27 @@ These need a decision or a check. Each names the repositories involved.
 11. **Version numbering.** Workshop warns when the Gateway's version is below `min_gateway` (0.3.1 today, C-13.3). The new Gateway's first release needs a version at or above the pinned minimum, or Workshop's pin must change.
 12. **Empty key.** The existing Gateway allows a configuration with an empty key ("credential-free"), but `gateway.json` requires a non-empty `api_key` (C-1.2), so such a Gateway could not be discovered. Is an empty key allowed in the new Gateway?
 
+## The owner's answers (2026-11-15)
+
+The owner's priority order: compatibility with every Runvil caller first, then the behavior in `SPEC.md` and Vinnie's wish list (`ENHANCEMENTS.md`); the existing Gateway's own behavior carries no weight where no Runvil program depends on it. The owner's words are in `DECISIONS.md`. Answers to the open questions above:
+
+1. **Harness client tests.** The new Gateway has its own test set that drives the real Harness client (`GatewayChat`, `GatewayBroker`, `fetch_model_catalog`, `GatewaySearch`) against the new Gateway, covering C-4, C-5 and C-6; the crate's own tests are also run unchanged. See `REQUIREMENTS.md`.
+2. **Scope of the existing Gateway's routes with no outside caller (section 15).** Kept: embeddings (C-15.1) and rerank (C-15.2). On the "later" list, not built in the first release: speech output and voices (C-15.3), batch transcription (C-15.4), the cache download (C-15.5) and restart (C-15.6). Live transcription (section 9) is used by Workshop and is kept. C-15.7 (fair queueing by client, dominions) has no caller and no owner's answer yet; it is on the "later" list until the owner says otherwise.
+3. **The Settings page.** `/config/` serves a page built from the owner's own design, with panel mode and the bridge (C-8.1 to C-8.4). The admin routes it calls are the ones `SPEC.md` defines, all under `/admin/`, so Workshop's proxy forwards them. Settings edits are staged, reviewed, then applied; loading and unloading models takes effect at once; saved keys are never shown again (owner's decision 2).
+4. **Existing configuration files.** The new Gateway reads today's `gateway.toml`, `gateway.state.toml` and `.env` (C-12.1 to C-12.3), and its new settings are added to that same file format.
+5. **Raw HTTP probes.** The code's behavior is the contract (C-2.2): `Content-Length` framing and a `/v1/models` body under 64 KiB. Because `/v1/models` lists only the models ready to answer now (owner's decision 8; every model on the computer appears on the Settings page instead), the list stays small.
+6. **`localhost` in the `Host` header.** Admitted (C-1.5).
+7. **Launch locks.** The new Gateway's launch is tested while Workshop holds `gateway.json.lock` (C-3.4); see `REQUIREMENTS.md`.
+8. **Backend error text.** The backend's own error status and text reach the caller, so the Harness client can recognize context overflow, quota and refusals (see `SPEC.md`).
+9. **Guide against code.** Where `runvil-docs` and the code disagree, the behavior Runvil's programs depend on (the code) is the contract.
+10. **Repository move.** Where the new Gateway's releases are published is decided at release time; until then the three places that name `cppalliance/runvil-gateway` (C-13.1, C-14.2) stay as they are.
+11. **Version.** The first release's version is at least 0.3.1; the exact number is decided at release.
+12. **Empty key.** Never allowed: the Gateway always has a non-empty key, generated at first run if none is configured.
+
+**One change to C-10.2 (loopback trust), owner's decision 4.** Programs on this computer that send no key are admitted by default, but only to chat (model rounds), the model list and web search, plus `GET /health` and loading the `/config/` page itself, which the installer smoke test fetches without a key. Every other route needs the key or the Settings page's sign-in cookie (C-8.3). Workshop always sends the key it reads from the discovery file, so it is unaffected; the one exception is a Workshop configured by hand with a loopback `base_url` and no key (C-1.6), which would lose its status bar and profile menu (open for the owner).
+
+**Profiles (C-7, C-12.2), owner's decision 3.** A profile is the set of models loaded at start-up; models can still be loaded and unloaded while the Gateway runs.
+
 ## Dependency table
 
 | ID | Depends on it |
