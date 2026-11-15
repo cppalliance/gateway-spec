@@ -207,7 +207,7 @@ So a `stage` key can never apply a change, write a key, or change anything at on
 
 ### E-1.22 Comments and hand layout survive an apply
 
-**What it does.** When an apply writes `gateway.toml` (S-2.9), everything the edit does not change stays as the owner wrote it: comments, blank lines, the order of sections, keys and entries, and how each value is written (quoting, `${VAR}` references). A changed value keeps the comment on its line; a removed entry or key takes its own comments with it; a new key goes at the end of its section; a new entry goes after the last entry of its kind; a new section goes where S-2.1's order puts it. A first-run file (C-12.1) is written in S-2.1's order.
+**What it does.** The owner's decision (Vinnie's wish list): when an apply writes `gateway.toml` (S-2.9), everything the edit does not change stays as the owner wrote it: comments, blank lines, the order of sections, keys and entries, and how each value is written (quoting, `${VAR}` references). A changed value keeps the comment on its line; a removed entry or key takes its own comments with it; a new key goes at the end of its section; a new entry goes after the last entry of its kind; a new section goes where S-2.1's order puts it. A first-run file (C-12.1) is written in S-2.1's order.
 **Inputs.** The staged edit; `gateway.toml` as on disk.
 **Outputs.** The new `gateway.toml`.
 **Errors.** As S-2.9.
