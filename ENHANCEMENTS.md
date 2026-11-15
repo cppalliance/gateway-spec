@@ -103,7 +103,7 @@ The three layers, built in this order:
 
 ### E-1.10 Connections: more of `/admin/endpoints`
 
-**What it does.** Completes the endpoint routes SPEC.md already has (list, connect or add models, change in place, disconnect: S-16.26 to S-16.28, S-16.36) with reading one connection and changing some of its fields. All of them, old and new, follow E-1.2 and E-1.4 and answer with the revision. The key stays write-only (S-2.12).
+**What it does.** Completes the endpoint routes SPEC.md already has (list, connect or add models, change in place, disconnect: S-16.26 to S-16.28, S-16.36) with reading one connection and changing some of its fields. All of them, old and new, follow E-1.2 and E-1.4 and answer with the revision. The key stays write-only (S-2.12). A change of `base_url` clears the connection's key unless the same write carries new key text, as S-2.7 says, so the key must be entered again.
 **Inputs.** `GET /admin/endpoints/{id}`; `PATCH /admin/endpoints/{id}` with a merge patch of the `[[endpoint]]` keys of S-16.1 (`api_key` in S-2.7's forms).
 **Outputs.** `GET`: 200 `{"revision", "endpoint", "running"}`, where `endpoint` has the fields of S-16.26's list rows plus `headers` and `pending`. `PATCH`: as E-1.6.
 **Errors.** No such endpoint: 404 `endpoint_not_found` (S-16.28). Others as S-16.27 and E-1.6.
@@ -351,7 +351,7 @@ Every staging tool takes `{"dry_run": bool}` and sends the current revision itse
 
 ### E-3.5 Keys never pass through an agent
 
-**What it does.** No tool takes or returns a key, and a key with scope `stage` cannot send one: on every configuration write, a secret field holding new key text (not `"***"`, not a `${NAME}` reference, not null) is refused for a `stage` key, and the secret routes (E-1.14, S-17.8) are `admin` only. To add a provider, the agent stages the connection without a key: for a `stage` key, `POST /admin/endpoints/{id}` (S-16.27) stages the connection with its key `missing` instead of refusing with "an API key is needed", and the review marks it `needs_secret` (E-1.15) until the owner enters the key on the Settings page. A connection applied without a key answers as S-16.13 says until one is entered.
+**What it does.** No tool takes or returns a key, and a key with scope `stage` cannot send one: on every configuration write, a secret field holding new key text (not `"***"`, not a `${NAME}` reference, not null) is refused for a `stage` key, and the secret routes (E-1.14, S-17.8) are `admin` only. To add a provider, the agent stages the connection without a key: for a `stage` key, `POST /admin/endpoints/{id}` (S-16.27) stages the connection with its key `missing` instead of refusing with "an API key is needed" (the same holds when a `stage` key changes a connection's address, which clears its key, S-2.7), and the review marks it `needs_secret` (E-1.15) until the owner enters the key on the Settings page. A connection applied without a key answers as S-16.13 says until one is entered.
 **Inputs.** Writes from `stage` keys.
 **Outputs.** Connections staged without keys; `needs_secret` marks.
 **Errors.** New key text from a `stage` key: 403 `api_key_scope_refused` (E-1.18), `Keys can't be sent with this API key: the owner enters keys on the Settings page.`
