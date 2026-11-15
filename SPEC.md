@@ -71,7 +71,7 @@ A request that would start a model server while step 6 is still running waits un
 **Inputs.** The profile selection (`--profile`, `RUNVIL_PROFILE`, `gateway.state.toml`; C-12.2); the profile's `models` list; the `[[local_model]]` entries it names.
 **Outputs.** Loaded models; their states in `/admin/status`.
 Every local model the profile names is loaded, even when they are more than `[local] max_loaded_models` (S-10.32).
-**Errors.** A start-up model that fails to load: S-1.3.
+**Errors.** A start-up model that fails to load: S-1.3. `--profile` or `RUNVIL_PROFILE` naming a profile the configuration does not define stops start-up at step 4 of S-1.1, as in the existing Gateway (someone typed it for this run): `profile "<name>" (from --profile) is not defined; defined profiles: <names, or none>` (or `from RUNVIL_PROFILE`) in the log, no discovery file, and a non-zero exit status. A saved selection in `gateway.state.toml` naming one does not stop start-up: C-12.2 (a warning, then no profile).
 **Related.** C-2.3, C-5.1, C-7.2, C-7.4, C-11.3, C-12.2, S-1.3, S-10, S-10.32, S-18, S-23.5.
 
 ### S-1.3 A start-up model that fails to load
@@ -289,6 +289,15 @@ Every local model the profile names is loaded, even when they are more than `[lo
 **Outputs.** As S-1.24.
 **Errors.** As C-3.7 (refusals from a non-loopback peer or without the key).
 **Related.** C-3.7, C-3.9, C-8.3, S-1.24, S-20.
+
+### S-1.27 The `diagnostics` report
+
+**Status:** planned, not yet built
+**What it does.** `runvil-gateway diagnostics` (C-3.6) prints a read-only JSON report and exits with status 0, so a Gateway that failed before serving can be looked into without reading its configuration. It never serves, rotates a log, reads the configuration's contents, or changes anything in the program's folder, and it never prints a key, an environment value, configuration content or log content. The report is for people (C-15.7); its fields are those of the existing Gateway's report, in this order: `state_dir` (the program's folder, `<home>/.runvil`, or `null` when the home folder cannot be found); `config` (`{"path", "exists"}`: the configuration file C-12.1 would use, `--config` included, or the first-run location when none exists yet; `path` is `null` when it cannot be worked out); `logs` (`{"current": {"path", "exists"}, "retained": [{"path", "exists"}, ...]}`: `gateway.log` and the five rotated copies of S-21.1); `connection_file` (`{"path", "exists"}`: the discovery file, C-1.2); `running` (whether a Gateway is running now, judged as C-3.5 judges a second launch); `version` (as `--version` prints it, without the program name).
+**Inputs.** `diagnostics`; optionally `--config <PATH>`.
+**Outputs.** The report on standard output.
+**Errors.** None: a location that cannot be worked out is `null`, and a file that cannot be looked at is `exists: false`.
+**Related.** C-1.2, C-3.5, C-3.6, C-12.1, C-15.7, S-21.1.
 
 ## 2. Settings and where they live
 
