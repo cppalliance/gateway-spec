@@ -742,6 +742,8 @@ The owner's priority order: compatibility with every Runvil caller first, then t
 
 **One change to C-10.2 (loopback trust), owner's decision 4.** Programs on this computer that send no key are admitted by default, but only to chat (model rounds), the model list and web search, plus `GET /health` and loading the `/config/` page itself, which the installer smoke test fetches without a key. Every other route needs the key or the Settings page's sign-in cookie (C-8.3). Workshop always sends the key it reads from the discovery file, so it is unaffected; the one exception is a Workshop configured by hand with a loopback `base_url` and no key (C-1.6), which would lose its status bar and profile menu (open for the owner).
 
+**One change to C-4.1 (request fields), owner's decision.** For local models, request fields the model server doesn't know are left out instead of passed through (S-5.13); requests to online providers still pass every field through unchanged. The Harness client sends only fields the model server knows, so it is unaffected.
+
 **Profiles (C-7, C-12.2), owner's decision 3.** A profile is the set of models loaded at start-up; models can still be loaded and unloaded while the Gateway runs.
 
 ## Dependency table

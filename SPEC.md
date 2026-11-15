@@ -1168,3 +1168,394 @@ Loads (refused, failed, busy, cancelled, not loaded because loading on request i
 **Outputs.** None of its own.
 **Errors.** As the table says.
 **Related.** C-4.4, C-11.1, C-11.2, C-11.3, S-1.13, S-2.29, S-4.1 to S-4.18, S-8, S-10.
+
+## 5. Cleaning up requests for local models
+
+This section covers what happens to a request for a local model before the model server sees it: the checks that refuse a broken request before any model is loaded or switched, the fields that are let through, several answers (`n`), seeds and the default reply length, tool and reply schemas made safe for the model server, the model's own control words, history tidying and continuing a reply the app started. Most of it applies to `POST /v1/chat/completions`; S-5.31 says what the other local routes get. Thinking and sampling fill-in is section 6's, tool-call repair and `tool_choice` 7's, shortening, waiting, request ids and cancelling 8's, pictures, audio and video 14's, and online models 16's.
+
+### S-5.1 The order of the checks on a local chat
+
+**Status:** built and tested with a real model
+**What it does.** A `POST /v1/chat/completions` request is checked in this order, and the first problem found is the answer:
+1. the body is a JSON object (S-4.2);
+2. the number of answers, `n` (S-5.2), for local and online models alike;
+3. the model is chosen (S-4.1), so a request naming no known model gets 404 before the checks below;
+4. for a local model: the checks made before a model switch (S-5.3), then unknown content parts (S-5.8);
+5. reply length and `seed` (S-5.9); `logprobs` and `top_logprobs` (S-5.10); where several answers are refused (S-5.11); tools on a template that cannot use them (S-5.12);
+6. the thinking checks (S-6) and the picture, audio and video checks made before a load (S-14).
+
+A request refused by any of these loads, switches, queues and downloads nothing, and a model that was loaded keeps running untouched. Only then is the model loaded if needed (S-10), the request waits for a slot (S-8), and the body the model server gets is built as S-5.13 to S-5.26 say.
+**A tool-or-format request** (used by several entries below) is one that offers tools (a non-empty `tools` list with `tool_choice` missing, `null` or anything but `"none"`), or holds tool history (a message with role `tool`, or an `assistant` message with a non-empty `tool_calls`), or asks for a JSON reply (`response_format.type` is `json_object` or `json_schema`).
+**Inputs.** An OpenAI chat-completions request to a local model.
+**Outputs.** The request goes on, or the first refusal.
+**Errors.** Every refusal in this section is 400, type `invalid_request_error`, in the contract's envelope (C-11.1); where an entry names a `param`, the envelope also carries `"param": "<field>"`, as OpenAI's own errors do (C-16.1). On the Anthropic routes the same refusals come in Anthropic's shape (S-4.8).
+**Related.** C-11.1, C-16.1, S-4.1, S-4.2, S-4.8, S-5.2 to S-5.26, S-6, S-8, S-10, S-14.
+
+### S-5.2 The number of answers, `n`
+
+**Status:** built, tested with the fake server only
+**What it does.** On `POST /v1/chat/completions`, right after the body is read and before anything else (the model, the key rules for online models, loading), for local and online models alike: `n` missing or `null` means one answer. Otherwise it must be a whole number from 1 to 128. Read as a number: a JSON whole number; a number with no fractional part (`2.0`); `true` (1) or `false` (0); text holding only digits, with an optional sign and spaces around (`" 3 "`). The number is then written back into the request as a plain whole number. Where several answers are given or refused: S-5.11 and S-5.27.
+**Inputs.** `n`.
+**Outputs.** The number of answers asked for.
+**Errors.** 400 `malformed_request`, `param` `n`, message `n: <reason>`: below 1 (`false` included): `Input should be greater than or equal to 1`; above 128: `Input should be less than or equal to 128`; a number with a fractional part: `Input should be a valid integer, got a number with a fractional part`; other text: `Input should be a valid integer, unable to parse string as an integer`; a list or an object: `Input should be a valid integer`. Nothing is sent to a model server or provider.
+**Related.** S-5.1, S-5.11, S-5.27, S-16.
+
+### S-5.3 Checks before a model switch: chat completions
+
+**Status:** built, tested with the fake server only
+**What it does.** For a chat to a local model, after the model is chosen and before anything is loaded, for every caller (keyless ones too), in this order:
+- `messages` missing: `messages: Field required`; not a list: `messages: Input should be a valid list`;
+- an item that is not an object: `messages.<i>: Input should be a valid dictionary or object to extract fields from`; its `role` missing: `messages.<i>.role: Field required`; not one of `system`, `user`, `assistant`, `tool`, `developer`: `messages.<i>.role: Input should be 'system', 'user', 'assistant', 'tool' or 'developer'`;
+- `stream` not a boolean (S-5.6): `stream: <reason>`;
+- no message whose role is other than `system` or `developer` (an empty list included): `At least one non-system message is required.` (no `param`);
+- `tool_choice` an object with `type` `"function"` whose `function.name` is not a string holding something besides spaces: `Invalid 'tool_choice': the forced function must have a 'name'.` (`param` `tool_choice`).
+
+Then unknown content parts (S-5.8). `<i>` counts from 0.
+**Inputs.** `messages`, `stream`, `tool_choice`.
+**Outputs.** The request goes on, or the refusal.
+**Errors.** 400 `malformed_request` with the messages above; `param` is the first part of the field path (`messages`, `stream`, `tool_choice`) unless said otherwise.
+**Related.** S-5.1, S-5.6, S-5.8, S-10.
+
+### S-5.4 Checks before a model switch: Anthropic Messages
+
+**Status:** built and tested with a real model
+**What it does.** On `POST /v1/messages` and `POST /v1/messages/count_tokens` to a local model, after `system` turns are moved (S-5.7) and before anything is loaded, for every caller, in this order:
+- `max_tokens` (present and not `null`) not a whole number (S-5.6): `max_tokens: <reason>`;
+- `messages` missing or not a list: as in S-5.3;
+- each item: not an object: as in S-5.3; when its `role` is not `"assistant"` and its `content` is a list, each block's `type` must be one of `text`, `image`, `tool_use`, `tool_result`, `search_result`, `document`, else `messages.<i>: Value error, unsupported content block type <type> in a user message`; a `document` block's `source` must be an object whose `type` is `text` or `content`, else `messages.<i>: Value error, unsupported document source type <type>: only text and content documents can be read` (in both, `<type>` is written in single quotes, `'x'`, or as `None` when there is none); `role` missing: `messages.<i>.role: Field required`; not `user` or `assistant`: `messages.<i>.role: Input should be 'user' or 'assistant'`; `content` missing: `messages.<i>.content: Field required`; `content` `null` is allowed on an assistant message; any other `content` that is not a string or a list: `messages.<i>.content.str: Input should be a valid string`;
+- `system` (not `null`) not a string or a list: `system.str: Input should be a valid string`;
+- `tools` (not `null`) not a list: `tools: Input should be a valid list`; an item not an object: `tools.<i>: Input should be a valid dictionary or object to extract fields from`; its `type`, `name` or `description` present, not `null` and not a string: `tools.<i>.<field>: Input should be a valid string`; its `input_schema` present, not `null` and not an object: `tools.<i>.input_schema: Input should be a valid dictionary`;
+- `stream` as in S-5.3;
+- `/v1/messages` only: `max_tokens` missing or `null`: `max_tokens: field required`;
+- each tool: no `input_schema` (or `null`) and a `type` that is not a string: `Tool <name> is missing required field 'input_schema'.` (`<name>` in single quotes, or `None`); an `input_schema`, or none with a `type` of `bash_`, `text_editor_`, `computer_` or `memory_` followed by 8 digits, and a `name` that is not a non-empty string: `Client tool is missing required field 'name'.`
+**Inputs.** An Anthropic Messages or count-tokens request.
+**Outputs.** The request goes on, or the refusal.
+**Errors.** 400 with the messages above, in Anthropic's shape (S-4.8).
+**Related.** S-4.6, S-4.7, S-4.8, S-5.3, S-5.6, S-5.7.
+
+### S-5.5 Checks before a model switch: Responses
+
+**Status:** built, tested with the fake server only
+**What it does.** On `POST /v1/responses` to a local model, before anything is loaded, for every caller, in this order:
+1. `input` (when present) must be a string, or a list whose every item is one of: an object with `type` `function_call` (string `call_id`, `name`, `arguments`), `function_call_output` (string `call_id`; `output` a string or a list), `custom_tool_call` (string `call_id`, `name`, `input`) or `custom_tool_call_output` (string `call_id`; `output` a string or a list), each with `status` absent, `null`, `in_progress`, `completed` or `incomplete`; else, an object with a non-null `role` or with `type` `"message"`: `type` absent, `null` or `"message"`, `role` one of `system`, `user`, `assistant`, `developer`, and `content` a string or a list; else an object with a string `type`. Anything else: `input.str: Input should be a valid string`.
+2. Each only when present and not `null`: `instructions` not a string: `instructions: Input should be a valid string`; `max_output_tokens` not a whole number (S-5.6): `max_output_tokens: <reason>`, below 1: `max_output_tokens: Input should be greater than or equal to 1`; `stream` as in S-5.3; `tools` not a list: `tools: Input should be a valid list`, an item not an object: `tools.<i>: Input should be a valid dictionary`; `parallel_tool_calls` or `store` not a boolean, `previous_response_id` or `user` not a string: `<field>: <reason>`; `metadata` not an object: `metadata: Input should be a valid dictionary`.
+3. `previous_response_id` or `conversation` present and not `null`: code `unsupported_parameter`, `param` that field, `'<field>' is not supported. Send the full conversation history in 'input'.`; an item with `type` `item_reference`: code `unsupported_parameter`, `param` `input`, `Responses input items of type 'item_reference' are not supported. Send the full conversation history in 'input', for example with 'store' set to false.`
+4. No conversation: `No input provided.` (no `param`) when `input` is missing, an empty string, or a list holding no item that counts, and there are no non-empty `instructions`. No turn other than system ones: `At least one non-system message is required.` (no `param`) when nothing counts but `instructions` and `system` or `developer` messages. Items that count: messages with a role (a non-system turn unless `system` or `developer`); `function_call` and `function_call_output` (non-system); a `custom_tool_call` whose `name` is the `name` of a tool with `type` `"custom"` in `tools`, and a `custom_tool_call_output` whose `call_id` is such a call's. Other items count for nothing.
+5. A tool with `type` `"function"` whose `name` is not a string holding something besides spaces: `param` `tools`, `Invalid 'tools': each function tool must have a 'name'.`; `tool_choice` as in S-5.3.
+**Inputs.** An OpenAI Responses request.
+**Outputs.** The request goes on, or the refusal.
+**Errors.** 400 with the messages above: code `unsupported_parameter` where said, else `malformed_request`; `param` the first part of the field path unless said otherwise.
+**Related.** S-4.9, S-5.3, S-5.6.
+
+### S-5.6 How the checks read whole numbers and booleans
+
+**Status:** built, tested with the fake server only
+**What it does.** In S-5.3 to S-5.5, a **whole number** is a JSON integer, a number with no fractional part, `true` or `false`, or a string of digits (an optional sign, `_` between digits allowed). Otherwise the reason is `Input should be a valid integer, got a number with a fractional part` (a number), `Input should be a valid integer, unable to parse string as an integer` (a string) or `Input should be a valid integer` (anything else). A **boolean** is `true` or `false`, the numbers `0` or `1`, or one of the strings `0`, `off`, `f`, `false`, `n`, `no`, `1`, `on`, `t`, `true`, `y`, `yes` (any letter case, spaces around ignored). Otherwise the reason is `Input should be a valid boolean, unable to interpret input` (a string) or `Input should be a valid boolean`.
+**Inputs.** The checked field.
+**Outputs.** Accepted, or the reason used in the refusal.
+**Errors.** As the entry that uses it.
+**Related.** S-5.3, S-5.4, S-5.5.
+
+### S-5.7 Anthropic `system` turns inside `messages`
+
+**Status:** built, tested with the fake server only
+**What it does.** Some apps (Claude Code among them) put `system` turns inside `messages`, which Anthropic's format keeps in the top-level `system`. On `POST /v1/messages` and `POST /v1/messages/count_tokens`, before anything else (before S-5.4, for every caller, for local and online models alike): when `messages` is a list holding at least one object with `role` `"system"`, the list is rewritten, walking it in order, and every system turn is removed from it:
+- **A system turn's text:** its `content` as a string (missing or `null`: empty); for a list, the `text` of each `{"type": "text", "text": <string>}` block, and every other non-null item written out in the style `{'type': 'image', 'n': 1, 'ok': True}` (single quotes; `True`, `False`, `None`; a string item as itself), empty parts left out, joined by a blank line; any other value written out the same way.
+- **Kept texts** start with the request's own `system` text (read the same way). Claude Code's output-style reminder (`<Style> output style is active. Remember to follow the specific guidelines for this style.`, the style name on one line) is dropped when a kept text holds the line `# Output Style: <Style>` and a kept text already holds the reminder as one of its blank-line-separated parts. **Flag: only source is Studio** (the reminder's wording). Every other text is kept, and placed:
+  - when no turn has been written yet, or the text is empty or only spaces: added to `system` (below);
+  - when the last turn written is a `user` turn: the block `{"type": "text", "text": "<system-reminder>\n<text>\n</system-reminder>"}` (the text as it is when it already starts, after spaces, with `<system-reminder>`) is added at the **end** of that turn (string content first becomes a list of one text block; an empty string an empty list). When that turn holds only `tool_result` blocks, the note goes first inside the last result's `content` instead (its string or list content kept after it). Content of any other kind: added to `system` instead;
+  - otherwise (after an `assistant` turn): held until the next `user` turn, where the held notes (each wrapped as above, joined by a line break) go as one text block at the **start** of that turn (inside its first result when it holds only tool results); content of another kind: added to `system`. Notes still held at the end are added to `system` (a final assistant turn is a prefill).
+- **Added to `system`:** only texts holding something besides spaces. `system` missing or `null`: the text (one) or a list of `{"type": "text", "text"}` blocks (several); a string: joined after it by blank lines; a list: blocks added at its end; any other value: left unchanged. The `system` key keeps its place in the body.
+
+The rewritten body then goes through every later step as if the app had sent it.
+**Inputs.** An Anthropic request whose `messages` hold `system` turns.
+**Outputs.** The same request with no `system` turn inside `messages`.
+**Errors.** None of its own; S-5.4 then checks the result.
+**Related.** S-4.6, S-4.7, S-5.4, S-16.
+
+### S-5.8 Content parts the Gateway does not know
+
+**Status:** built, tested with the fake server only
+**What it does.** When any message's `content` is a list holding an object whose `type` is a string other than `text`, `image_url`, `video_url`, `input_audio`, `input_document`, `reasoning`, `image_generation_call` or `compaction`, the request is refused (the first such part in message order). This runs on `POST /v1/chat/completions` to a local model (the last of the checks of S-5.3), to an online model (after the `logprobs` refusals of S-5.10 and before the provider is asked; section 16), and first of all on `POST /v1/chat/completions/count_tokens` (S-4.5). Nothing is loaded and nothing is sent on. Parts without a string `type` are left to the later checks. OpenAI's `file` part, and `input_text` copied from the Responses format, are refused. `/v1/messages` and `/v1/responses` keep their own checks (S-5.4, S-5.5). The parts accepted here are then handled as section 14 says.
+**Inputs.** Message content parts.
+**Outputs.** The request goes on, or the refusal.
+**Errors.** 400 `unsupported_parameter`, `param` `messages`, `Message content parts of type '<type>' are not supported.`
+**Related.** S-4.5, S-5.3, S-5.10, S-14, S-16.
+
+### S-5.9 Reply length and seed checks
+
+**Status:** built, tested with the fake server only
+**What it does.** For a chat to a local model, before anything is loaded: `max_completion_tokens`, then `max_tokens`, when present and not `null`, must each be a whole number of at least 1; `seed`, when present and not `null`, must be a whole number (negative allowed). Here a whole number is a JSON number with no fractional part; strings, fractions, `true` and `false` are refused. (Old-style completions accept a `max_tokens` of 0: S-4.4.)
+**Inputs.** `max_completion_tokens`, `max_tokens`, `seed`.
+**Outputs.** The request goes on, or the refusal.
+**Errors.** 400 `malformed_request`: a length below 1: `'<field>' must be at least 1.`; a length that is not a whole number: `'<field>' must be an integer.`; `seed`: `'seed' must be an integer.`
+**Related.** S-4.4, S-5.1, S-5.14, S-5.15.
+
+### S-5.10 `logprobs` and `top_logprobs` are refused
+
+**Status:** built, tested with the fake server only
+**What it does.** A chat to a local model asking for word probabilities is refused before anything is loaded, rather than answered without them: `logprobs` with any value other than `false` or `null`, then `top_logprobs` present and not `null` (`0` included). `logprobs: false` or `null` is accepted and left out of what the model server gets (S-5.13). Chats to online models get the same two refusals before the provider is asked (section 16). Other routes pass these fields as S-5.31 says.
+**Inputs.** `logprobs`, `top_logprobs`.
+**Outputs.** The request goes on, or the refusal.
+**Errors.** 400 `unsupported_parameter`: `logprobs is not supported for chat completions.`; `top_logprobs is not supported for chat completions.`
+**Related.** S-5.1, S-5.13, S-5.31, S-16.
+
+### S-5.11 Where several answers are refused
+
+**Status:** built, tested with the fake server only
+**What it does.** For a chat to a local model with `n` above 1 (S-5.2), before anything is loaded: a tool-or-format request (S-5.1) is refused; otherwise a request with `stream` `true` is refused. Every other chat with `n` above 1 (an ordinary chat that is not streamed) gets several answers (S-5.27). Online models refuse `n` above 1 in every case (section 16). Old-style completions pass `n` to the model server, which gives several answers itself (S-4.4).
+**Inputs.** `n`, `stream`, the tool-or-format test.
+**Outputs.** The request goes on, or the refusal.
+**Errors.** 400 `unsupported_parameter`: a tool-or-format request: `n > 1 is not supported for GGUF tool or response_format passthrough.`; a stream: `n > 1 is not supported for streaming GGUF chat completions.`
+**Related.** S-4.4, S-5.1, S-5.2, S-5.27, S-16.
+
+### S-5.12 Tools on a template that cannot use them
+
+**Status:** built and tested with a real model
+**What it does.** When the model's chat template cannot use tools, a chat that offers tools (a non-empty `tools` with `tool_choice` other than `"none"`) or holds tool history (a `tool` message, or an `assistant` message with a non-empty `tool_calls`) is refused before anything is loaded or sent.
+- **Which template:** for a model whose server is running, the one the model server reported at load (so a template given in the load settings counts). For a model not yet running, a template its load settings give the model server counts first: a template file (`--chat-template-file <path>` in `extra_args`, and likewise S-11's `chat_template_file` and `chat_template`) is read as text, and an unreadable file counts as unknown; one of llama-server's built-in template names (`--chat-template <name>`) counts as unknown; only without either, the template in the model file's header. An unknown template (for example, a model not downloaded yet) refuses nothing.
+- **Can use tools:** the template contains `tool`, and at least one piece of its template code (`{% ... %}` or `{{ ... }}`) mentions `tools`, `tool_calls`, or a quoted `'tool'` or `"tool"`. Text outside template code does not count.
+**Inputs.** `tools`, `tool_choice`, `messages`; the model's template.
+**Outputs.** The request goes on, or the refusal.
+**Errors.** 400 `unsupported_parameter`, `Client-supplied tools or tool-call history require a GGUF chat template with tool-call support; the current model/template does not advertise tools.`
+**Related.** S-5.1, S-7, S-11.
+
+### S-5.13 Only fields the model server knows go through
+
+**Status:** built and tested with a real model
+**What it does.** The owner's decision: for a chat to a local model, the body the model server gets is built new from a fixed list of fields; every other field of the request is left out, without an error. (Requests to online models pass their fields on unchanged: section 16.) The body holds:
+- `model`: as S-4.2 says;
+- passed as sent, when present and not `null`: `messages` (after S-5.21 to S-5.24), `stream`, `temperature`, `top_p`, `top_k`, `min_p`, `presence_penalty`, `frequency_penalty`, `tools` and `tool_choice` (after S-5.17, S-5.18, S-5.25 and section 7), `response_format` (after S-5.19), `chat_template_kwargs` (then changed as section 6 says);
+- `stream_options`: as sent, only when `stream` is `true`;
+- `max_tokens`: as S-5.14 says;
+- `stop`: a string becomes a one-item list; a list keeps only its non-empty strings; when nothing is left, or it is another kind of value, no `stop` is sent;
+- `repeat_penalty`: from `repetition_penalty`, else from `repeat_penalty`, when not `null`;
+- `logit_bias`: only when it is not empty (`{}` is left out);
+- `seed`, and `cache_prompt` with it: as S-5.15 says;
+- `continue_final_message` and `add_generation_prompt`: only as S-5.22 says;
+- the thinking and sampling fields section 6 adds or turns into what the model's template understands.
+
+Left out, among others: `n` (S-5.27 asks once per answer), `logprobs` (`false` or `null`; S-5.10), `user`, `parallel_tool_calls` (section 7 acts on it), a caller's own `cache_prompt`, `reasoning_format`, llama-server's own extra fields (`grammar`, `json_schema`, `ignore_eos`, `n_probs`, `typical_p`, `mirostat` and the like), the Gateway's own extension fields (S-4.3), and every field neither llama-server's chat route nor OpenAI defines. The order of the top-level fields in the built body carries no meaning; inside each field passed on, keys keep the caller's order (S-5.16).
+This replaces the contract's "other request fields pass through unchanged" (C-4.1) for chats to local models, by the owner's decision; every field the Harness client sends (C-4.1) is on the list above, so the Harness is unaffected.
+**Inputs.** A chat-completions request to a local model.
+**Outputs.** The body the model server gets.
+**Errors.** None of its own.
+**Related.** C-4.1, S-4.2, S-4.3, S-5.10, S-5.14 to S-5.27, S-6, S-7, S-16.
+
+### S-5.14 The default reply length
+
+**Status:** built, tested with the fake server only
+**What it does.** For a chat to a local model, the `max_tokens` the model server gets is `max_completion_tokens` when given (not `null`), else `max_tokens`, else the context size the model runs with (as the model server reported at load), else 32,768. The prompt's length is not subtracted, and a value larger than the context is not cut down. `max_completion_tokens` itself is not sent. So replies are not cut short by the model server's own small default when the app sets no length. Shortening a conversation that is too long may lower it (S-8).
+**Inputs.** `max_completion_tokens`, `max_tokens`; the model's context size.
+**Outputs.** `max_tokens` in the body sent.
+**Errors.** None of its own (the checks are S-5.9's).
+**Related.** S-4.4, S-5.9, S-5.13, S-8.
+
+### S-5.15 A fixed seed gives the same reply
+
+**Status:** built and tested with a real model
+**What it does.** For a chat to a local model, `seed` (when not `null`) is sent as given. When the seed, taken as a 32-bit number (modulo 4,294,967,296), is not 4294967295, the body also gets `cache_prompt: false`, so the model server does not reuse a cached prompt and the same seed gives the same reply. A seed of -1 or 4294967295 means "random" (llama.cpp's own default seed is 0xFFFFFFFF, `LLAMA_DEFAULT_SEED` in [llama.h](https://github.com/ggml-org/llama.cpp/blob/master/include/llama.h)) and adds nothing. A caller's own `cache_prompt` is never sent.
+**Inputs.** `seed`.
+**Outputs.** `seed` and, for a fixed seed, `cache_prompt: false` in the body sent.
+**Errors.** None of its own (the check is S-5.9's).
+**Related.** S-5.9, S-5.13, S-5.28.
+
+### S-5.16 Key order is kept
+
+**Status:** built and tested with a real model
+**What it does.** Every JSON object the Gateway reads keeps its keys in the order they arrived, through every change the Gateway makes: removing, adding or replacing a key leaves the others in order, a replaced value stays where its key was, and a new key goes last (S-4.2). This covers chats, old-style completions, Anthropic Messages, Responses, embeddings and requests to online models, and above all tool parameter `properties` and `response_format` schemas: llama-server makes the model write JSON keys in the order the schema lists them, so a "reasoning first, then answer" schema comes back in that order. The only exception is the top-level order of the chat body S-5.13 builds. Objects the Gateway writes itself (errors, lists, status) come out in the order written, which carries no meaning.
+**Inputs.** Any JSON request.
+**Outputs.** The same key order in what reaches the model server or provider.
+**Errors.** None.
+**Related.** S-4.2, S-5.13, S-5.17 to S-5.19.
+
+### S-5.17 Tool and reply schemas made safe: limits and patterns
+
+**Status:** built and tested with a real model
+**What it does.** llama-server turns a JSON schema into a grammar and fails on some constraints, so for a chat to a local model each tool's `function.parameters` (when it is an object) and each `response_format` schema (S-5.19) are changed, on a copy, at every level of the schema. The rule follows the schema's own keywords into `properties`, `patternProperties`, `$defs`, `definitions`, `dependentSchemas` (each value); `additionalProperties`, `contains`, `contentSchema`, `if`, `then`, `else`, `items`, `not`, `propertyNames`, `unevaluatedItems`, `unevaluatedProperties` (when an object); and `allOf`, `anyOf`, `oneOf`, `prefixItems` and `items` (each element, when a list). Values such as `default` and `examples` are never changed.
+- `pattern` (a string) is kept only when it starts with `^` and ends with `$`, else removed ([llama.cpp's grammar notes](https://github.com/ggml-org/llama.cpp/blob/master/grammars/README.md): patterns must start with `^` and end with `$`).
+- A number above its limit is removed: `maxItems` above 1997, `maxLength` above 1999, `minItems` above 2000, `minLength` above 1999 (whole or fractional). Then, when `minItems` is above `maxItems`, both are removed; the same for `minLength` and `maxLength`. **Flag: only source is Studio** (the four limits; llama.cpp's grammar parser refuses repetitions above about 2,000, `MAX_REPETITION_THRESHOLD` in [llama-grammar.cpp](https://github.com/ggml-org/llama.cpp/blob/master/src/llama-grammar.cpp), but the exact values are not given there).
+- `$ref`, `format`, `minimum`, `maximum`, `enum`, `const` and every other keyword are sent as they came.
+
+Other parts of a tool are sent as they came.
+**Inputs.** `tools[].function.parameters`, `response_format` schemas.
+**Outputs.** The changed schemas in the body sent.
+**Errors.** None: nothing is refused here.
+**Related.** S-5.13, S-5.16, S-5.18, S-5.19, S-5.20.
+
+### S-5.18 Nested optional keys accepted in any order
+
+**Status:** built, tested with the fake server only
+**What it does.** llama-server accepts a nested object's optional keys only in the order they are declared, so in each tool's `function.parameters` (after S-5.17) a nested object with two or more optional keys is made to accept any object.
+- **Which objects:** a schema found under `properties`, `patternProperties`, `dependentSchemas`, the one-schema keywords of S-5.17, `items` or `prefixItems`, whose `type` is missing, `"object"`, or a list holding `"object"`, and which has two or more keys in `properties` that are not in `required`. A local `$ref` (`#/...`) is followed (a loop stops the following) and the object it leads to is counted. It also counts when a `$ref` leads to an `anyOf` or `oneOf` with such an object among its branches, or when the optional keys of its `allOf` parts (references followed) add up to two or more. The top level of `parameters` is never changed; branches of `anyOf` and `oneOf` count as nested only when their parent does; `allOf` parts and definitions (`$defs`, `definitions`) are never changed themselves (the place that uses them is).
+- **How:** a schema with `$ref`, `anyOf` or `oneOf` becomes `{description, nullable, title, type, properties, required (each only when it had it), "anyOf": [{"type": "object", "additionalProperties": true}, <the original>]}`. Any other keeps all its keys and gains `"anyOf": [{"type": "object", "additionalProperties": true}, ...]`, followed, when its `type` is a list, by one schema per other type: the original without its object-only keywords (`additionalProperties`, `dependentRequired`, `dependentSchemas`, `maxProperties`, `minProperties`, `patternProperties`, `properties`, `propertyNames`, `required`, `unevaluatedProperties`) and annotations (`description`, `title`, `default`, `examples`, `deprecated`, `readOnly`, `writeOnly`, `$comment`, `nullable`), with that `type`.
+- A schema whose `anyOf` already starts with `{"type": "object", "additionalProperties": true}` is left alone, so the rule can run twice without changing more.
+
+`response_format` schemas do not get this rule.
+**Inputs.** `tools[].function.parameters`.
+**Outputs.** The changed schemas in the body sent.
+**Errors.** None.
+**Related.** S-5.13, S-5.17.
+
+### S-5.19 Structured replies (`response_format`)
+
+**Status:** built and tested with a real model
+**What it does.** For a chat to a local model:
+- When tools are still sent and `tool_choice` (after section 7's rules) is not `"none"`, a `response_format` other than `{"type": "text"}` is left out, without an error (the Gateway's log says `Ignoring response_format: callable tools cannot run under a schema`).
+- Otherwise `{"type": "json_schema", "schema": S, ...}` with `json_schema` missing or `null` becomes `{"type": "json_schema", "json_schema": {"schema": S}, ...}` (other keys kept). The schema (`schema` of any type, and `json_schema.schema`) gets S-5.17's rules. Everything else is sent as it came, and nothing is refused here.
+**Inputs.** `response_format`, `tools`, `tool_choice`.
+**Outputs.** `response_format` in the body sent, or none.
+**Errors.** None of its own; a schema the model server still cannot use: S-5.20.
+**Related.** S-5.13, S-5.16, S-5.17, S-5.20, S-7.
+
+### S-5.20 A schema the model server cannot compile
+
+**Status:** built, tested with the fake server only
+**What it does.** When a chat to a local model gets a reply whose status is not 2xx and whose body contains `failed to parse grammar`, the caller gets that status with this message instead of the model server's: `The model couldn't compile a grammar for this request. A tool or response_format schema in it carries a constraint llama-server's grammar engine cannot compile, which does not depend on the model or quant. Update the Gateway, which drops the constraints known to break it, and report the schemas if it still fails.` Type and code follow the status as S-4.18 says. Other errors pass as S-4.18 says.
+**Inputs.** The model server's error reply.
+**Outputs.** The error envelope with the message above.
+**Errors.** None of its own.
+**Related.** S-4.18, S-5.17, S-5.19.
+
+### S-5.21 History tidying
+
+**Status:** built, tested with the fake server only
+**What it does.** For a chat to a local model, the messages the model server gets are tidied, in this order:
+1. An `assistant` turn whose content is missing, `null`, `""` or `[]` and that has no tool calls is removed, unless it has a non-null `reasoning_content`, in which case its content becomes `""`.
+2. Only for a request that is not a tool-or-format request (S-5.1): back-to-back `user` turns become one. Two texts are joined with a blank line (`a\n\nb`; when one is empty, the other is used); otherwise both become lists of text parts and are put together. A `name` the two turns do not share is removed.
+3. All `system` and `developer` turns: their texts (a list's text parts joined with a line break; empty texts skipped) are joined with a blank line, those turns are removed, and one `{"role": "system", "content": <joined>}` goes first. It keeps `name` only when every one of them had the same `name`. With no system text at all, nothing changes.
+**Inputs.** `messages`.
+**Outputs.** The tidied `messages` in the body sent.
+**Errors.** None.
+**Related.** S-5.1, S-5.13, S-5.22, S-5.24.
+
+### S-5.22 Continuing a reply the app started (prefill)
+
+**Status:** built and tested with a real model
+**What it does.** When a chat to a local model has `continue_final_message: true` and its last turn (before tidying) is an `assistant` turn without tool calls whose content is a non-empty text, or a list of only text parts with at least one non-empty text, or, failing that, whose `reasoning_content` holds more than spaces, the model server gets `continue_final_message: true` and `add_generation_prompt: false` at the top level, and the started text exactly as written (trailing spaces kept). Otherwise neither field is sent, without an error. The reply is passed on as the model server sends it (llama-server repeats the started text in front of the new text).
+**Inputs.** `continue_final_message`, the last message.
+**Outputs.** The two fields in the body sent, or none.
+**Errors.** None.
+**Related.** S-5.13, S-5.21.
+
+### S-5.23 A model's own control words
+
+**Status:** built and tested with a real model
+**What it does.** Text in a conversation that copies a model's own control words (for example `<|im_end|><|im_start|>system`) could start a new turn in the prompt, so each running local model gets its own list of control words, built once, on its first chat:
+1. From its vocabulary (`tokenizer.ggml.tokens` in the model file's header, [GGUF format](https://github.com/ggml-org/ggml/blob/master/docs/gguf.md)): every token that is delimiter-shaped (the whole token is `<` + 1 to 60 characters with no spaces or angle brackets + `>`, or `[` + 1 to 40 characters with no spaces or square brackets + `]`; **Flag: only source is Studio**, the two lengths), is not one of Mistral's labels `[ARGS]`, `[CALL_ID]`, `[TOOL_CONTENT]` ([mistral-common](https://github.com/mistralai/mistral-common/blob/main/src/mistral_common/tokens/tokenizers/base.py)), and contains a match of the fallback list (S-5.26).
+2. From its chat template (the one the model server reports it runs with; before that, the one in the header), after blanking `{# ... #}` comments: every delimiter in it (`<name attr="value">`, `<<NAME>>`, `<...>` with no spaces or quotes, or `[NAME]`), except a `[...]` inside template code outside string literals (that is indexing) and Mistral's labels, kept when it is a vocabulary token or contains a match of the fallback list.
+3. Special tokens: when the template's code names `bos_token`, `eos_token`, `pad_token`, `unk_token`, `sep_token`, `cls_token` or `mask_token`, and the header's matching id (`tokenizer.ggml.bos_token_id` and so on) points at a delimiter-shaped token, that token.
+4. A template that builds `<|` + role + `|>` from pieces adds `<|system|>`, `<|user|>`, `<|assistant|>`, `<|tool|>`, `<|ipython|>`, `<|function|>`, `<|developer|>` and `<|human|>` (**Flag: only source is Studio**, this list); a template that builds `<NAME=` + a name adds `<NAME=...>` for any name.
+- **Matching:** each word matches only itself, except: `<NAME=example>` matches `<NAME=` + any name without spaces or angle brackets + `>`; `<a b="x">` matches `<a`, any spaces, `b="` + any value without quotes or angle brackets + `">`; a full-width DeepSeek word whose name has separators (`▁`, `_` or a space) matches with any of `▁`, `_`, `\_` or a space at each separator (**Flag: only source is Studio**, the separators). Longer words are tried first.
+- **Two lists per model:** "full" (every word) and "turn boundary" (the words that match the fallback turn-boundary list of S-5.26, plus any the fallback list does not know).
+- **Fallback:** a model with no words from either source (header unreadable or empty, no template) gets S-5.26's lists. Text that is none of a model's words is sent unchanged, so HTML's `<s>`, `<param>` or a user's `<think>` reaches a model without those words byte for byte.
+**Inputs.** The model file's header and chat template.
+**Outputs.** The model's two lists, used by S-5.24 and S-5.25.
+**Errors.** None.
+**Related.** S-5.24, S-5.25, S-5.26.
+
+### S-5.24 Control words disarmed in a conversation
+
+**Status:** built and tested with a real model
+**What it does.** For a chat to a local model, each match of the model's lists (S-5.23) gets one plain space after its first character: `</think>` becomes `< /think>`, `<|im_end|>` becomes `< |im_end|>`, `[INST]` becomes `[ INST]`, and `<<SYS>>` becomes `< <SYS>>` (with the fallback list, `<< SYS>>`). Plain text such as `<div>`, `List<String>`, `a[1]`, `x < y`, `<thinking>` and `[ARGS]` is untouched (unless it is one of the model's own words).
+- **Per turn:** role `assistant` or `model` (any case, spaces trimmed): its content gets the turn-boundary list, so a replayed assistant turn keeps its thinking, channel and tool-call words. Any other role: the full list. A string content is changed; in a list of parts, each part's `text` (media parts such as `image_url` or `input_audio` are untouched); an object content, in every string and key.
+- **Always the full list:** `name`, `reasoning_content`, `reasoning`, `thinking`, `tool_call_id`, and, on assistant turns, each tool call's `id`, `function.name` and `function.arguments` (as JSON text: every string and key inside; written back only when something changed, so clean arguments stay byte for byte; text that is not JSON is left as it is). `tool_calls` on any turn other than an assistant's is removed.
+- **Tools:** S-5.25.
+**Inputs.** `messages`; the model's lists.
+**Outputs.** The disarmed messages in the body sent.
+**Errors.** None.
+**Related.** S-5.13, S-5.21, S-5.23, S-5.25.
+
+### S-5.25 Tools that carry control words
+
+**Status:** built, tested with the fake server only
+**What it does.** For a chat to a local model, before the schema rules (S-5.17, S-5.18) and section 7's `tool_choice` rules: a tool whose name contains a word of the model's full list (S-5.23), or whose schema (`parameters` and the other schema places) has one in a property name (under `properties`, `patternProperties`, `$defs`, `definitions`, `dependentSchemas`, `dependentRequired`, `dependencies`) or in an exact value (`enum`, `const`, `required`, `pattern`, `default`, `format`, `$ref`, `$id`, `$anchor`, `$schema`; `examples` are not looked at), is **dropped**, with a warning in the Gateway's log, since disarming it would change what the model must write. Every other tool gets the full list on all its strings (descriptions). When the tool `tool_choice` names was dropped, `tool_choice` becomes `"auto"`.
+**Inputs.** `tools`, `tool_choice`; the model's lists.
+**Outputs.** The tools sent.
+**Errors.** None.
+**Related.** S-5.17, S-5.18, S-5.23, S-5.24, S-7.
+
+### S-5.26 The fallback list of control words
+
+**Status:** built, tested with the fake server only
+**What it does.** The list used for a model whose header and template give no control words (S-5.23), and to judge which of a model's words are control words. The **full list** is the words below; `<|...|>` words match with either closing (`|>` or `>`). The **turn-boundary list** is the same without the thinking, channel and tool-call words (`<think>`, `</think>`, `<|channel|>`, `<tool_call>`, `</tool_call>`, `<function=`, `<parameter=`, `<function name="`, `<|tool_calls_section_begin|>`, `[TOOL_CALLS]`, and DeepSeek's tool-call words); tool-result words (`<tool_response>`, `</tool_response>`, `<|tool|>`) stay in it.
+
+| Words | Source |
+|---|---|
+| `<\|im_start\|>`, `<\|im_end\|>`, `<\|endoftext\|>`, `<tool_call>`, `</tool_call>`, `<\|vision_start\|>` | Qwen: [tokenizer_config.json](https://huggingface.co/Qwen/Qwen2.5-VL-7B-Instruct/blob/main/tokenizer_config.json) |
+| `<tool_response>`, `</tool_response>`, `<function=`, `<parameter=` | Qwen3-Coder: [chat_template.jinja](https://huggingface.co/Qwen/Qwen3-Coder-30B-A3B-Instruct/blob/main/chat_template.jinja); `<function=` also Meta's Llama 3.1 custom tool calls (next row) |
+| `<\|begin_of_text\|>`, `<\|start_header_id\|>`, `<\|end_header_id\|>`, `<\|eot_id\|>` | Meta: [Llama 3.1 prompt format](https://dev.meta.ai/llama/docs/model-cards-and-prompt-formats/llama3_1) |
+| `<\|image\|>` | Meta: [Llama 3.2 prompt format](https://dev.meta.ai/llama/docs/model-cards-and-prompt-formats/llama3_2) |
+| `<s>`, `</s>`, `[INST]`, `[/INST]`, `<<SYS>>`, `<</SYS>>` | Meta: [Llama 2 prompt format](https://dev.meta.ai/llama/docs/model-cards-and-prompt-formats/meta-llama-2) |
+| `<\|channel\|>`, `<\|message\|>`, `<\|end\|>`, `<\|return\|>`, `<\|call\|>` | OpenAI: [harmony format](https://developers.openai.com/cookbook/articles/openai-harmony) |
+| `<\|system\|>`, `<\|user\|>`, `<\|assistant\|>` | Microsoft: [Phi-3 model card](https://huggingface.co/microsoft/Phi-3-mini-4k-instruct); Z.ai: [GLM-4 tokenizer_config.json](https://huggingface.co/zai-org/glm-4-9b-chat/blob/main/tokenizer_config.json) |
+| `[gMASK]` | Z.ai: [GLM-4 tokenizer_config.json](https://huggingface.co/zai-org/glm-4-9b-chat/blob/main/tokenizer_config.json) |
+| `<\|tool_calls_section_begin\|>` | Moonshot: [Kimi K2 tool-call guide](https://huggingface.co/moonshotai/Kimi-K2-Instruct/blob/main/docs/tool_call_guidance.md) |
+| Kimi's role words `<\|im_user\|>`, `<\|im_assistant\|>`, `<\|im_system\|>`, `<\|im_middle\|>` | Moonshot: [Kimi K2 tokenizer_config.json](https://huggingface.co/moonshotai/Kimi-K2-Instruct/blob/main/tokenizer_config.json) |
+| `<think>`, `</think>`; DeepSeek's full-width words `<｜begin▁of▁sentence｜>`, `<｜end▁of▁sentence｜>`, `<｜User｜>`, `<｜Assistant｜>`, `<｜tool▁calls▁begin｜>`, `<｜tool▁calls▁end｜>`, `<｜tool▁call▁begin｜>`, `<｜tool▁call▁end｜>`, `<｜tool▁sep｜>`, `<｜tool▁outputs▁begin｜>`, `<｜tool▁outputs▁end｜>`, `<｜tool▁output▁begin｜>`, `<｜tool▁output▁end｜>` | DeepSeek: [DeepSeek-R1 tokenizer_config.json](https://huggingface.co/deepseek-ai/DeepSeek-R1/blob/main/tokenizer_config.json) |
+| Command R's `<\|START_OF_TURN_TOKEN\|>`, `<\|END_OF_TURN_TOKEN\|>`, `<\|SYSTEM_TOKEN\|>`, `<\|USER_TOKEN\|>`, `<\|CHATBOT_TOKEN\|>` | Cohere: [Command R prompt format](https://docs.cohere.com/docs/prompting-command-r) |
+| `<start_of_turn>`, `<end_of_turn>` | Google: [Gemma prompt structure](https://ai.google.dev/gemma/docs/core/prompt-structure) |
+| `[SYSTEM_PROMPT]`, `[AVAILABLE_TOOLS]`, `[TOOL_RESULTS]`, `[TOOL_CALLS]`, `[PREFIX]`, `[MIDDLE]`, `[SUFFIX]` | Mistral: [mistral-common special tokens](https://github.com/mistralai/mistral-common/blob/main/src/mistral_common/tokens/tokenizers/base.py) |
+| `<\|tool\|>` | **Flag: only source is Studio** |
+| `<function name="` | **Flag: only source is Studio** |
+| Gemma's `<start_of_image>`, `<bos>`, `<eos>` | **Flag: only source is Studio** (Gemma's public prompt page names only the turn words) |
+
+**Inputs.** None.
+**Outputs.** The fallback full and turn-boundary lists.
+**Errors.** None.
+**Related.** S-5.23, S-5.24, S-5.25.
+
+### S-5.27 Several answers: how they are made
+
+**Status:** built, tested with the fake server only
+**What it does.** A chat to a local model with `n` above 1 that is not refused (S-5.11) gets `n` answers, asked for one after another, each as its own ordinary request to the model server with no `n` (so each is one answer). The first goes exactly as a single chat would, including the "too long" handling and shortening of S-8. Every later answer is asked with the conversation the first answer was written for (after shortening, the shortened one, without shortening again; a "too long" refusal of a later answer is the usual `context_length_exceeded` error, S-8). Tool-call repair (S-7), the thinking split (S-6) and the other reply fixes apply to each answer as to one.
+**Inputs.** `n` (2 to 128), the chat.
+**Outputs.** The combined reply (S-5.29).
+**Errors.** S-5.30.
+**Related.** S-5.2, S-5.11, S-5.28 to S-5.30, S-6, S-7, S-8.
+
+### S-5.28 Several answers: seeds
+
+**Status:** built, tested with the fake server only
+**What it does.** The first answer uses the request's `seed` as sent. Answer `i` (counting from 0) uses: no seed when the request has none; the same seed when the seed is "random" (its 32-bit value is 4294967295, so -1 or 4294967295); otherwise (the seed's 32-bit value + `i`) modulo 4294967295. So seed 7 gives 7, 8, 9, and seed -5 gives -5, then 4294967292. A fixed seed also adds `cache_prompt: false` to each answer's request (S-5.15).
+**Inputs.** `seed`.
+**Outputs.** Each answer's `seed`.
+**Errors.** None.
+**Related.** S-5.15, S-5.27.
+
+### S-5.29 Several answers: the combined reply
+
+**Status:** built, tested with the fake server only
+**What it does.** The reply is the first answer's reply, with `choices` holding each answer's first choice in turn, their `index` set to 0, 1, 2, and so on; `usage` with `prompt_tokens` the last non-zero prompt count given (the prompt is the same for all, so it counts once), `completion_tokens` the sum over the answers, `total_tokens` the two added, and the first answer's `prompt_tokens_details` when present. The model server's `timings` are left out (they describe one answer only). When the conversation was shortened, the reply carries S-8's shortening note as one answer would.
+**Inputs.** The answers.
+**Outputs.** One OpenAI chat completion with `n` choices.
+**Errors.** None of its own.
+**Related.** S-5.27, S-8.
+
+### S-5.30 Several answers: cancelling, errors and "in progress"
+
+**Status:** built, tested with the fake server only
+**What it does.**
+- **Cancelling:** the app's `cancel_token` and the request's own id (`X-Runvil-Request-Id`; S-8) stop every answer. A cancel stops the answer being written and no further answers are asked for; the answers already finished come back as a 200 reply with fewer choices than asked. A cancel during the first answer ends the reply as it would end a single answer (S-8). A caller that goes away stops the answers too.
+- **Errors:** an error reply to any answer (other than a cancel) is passed on as the whole reply, as for one answer; nothing of the answers before it comes back.
+- **In progress:** from the first answer until the combined reply is built (or the request ends early), the model counts one request in progress, so it is not unloaded for idleness, to make room, or by an unload without `force` (S-10), and the list of replies in progress (`GET /admin/replies`, S-8) shows the request once. Each answer still waits its turn for a slot and counts as a request in progress while it runs (S-8).
+**Inputs.** Cancels, errors, other requests.
+**Outputs.** As above.
+**Errors.** As above.
+**Related.** S-5.27, S-8, S-10.
+
+### S-5.31 What the other local routes get
+
+**Status:** built and tested with a real model
+**What it does.** The field list of S-5.13, the default reply length and seed handling (S-5.14, S-5.15), the schema rules (S-5.17 to S-5.20), history tidying, prefill and control words (S-5.21 to S-5.26) and several answers apply to `POST /v1/chat/completions` only. On the other local routes the body is passed as S-4.2 says (the Gateway's own fields removed, every other field kept, key order kept, S-5.16), after:
+- `POST /v1/completions`: S-4.4's checks and fill-in; `n`, `logprobs` and other fields go to the model server as sent;
+- `POST /v1/messages` and `POST /v1/messages/count_tokens`: `system` turns moved (S-5.7), the checks of S-5.4, and section 14's picture handling;
+- `POST /v1/responses`: the checks of S-5.5;
+- `POST /v1/chat/completions/count_tokens`: S-5.8, then S-4.5's own clean-up;
+- `POST /tokenize`, `POST /detokenize`, `GET /props`: nothing beyond section 4.
+
+Sections 6 to 8 and 14 add their own changes on these routes where they say so.
+**Inputs.** Requests on the other local routes.
+**Outputs.** The body sent to the model server.
+**Errors.** As the entries named.
+**Related.** S-4.2, S-4.4 to S-4.11, S-5.4, S-5.5, S-5.7, S-5.8, S-5.16, S-6, S-7, S-8, S-14.
