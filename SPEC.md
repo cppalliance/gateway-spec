@@ -4439,3 +4439,473 @@ Among CUDA builds, the one with the highest CUDA version whose major number is a
 **Outputs.** `cpu_fallback`.
 **Errors.** None.
 **Related.** S-10.5, S-10.25, S-12.32, S-12.37.
+
+## 14. Pictures, audio and video in chats
+
+This section covers pictures, recordings and video clips sent to a local model inside a chat: what counts as each on each route, the checks made before a model is loaded and once it runs, picture links fetched by the Gateway itself (refused addresses, proxies, size and time limits), pictures converted into formats the model server reads, the memory budget for picture decodes, recordings decoded into WAV, clips checked and passed on, the refusals for a model that cannot take a kind of content, and the projector file a vision or audio model needs. Unknown content parts are refused by section 5 (S-5.8) before anything here runs; online models get none of this (section 16).
+
+### S-14.1 What counts as a picture, a recording and a clip
+
+**Status:** built and tested with a real model
+**What it does.** For a local model only (requests to online models are passed on unchanged, section 16):
+- **`POST /v1/chat/completions`:** a picture is any content part `{"type": "image_url"}` in any message; a recording is a part `{"type": "input_audio", "input_audio": {"data": ...}}` with a non-empty `data`; a clip is any part `{"type": "video_url", "video_url": {"url": ...}}` (`video_url` may also be the link as text). An app's own `input_video` part is refused by S-5.8.
+- **`POST /v1/messages` and `POST /v1/messages/count_tokens`:** a picture is a block `{"type": "image"}` in a message's `content`, or inside a `tool_result` block's `content` list. These routes take pictures only.
+- **`POST /v1/responses`:** a picture is a part `{"type": "input_image"}` in an `input` item's `content` or `output` list. This route takes pictures only.
+- **Pictures in tool results** (used by S-14.9): `image_url` parts of a chat message whose `role` is `tool`; Anthropic `image` blocks inside a `tool_result` block's `content` list; Responses `input_image` parts in an `input` item's `output` list.
+`input_audio` is OpenAI's own chat part ([OpenAI chat API](https://platform.openai.com/docs/api-reference/chat/create)); `video_url` and `input_video` are the model server's own ([llama-server README](https://github.com/ggml-org/llama.cpp/blob/master/tools/server/README.md)).
+**Inputs.** The request's messages, blocks or items.
+**Outputs.** The pictures, recordings and clips the later entries act on.
+**Errors.** None of its own.
+**Related.** S-4.5 to S-4.9, S-5.8, S-14.2, S-14.9, S-16.
+
+### S-14.2 The order of the media steps
+
+**Status:** built and tested with a real model
+**What it does.** For a request carrying pictures, recordings or clips (S-14.1), after section 5's checks (S-5.1, the unknown parts of S-5.8 included):
+1. **Before any load,** whatever the model and whether or not it runs (chat only): the recording checks (S-14.3), then the clip checks (S-14.4).
+2. **Before a load,** only when the model is not running and would be loaded for this request (every route of S-14.1): the model must be able to take the media (S-14.5); then its inline pictures are decoded (S-14.6; not on the token count).
+3. **The model is loaded** if needed (S-10), and counts a request in progress from here (S-14.37).
+4. **Once the model runs,** in this order: on a chat, audio or video with tools (S-14.7); pictures in tool results on a model that cannot see (S-14.9); other pictures on such a model (S-14.8); pictures fetched and converted (S-14.10, S-14.11; the token count: S-14.12); on a chat, recordings (S-14.27 to S-14.32), then clips (S-14.33).
+The first refusal answers; a refusal in steps 1 and 2 loads, unloads and downloads nothing. Only then does the request go on (S-8, S-4.2).
+**Inputs.** The request; the model's state.
+**Outputs.** The request as the model server gets it, or the first refusal.
+**Errors.** As the entries named; statuses and codes: S-14.38.
+**Related.** S-4.2, S-5.1, S-5.8, S-8, S-10, S-14.3 to S-14.38.
+
+### S-14.3 Recording checks before any load
+
+**Status:** built, tested with the fake server only
+**What it does.** On `POST /v1/chat/completions`, whatever the model, in this order:
+- an `input_audio` part on a message whose `role` is not `user`: `Audio input is supported on a user message, not on a '<role>' one.`;
+- more than 8 `input_audio` parts on user messages: `At most 8 audio recordings per request are supported, and this one carries <n>.`;
+- one that is not on the latest `user` message: `Audio input is supported on the latest user message, and this one carries it on an earlier turn. Re-send the recording on the current turn.`;
+- the recordings' `data` strings together longer than 34,952,536 characters plus 64 for each recording after the first: `Audio file is too large (max ~25 MB).` (one recording) or `Audio files are too large (max ~25 MB per message, all files together).` (several).
+**Flag: only source is Studio** (8 recordings; 34,952,536 characters, which is 25 MiB written as base64; the 64 per extra recording).
+**Inputs.** The chat's `input_audio` parts.
+**Outputs.** The request goes on, or the refusal.
+**Errors.** The first three: 400 `unsupported_parameter`; the size: 413 (S-14.38).
+**Related.** S-14.2, S-14.27, S-14.38.
+
+### S-14.4 Clip checks
+
+**Status:** built, tested with the fake server only
+**What it does.** On `POST /v1/chat/completions`, whatever the model, before any load, and once more after the model runs (S-14.33):
+- more than 4 clips: `Too many videos in one request (max 4).`;
+- then each clip's link, in order:
+  - starting `http://` or `https://` (any letter case): `Remote video URLs are not supported. Send the clip as a data URI instead.`;
+  - starting `data:` (any letter case): each `data:` header in turn, up to its `,`, is skipped (a `,` not found within 256 characters: `Unsupported video payload in data URI. Send the clip as base64 data.`); when the next 17 characters then hold a `:`, the remote message above if they start `http://` or `https://`, else the "Unsupported video payload" message;
+  - otherwise a `:` within its first 17 characters: `Unsupported video URL scheme ('<scheme>:'). Send the clip as a data URI.`;
+  - nothing left after the header: `Could not read the provided video file.`;
+  - its base64 (after the header) longer than 89,478,488 characters: `Video file is too large (max 64 MB).`;
+- all clips' base64 together longer than 89,478,488 characters: `Videos are too large (max 64 MB per request).`
+**Flag: only source is Studio** (4 clips; 89,478,488 characters, 64 MiB written as base64; the 256 and 17 characters).
+**Inputs.** The chat's `video_url` parts.
+**Outputs.** The request goes on, or the refusal.
+**Errors.** 400, the two size messages 413 (S-14.38).
+**Related.** S-14.2, S-14.33, S-14.38.
+
+### S-14.5 A model that is not running and cannot take the media
+
+**Status:** built, tested with the fake server only
+**What it does.** When the request's model is not running and would be loaded for it, before anything is loaded: the model can take the request's media when it has a projector (S-14.34: a `[local_model.multimodal_projector]` with a `source`, `"auto"` included, or a projector found with it on disk) and, for pictures, a projector file that is not on disk yet or takes pictures (S-14.35). `images = false` (S-14.36) is not looked at here: such a model is loaded, and its pictures are then refused by S-14.8. Pictures that are all in tool results do not count when the model could not take pictures (S-14.9). Otherwise the request is refused and nothing is loaded, unloaded or downloaded.
+**Inputs.** The request's media (S-14.1); the model's projector.
+**Outputs.** The request goes on, or the refusal.
+**Errors.** 400, type `invalid_request_error`, code `malformed_request`, `"param": "model"`, `The requested model does not support the <kinds> input in this request.`, where `<kinds>` names only what was attached, in the order `image`, `audio`, `video`, joined by ` or `. On the Anthropic routes in Anthropic's shape, without `param` (S-4.8).
+**Related.** S-4.8, S-10, S-14.8, S-14.9, S-14.34 to S-14.36.
+
+### S-14.6 Inline pictures decoded before a load
+
+**Status:** built and tested with a real model
+**What it does.** When the model would be loaded for the request and can take its pictures (S-14.5), every inline picture is put through the picture conversion first (S-14.20 to S-14.23): on a chat, `image_url` links starting `data:`; on `/v1/messages`, `base64` sources (also with an empty `data`) and `url` sources starting `data:`; on `/v1/responses`, `input_image` `image_url` strings starting `data:`. Links are not fetched here, and the token count (S-14.12) decodes nothing.
+**Inputs.** The request's inline pictures.
+**Outputs.** The request goes on, or the refusal.
+**Errors.** A picture the conversion refuses: 400 `Failed to process image.`, and nothing is loaded.
+**Related.** S-14.2, S-14.5, S-14.20 to S-14.23.
+
+### S-14.7 Audio or video with tools
+
+**Status:** built, tested with the fake server only
+**What it does.** On `POST /v1/chat/completions`, once the model runs (after it is loaded for the request, when it was not running), first of all: a tool-or-format request (S-5.1) carrying a recording is refused with `Audio input is not supported together with guided decoding or client-supplied tools yet.`; one carrying a clip with `Video input is not supported together with guided decoding or client-supplied tools yet.` So a model may be loaded (and another unloaded to make room) for a request that is then refused.
+**Inputs.** The tool-or-format test; the request's recordings and clips.
+**Outputs.** The request goes on, or the refusal.
+**Errors.** 400 (S-14.38).
+**Related.** S-5.1, S-14.2, S-14.38.
+
+### S-14.8 Pictures on a running model that cannot see
+
+**Status:** built and tested with a real model
+**What it does.** Once the model runs, on every route of S-14.1: when its model server was started without a projector that takes pictures (S-14.35; also because of `images = false`, S-14.36), a picture anywhere but in a tool result (S-14.9) is refused.
+**Inputs.** The request's pictures; the running model's projector.
+**Outputs.** The request goes on, or the refusal.
+**Errors.** 400 `Image provided but current GGUF model does not support vision.` (Anthropic's shape on the Anthropic routes, S-4.8).
+**Related.** S-4.8, S-14.2, S-14.9, S-14.35, S-14.36.
+
+### S-14.9 Pictures in tool results on a model that cannot see
+
+**Status:** built, tested with the fake server only
+**What it does.** Agent apps put screenshots in tool results; a model that cannot see gets a note in their place instead of a refusal.
+- **Before a load:** when every picture of the request is in a tool result (S-14.1) and the model could not take pictures, pictures do not count for S-14.5 (recordings and clips still do).
+- **Once the model runs,** when it does not take pictures: each picture in a tool result becomes a text part, `{"type": "text", "text": "[image omitted: this model cannot view images]"}` (on Responses `{"type": "input_text", ...}`). A result whose parts are then all text (type `text`, or on Responses `input_text`, `output_text` or `text`, each with a string `text`) becomes one string, the texts joined by line breaks: the chat message's `content`, the `tool_result`'s `content`, the Responses item's `output`.
+- A model that takes pictures gets them as S-14.10 to S-14.12 say.
+**Flag: only source is Studio** (the note's wording, which the model reads).
+**Inputs.** Pictures in tool results; the model's projector.
+**Outputs.** The request with notes in place of those pictures.
+**Errors.** None of its own.
+**Related.** S-14.1, S-14.5, S-14.8.
+
+### S-14.10 Chat pictures once the model runs
+
+**Status:** built and tested with a real model
+**What it does.** On `POST /v1/chat/completions`, each `image_url` part in turn (any message, in order): its link is `image_url.url`, or `image_url` given as text. Bare base64 (S-14.13) is left as it is. Any other link that does not start `data:` is fetched (S-14.13 to S-14.19) and becomes a `data:` URL. A `data:` URL, given or fetched, is converted (S-14.20 to S-14.23) and the part's link is replaced by the result; the part's other fields (such as `detail`) are kept, and `image_url` given as text becomes `{"url": ...}`. So the model server never fetches a link itself and only gets pictures it can read.
+**Inputs.** The chat's `image_url` parts.
+**Outputs.** The parts with `data:` URLs.
+**Errors.** The first failure, fetch or conversion, answers as S-14.13 to S-14.23 say.
+**Related.** S-14.2, S-14.13 to S-14.23.
+
+### S-14.11 Anthropic and Responses pictures once the model runs
+
+**Status:** built, tested with the fake server only
+**What it does.**
+- **`POST /v1/messages`:** each image block in turn (also inside tool results), read as a link: a `base64` source with a non-empty `data` as `data:<media_type, or image/jpeg when missing or empty>;base64,<data>`; a `url` source with a non-empty `url` as that link. It is fetched when it is a link (S-14.13 to S-14.19), then converted (S-14.20 to S-14.23), and its source becomes `{"type": "base64", "media_type": <the result's type>, "data": <the result's base64>}`. Blocks with another or an empty source, and bare base64 links, are left as they are.
+- **`POST /v1/responses`:** each `input_image` whose `image_url` is a string is fetched when it is a link, then converted, and its `image_url` replaced by the result.
+**Inputs.** The pictures of the two routes.
+**Outputs.** The pictures as the model server reads them.
+**Errors.** As S-14.13 to S-14.23, in Anthropic's shape on `/v1/messages` (S-4.8).
+**Related.** S-4.6, S-4.8, S-4.9, S-14.13 to S-14.23.
+
+### S-14.12 Picture links in Anthropic token counts
+
+**Status:** built, tested with the fake server only
+**What it does.** On `POST /v1/messages/count_tokens` to a local model, a count decodes and fetches nothing, yet a link must never reach the model server, which would fetch it. Before a load, S-14.5 applies; once the model runs, S-14.9 and S-14.8 apply. Then each image block whose `source.type` is `url` (also inside tool results), in order: a `url` starting `data:`, or bare base64 (S-14.13), stays; a scheme other than `https` is refused; an `https` link becomes `{"type": "base64", "media_type": "image/png", "data": <a 1×1 PNG>}`, without fetching anything. `base64` sources stay as they are. The count then goes on as S-4.7 says.
+**Inputs.** The count's image blocks.
+**Outputs.** The count's body, with no link left.
+**Errors.** 400 `Unsupported image URL scheme ('<scheme>:'). Send the image over https, or as a base64 data URL.`, in Anthropic's shape (S-4.8).
+**Related.** S-4.7, S-4.8, S-14.5, S-14.8, S-14.9, S-14.13.
+
+### S-14.13 Picture links: the scheme and the budget per request
+
+**Status:** built, tested with the fake server only
+**What it does.** Each request has one budget for its picture links: 8 links, 33,554,432 bytes (32 MiB), and 60 seconds counted from its first fetch.
+- **The scheme:** control characters and spaces at the link's start are skipped; when its first 64 characters hold no `:` and only base64 characters (letters, digits, `+`, `/`, `=`, `_`, `-`, spaces), it is bare base64 and is left as it is; otherwise the scheme is the text before the first `:` (at most its first 16 characters), in lower case.
+- **Refusals before fetching:** no links left in the budget: `Too many remote image URLs in one request (max 8).`; no bytes left: the fetch refusal of S-14.16; a scheme other than `https` (the link still counts): `Unsupported image URL scheme ('<scheme>:'). Send the image over https, or as a base64 data URL.`
+**Flag: only source is Studio** (8 links, 32 MiB, 60 seconds, the 64 and 16 characters).
+**Inputs.** The link; what is left of the request's budget.
+**Outputs.** A link to fetch, bare base64 left alone, or the refusal.
+**Errors.** 400 (S-14.38).
+**Related.** S-14.10 to S-14.12, S-14.14 to S-14.19.
+
+### S-14.14 Picture links: which addresses are refused
+
+**Status:** built and tested with a real model
+**What it does.** Before the first request of a fetch and after each redirect, the link's host is looked up (an address written in the link, in any of its IPv4 forms such as `2130706433`, `0x7f000001`, `0177.0.0.1` or `127.1`, is itself), and every address found must be public. Refused when any address is in: IPv4 `0.0.0.0/8`, `10.0.0.0/8`, `100.64.0.0/10`, `127.0.0.0/8`, `169.254.0.0/16`, `172.16.0.0/12`, `192.0.0.0/24` (except `192.0.0.9` and `192.0.0.10`), `192.0.2.0/24`, `192.168.0.0/16`, `198.18.0.0/15` (but see S-14.15), `198.51.100.0/24`, `203.0.113.0/24`, `224.0.0.0/4`, `240.0.0.0/4`; IPv6 `::`, `::1`, `::ffff:0:0/96`, `64:ff9b:1::/48`, `100::/64`, `2001::/23` (except `2001:1::1`, `2001:1::2`, `2001:3::/32`, `2001:4:112::/48`, `2001:20::/28`, `2001:30::/28`), `2001:db8::/32`, `2001:10::/28`, `2002::/16`, `3fff::/20`, `fc00::/7`, `fe80::/10`, `ff00::/8`, and the reserved blocks `::/8`, `100::/8`, `200::/7`, `400::/6`, `800::/5`, `1000::/4`, `4000::/3`, `6000::/3`, `8000::/3`, `a000::/3`, `c000::/3`, `e000::/4`, `f000::/5`, `f800::/6`, `fe00::/9`. The connection then goes only to the addresses checked, never to a fresh look-up of the name (so a name that changes its address between the check and the connection cannot reach this computer or the home network), and the certificate is checked against the name.
+The list is the special-purpose address registries ([IANA IPv4](https://www.iana.org/assignments/iana-ipv4-special-registry/), [IANA IPv6](https://www.iana.org/assignments/iana-ipv6-special-registry/)) as Python 3.13's `ipaddress` reads them for `is_global` ([Python docs](https://docs.python.org/3.13/library/ipaddress.html)), plus `2002::/16` (6to4, [RFC 3056](https://www.rfc-editor.org/rfc/rfc3056)) and `3fff::/20` (documentation, [RFC 9637](https://www.rfc-editor.org/rfc/rfc9637)).
+**Inputs.** The link's host.
+**Outputs.** The checked addresses, or the refusal.
+**Errors.** The fetch refusal of S-14.16.
+**Related.** S-14.13, S-14.15, S-14.16, S-14.17.
+
+### S-14.15 Picture links: names on a proxy tool's made-up addresses
+
+**Status:** built, tested with the fake server only
+**What it does.** Proxy tools in "fake-IP" mode answer every name with an address in `198.18.0.0/15`. Such an address is accepted (instead of refused by S-14.14) when both:
+- the link's host is a public name: it holds no `:`, its last label (trailing dots ignored) starts with a letter, it is not `localhost`, it holds a dot, and it does not end with `.local`, `.localhost`, `.internal`, `.lan`, `.home`, `.home.arpa`, `.corp` or `.intranet` (any letter case);
+- the computer's resolver is a fake-IP one: a made-up name `runvil-<24 random hex digits>.com` (port 443) resolves to at least one address, every one in `198.18.0.0/15`. Any failure, or the request's 60 seconds running out, means no. The answer is kept 60 seconds, for all requests. The made-up name is asked only when a public name resolved into that range.
+The host's other addresses must still be public, and an address in that range written in the link is still refused.
+`198.18.0.0/15` is the benchmarking range ([RFC 2544](https://www.rfc-editor.org/rfc/rfc2544)); `.local` is [RFC 6762](https://www.rfc-editor.org/rfc/rfc6762)'s, `.localhost` [RFC 6761](https://www.rfc-editor.org/rfc/rfc6761)'s, `.home.arpa` [RFC 8375](https://www.rfc-editor.org/rfc/rfc8375)'s. **Flag: only source is Studio** (the rest of the suffix list, the probe and its 60 seconds).
+**Inputs.** The link's host and its addresses.
+**Outputs.** The addresses accepted, or the refusal.
+**Errors.** The fetch refusal of S-14.16.
+**Related.** S-14.14, S-14.16.
+
+### S-14.16 Picture links: requests, redirects, time and size
+
+**Status:** built and tested with a real model
+**What it does.** A fetch makes at most 4 requests: a `GET` with a common desktop browser's `User-Agent` (one of a short fixed list, chosen at random for each fetch), directly to a checked address (S-14.14) or through a proxy (S-14.17 to S-14.19).
+- **Redirects:** 301, 302, 303, 307 or 308 with a `Location`: the new link is joined to the current one, must again be `https`, and its host's addresses are checked again (S-14.14, S-14.15); its request chooses a proxy again. Any other status than 200, or a fifth request, is refused.
+- **Time:** each request (connecting and waiting for the reply's head) and each read of the reply's body has 15 seconds, or what is left of the request's 60 when less; each look-up of a host's addresses has all that is left of the 60.
+- **Size:** the limit is the smaller of 10,485,760 bytes (10 MiB) and the bytes left in the request's budget. A `Content-Length` of digits above it is refused; a body read past it is refused.
+- **Result:** `data:<type>;base64,<body>`, where `<type>` is the reply's `Content-Type` (before any `;`, lower case) when it starts `image/`, else `image/png`. The body's bytes are taken from the request's budget.
+**Flag: only source is Studio** (4 requests, 15 seconds, 10 MiB, the browser `User-Agent` list).
+**Inputs.** A link that passed S-14.13.
+**Outputs.** The picture as a `data:` URL.
+**Errors.** Every failure (an address refused, a scheme, a status, too many redirects, too big, too slow, a proxy failure, a broken connection): 400 `Could not fetch the remote image URL. Send the image as a base64 data URL instead.` The Gateway's log names the host and the reason, never the whole link.
+**Related.** S-14.10 to S-14.15, S-14.17 to S-14.19, S-21.
+
+### S-14.17 Picture links: the proxy settings read
+
+**Status:** built, tested with the fake server only
+**What it does.** Picture fetches use a proxy the way Python's `urllib` reads one ([`getproxies`](https://docs.python.org/3.13/library/urllib.request.html#urllib.request.getproxies)):
+- **Environment:** every variable whose name is longer than 5 characters and ends `_proxy` (any letter case), keyed by the part before it in lower case (`https`, `no`, ...); empty values are skipped. On Windows names are read in upper case, so `https_proxy` and `HTTPS_PROXY` are one; elsewhere a lower-case one wins, and an empty lower-case one removes its key.
+- **Windows' Internet settings,** only when the environment gives no entry at all: `HKEY_CURRENT_USER\Software\Microsoft\Windows\CurrentVersion\Internet Settings`, read (never written) at each fetch. Nothing unless `ProxyEnable` is non-zero (or non-empty text). Then a `ProxyServer` with no `=` and no `;` is the proxy for `http`, `https` and `ftp`; otherwise its `;`-separated `protocol=address` parts in order (a part without `=` ends the reading, keeping those before it). An address not starting `<scheme>://` gets `http://` for `http`, `https` and `ftp`, and `socks://` for `socks`; a `socks` entry is used for `http` and `https` when they have none. Settings of an unusual type count as missing.
+On other systems only the environment is read. Only picture fetches use these settings; the Gateway's other outgoing calls are as their own sections say.
+**Inputs.** The environment; on Windows, the Internet settings.
+**Outputs.** The proxy table used by S-14.18.
+**Errors.** None of its own.
+**Related.** S-14.18, S-14.19.
+
+### S-14.18 Picture links: when a proxy is used
+
+**Status:** built, tested with the fake server only
+**What it does.** Before each request of a fetch, after its address check: the proxy is the table's `https` entry (S-14.17), unless the bypass list names the host. The host here is the link's host name, plus `:<port>` when the link gives a port other than 443.
+- **Bypass with the environment:** `no_proxy` `*` bypasses every host; otherwise its comma-separated names (spaces and leading dots removed, any letter case), each matching when it equals the host or the host without its port, or when either ends with `.<name>` ([`proxy_bypass`](https://docs.python.org/3.13/library/urllib.request.html#urllib.request.proxy_bypass)).
+- **Bypass with Windows' Internet settings** (only when `ProxyEnable` is on and `ProxyOverride` is not empty): its `;`-separated entries (spaces removed): `<local>` matches a host without a dot; any other entry is a wildcard pattern (`*`, `?`, `[...]` with `!` and ranges, any letter case) matched against the host without its port.
+- When a proxy is chosen, the list is asked again with the first checked address (`[...]` for IPv6, with the link's port when it gives one); when it names it, the request goes directly to that address.
+**Inputs.** The proxy table; the link.
+**Outputs.** A proxy, or a direct request.
+**Errors.** None of its own.
+**Related.** S-14.14, S-14.17, S-14.19.
+
+### S-14.19 Picture links: a request through a proxy
+
+**Status:** built, tested with the fake server only
+**What it does.** The proxy setting is read as `[scheme:][//][user[:password]@]host[:port][/...]` (`scheme:/` without the second `/`, or a port that is not a number, is unreadable); its scheme is not used, and its port is 443 when none is given. The proxy's own address is not checked (a proxy tool usually runs on this computer). The Gateway sends it `CONNECT <first checked address>:<port> HTTP/1.1` with `Host: <the same>` and, when both user and password are non-empty, `Proxy-Authorization: Basic <base64 of user:password>` (each percent-decoded), so the proxy is told the address that was checked, never the name. Any answer but 200 ends the fetch. Through the tunnel: TLS with the link's host name (sent as SNI, certificate checked against it with the system's certificate store; HTTP/1.1), then `GET <path?query>` with `Host: <host[:port]>`, the browser `User-Agent` (S-14.16) and `Accept: */*`. The reply is handled as S-14.16 says.
+**Inputs.** The chosen proxy; the checked address; the link.
+**Outputs.** The reply, as a direct request's.
+**Errors.** A proxy that cannot be read, reached, or refuses, and a TLS failure through it: S-14.16's fetch refusal. The log never shows the link or the proxy's user and password.
+**Related.** S-14.16, S-14.17, S-14.18.
+
+### S-14.20 Picture conversion: reading the picture
+
+**Status:** built and tested with a real model
+**What it does.** A `data:` URL's text after its first `,` is decoded as base64 (characters outside the alphabet skipped; wrong padding fails), whatever its header says. The format is recognised from its first bytes: PNG, JPEG, GIF, WebP, BMP, ICO, TIFF, PNM (`P1` to `P6`), QOI or DDS; anything else fails (PAM `P7`, TGA, PSD, HEIC and AVIF among them; see S-14.41). A JPEG must reach its end marker through its markers and scans. A width or height of 0, more than 178,956,970 pixels (width × height), a decode needing more than 1,431,655,760 bytes, or more than the picture budget allows (S-14.26) fails. An animated picture is read as its first frame. The orientation is the EXIF orientation (1 to 8) of a JPEG or PNG, or a TIFF's orientation tag; a WebP's is ignored, and a malformed EXIF block counts as none. A 16-bit grayscale PNG (bit depth 16, colour type 0) has its transparency key dropped.
+The pixel limit is twice Pillow's default `MAX_IMAGE_PIXELS`, where Pillow refuses a picture as a decompression bomb ([Pillow docs](https://pillow.readthedocs.io/en/stable/reference/Image.html#PIL.Image.MAX_IMAGE_PIXELS)). **Flag: only source is Studio** (1,431,655,760 bytes, 8 bytes for each of those pixels).
+**Inputs.** A picture as a `data:` URL.
+**Outputs.** The decoded picture and its orientation, for S-14.21.
+**Errors.** No `,`, bad base64, or a picture that cannot be read: 400 `Failed to process image.`
+**Related.** S-14.6, S-14.10 to S-14.12, S-14.21 to S-14.26, S-14.41.
+
+### S-14.21 Picture conversion: what the model server gets
+
+**Status:** built and tested with a real model
+**What it does.** After S-14.20, in order:
+1. The picture is turned upright by its orientation (2 mirror, 3 half turn, 4 flip, 5 transpose, 6 quarter turn clockwise, 7 transverse, 8 quarter turn anticlockwise).
+2. If it has an alpha channel and any pixel's alpha (at 8 bits) is below 255: flattened (S-14.23) and written as PNG.
+3. Else, if it was turned: a JPEG the model server reads (S-14.22) is written again as JPEG (gray stays gray; no chroma subsampling) at the libjpeg quality (1 to 100) whose standard luminance table, scaled as libjpeg scales it, has the sum closest to the sum of the original's table 0 (ties: the higher quality; 75 when the original has no table 0); anything else is flattened and written as PNG.
+4. Else a PNG or a JPEG the model server reads (S-14.22) passes unchanged, its type taken from its bytes, not from what the header said.
+5. Else flattened and written as PNG.
+The result is `data:image/png;base64,...` or `data:image/jpeg;base64,...`. Formats the model server cannot read (WebP, GIF, BMP, TIFF and the rest) become PNG, transparent pictures read clearly, and sideways phone photos arrive upright. The standard quantization tables and their scaling are libjpeg's ([IJG libjpeg](https://www.ijg.org/), `jcparam.c`; the tables are those of the JPEG standard, ITU-T T.81 Annex K).
+**Inputs.** The decoded picture.
+**Outputs.** The picture as a `data:` URL.
+**Errors.** As S-14.20 and S-14.26.
+**Related.** S-14.20, S-14.22, S-14.23, S-14.26.
+
+### S-14.22 Which PNG and JPEG files the model server reads
+
+**Status:** built and tested with a real model
+**What it does.** The model server reads pictures with the stb_image library ([stb_image.h](https://github.com/nothings/stb/blob/master/stb_image.h)), so only files it reads may pass unchanged (S-14.21):
+- **A JPEG** (starting `FF D8`) when, walking its markers from byte 2 (each `FF xx` with a two-byte length; fill bytes `FF FF` skipped), a frame header `C0` to `CF` (not `C4`, `C8` or `CC`) comes before `D9` or `DA`, the frame is `C0`, `C1` or `C2`, and it says 8-bit precision, a non-zero height and width, and 1 or 3 components.
+- **A PNG** when, walking its chunks after the signature: IHDR comes first, only first, and is 13 bytes long; no chunk runs past the end; every chunk other than IHDR, PLTE, IDAT and IEND is ancillary (first letter lower case); the IDAT data inflates (zlib) without error to no more than `2 × height × ((width × bits per pixel + 7) ÷ 8 + 1) + 64` bytes (bits per pixel = bit depth × 1 for colour types 0 and 3, × 3 for 2, × 2 for 4, × 4 for 6 or any other); and the zlib stream has ended when IEND is reached.
+**Inputs.** A PNG or JPEG file.
+**Outputs.** Whether it passes unchanged.
+**Errors.** None of its own.
+**Related.** S-14.21.
+
+### S-14.23 Flattening a picture
+
+**Status:** built and tested with a real model
+**What it does.** A flattened picture is 8-bit RGB: 16-bit gray becomes 8-bit by `(v + 128) ÷ 257`; a picture without alpha, or with alpha that is opaque everywhere, keeps its colours. With transparency, the background is chosen so the picture reads clearly: with L = `(R × 19595 + G × 38470 + B × 7471 + 32768) >> 16` per pixel, ink = the sum of `L × A ÷ 255` and alpha = the sum of A (whole numbers), the background is black when `255 × ink > 128 × alpha > 0` (light ink on transparency, such as a dark-mode logo), else white; each colour becomes `t = bg × (255 − A) + c × A + 128`, then `((t >> 8) + t) >> 8`. The luma weights are ITU-R 601-2's as Pillow writes them for its `L` mode ([Pillow docs](https://pillow.readthedocs.io/en/stable/reference/Image.html#PIL.Image.Image.convert)). **Flag: only source is Studio** (the choice between a black and a white background).
+**Inputs.** The decoded picture.
+**Outputs.** An 8-bit RGB picture.
+**Errors.** None.
+**Related.** S-14.21.
+
+### S-14.24 Converted pictures remembered
+
+**Status:** built, tested with the fake server only
+**What it does.** Conversion results are kept by the SHA-256 of the picture's base64 text, up to 256 results and 67,108,864 characters in all (the oldest dropped first); a picture that passed unchanged keeps only its `data:...;base64,` prefix. A picture sent again is not converted again. Failures are not kept. **Flag: only source is Studio** (256 results, 67,108,864 characters).
+**Inputs.** Each picture converted.
+**Outputs.** The remembered results.
+**Errors.** None.
+**Related.** S-14.20, S-14.21.
+
+### S-14.25 How many decodes run at once
+
+**Status:** built, tested with the fake server only
+**What it does.** Every picture conversion (before a load and once the model runs) and every request's recording preparation (S-14.27 to S-14.32) starts only once one of N places is free, N = the number of processors the operating system reports + 4, at most 32 (the default worker count of Python's thread pool, [Python docs](https://docs.python.org/3.13/library/concurrent.futures.html#threadpoolexecutor)). The rest wait in turn; a request that ends while waiting gives up its turn. Decoding never holds up the Gateway's other requests. Answers are unchanged; only when they come.
+**Inputs.** Decodes from all requests.
+**Outputs.** At most N decodes at a time.
+**Errors.** None.
+**Related.** S-14.20, S-14.26, S-14.27.
+
+### S-14.26 The picture memory budget
+
+**Status:** built, tested with the fake server only
+**What it does.** A safety decision of the owner, kept deliberately tighter than the program this was modeled on, so that pictures can never use more than about 2 GiB together on a 16 GB laptop (DECISIONS.md). Every picture conversion (inside S-14.25's places) holds, from just before its decode until its `data:` URL is written, a share of one budget of 2,147,483,648 bytes (2 GiB) shared by all requests. The share is worked out from the picture's header before decoding, as the largest of these, with P = width × height, W = width, H = height and B = the decoded format's bytes per pixel (1 to 8):
+- the decode: P × (B + the decoder's own: 0 for a PNG that is not interlaced; 1 for a JPEG, or 2 × its components + 1 for a progressive one; 5 for WebP; B + 1 for GIF; B for TIFF, an interlaced PNG and every other format);
+- the picture with its 8-bit RGB canvas: P × (B + 3);
+- the canvas turned: P × 6;
+- the PNG written: 3 × P + N, then N + the base64 length of N bytes, where N (the PNG's largest size) = R + R ÷ 1024 + 1,024 + 57 + 12 for each 262,144-byte piece of R, with R = H × (3 × W + 1);
+- a picture passed unchanged: the base64 length of its file;
+- a JPEG written again after turning (S-14.21 step 3): 2 × B × P, then B × P + A, then A + the base64 length of A bytes, with the allowance A = 2 × B × P + 65,536;
+plus 2,097,152 and (3 × B + 16) × W. A share above the whole budget is refused before decoding, and so is a turned JPEG whose new file would pass its allowance. A picture whose share does not fit beside those already held waits until enough is given back. Pictures refused before decoding hold nothing. The conversion stays within its share. Recordings do not use this budget (they have S-14.25's limit only).
+**Inputs.** Each picture's header; the shares held.
+**Outputs.** The picture converted when its share fits, or the refusal.
+**Errors.** A share above the budget: 400 `Failed to process image.` (as S-14.20).
+**Related.** S-14.20, S-14.21, S-14.25.
+
+### S-14.27 Recordings on a running model
+
+**Status:** built and tested with a real model
+**What it does.** On `POST /v1/chat/completions`, once the model runs and after its pictures (S-14.2): a request with recordings on a model whose projector does not take audio (S-14.35) is refused. Otherwise its recordings are prepared in order: a `data` string starting exactly `data:` (lower case) loses everything up to its first `,` (with no `,`, nothing is left); each is decoded as base64 (characters outside the alphabet skipped). Then S-14.28 to S-14.32.
+**Inputs.** The chat's recordings.
+**Outputs.** The recordings' bytes, for S-14.28.
+**Errors.** No audio: 400 `Audio provided but current GGUF model does not support audio input.`; wrong padding: 400 `Could not decode the provided audio file.`
+**Related.** S-14.2, S-14.25, S-14.28 to S-14.32, S-14.35.
+
+### S-14.28 Recordings passed on as they are
+
+**Status:** built and tested with a real model
+**What it does.** A recording that is WAV (`RIFF....WAVE`) or MP3 (after an ID3v2 tag, a frame header `FF Ex` whose MPEG version is not "reserved" and whose layer is III) **and** whose length comes from its headers (S-14.29) is passed on as it is. This is checked for every recording before any is decoded: one over 1,800 seconds is refused. Any other recording, including a WAV or MP3 without a length from its headers (a non-PCM WAV such as A-law, mu-law or ADPCM; no `data` chunk; MP3 frames that do not walk to the end), is decoded (S-14.30).
+**Inputs.** Each recording's bytes.
+**Outputs.** Recordings passed on, and those to decode.
+**Errors.** Over 1,800 seconds: 413 `Audio is too long (max 30 minutes).` **Flag: only source is Studio** (1,800 seconds).
+**Related.** S-14.29, S-14.30, S-14.31.
+
+### S-14.29 A recording's length from its headers
+
+**Status:** built, tested with the fake server only
+**What it does.**
+- **WAV:** a PCM or float `fmt ` chunk (also `WAVE_FORMAT_EXTENSIBLE` with a PCM or float sub-format): bytes per second = rate × channels × bits ÷ 8 (the block size for odd bit depths; the declared byte rate when that is 0); the length is the smaller of the `data` chunk's size (when not 0) and the bytes actually there, divided by the bytes per second ([`WAVEFORMATEX`](https://learn.microsoft.com/en-us/windows/win32/api/mmreg/ns-mmreg-waveformatex), [`WAVEFORMATEXTENSIBLE`](https://learn.microsoft.com/en-us/windows/win32/api/mmreg/ns-mmreg-waveformatextensible)).
+- **MP3:** the frames are walked (1,152 samples each for MPEG-1, 576 for MPEG-2 and 2.5; bitrate and rate from each frame header, ISO/IEC 11172-3 and 13818-3); after the last frame the rest must be an ID3v1 `TAG` (128 bytes), an ID3v2 tag, an APE tag, or fewer than 4 bytes.
+Anything else has no length from its headers.
+**Inputs.** A WAV or MP3 recording.
+**Outputs.** Its length in seconds, or none.
+**Errors.** None of its own.
+**Related.** S-14.28.
+
+### S-14.30 Other recordings decoded
+
+**Status:** built and tested with a real model
+**What it does.** Each recording to decode, in order: a playlist (the test of S-14.33) is refused. Otherwise the container is recognised from its bytes (WAV, AIFF, CAF, FLAC, Ogg, Matroska and WebM, MP4 and M4A, ADTS AAC, MPEG audio) and its default audio track decoded (PCM including A-law and mu-law, ADPCM, FLAC, Vorbis, AAC-LC, ALAC, MPEG layers I to III); a damaged packet is skipped, and a file cut short keeps what came before the cut. Each frame's channels are averaged into one (samples from −1 to 1), at the track's own rate (that of its first decoded block).
+- **Samples one recording may decode:** the request's first recording up to rate × 1,800 and at most 86,400,000; a later one up to rate × min(1,800, ⌈1,800 − the seconds before it⌉) and at most min(86,400,000 × that ÷ 1,800, 86,400,000 − the samples decoded before it), rounded down, where "before it" counts every earlier recording's seconds (passed on or decoded) and only decoded recordings' samples. When either part left is 0 or less, or the recording goes over while decoding, it is refused as too long.
+Opus, WMA, AMR, AC-3, HE-AAC and other codecs are not decoded (planned: S-14.40).
+**Flag: only source is Studio** (86,400,000 samples, which is 48 kHz for 30 minutes).
+**Inputs.** The recordings to decode.
+**Outputs.** Mono samples and a rate for each.
+**Errors.** Too long: 413 `Audio is too long (max 30 minutes).`; a playlist, no recognised container, no audio track, a codec it cannot decode, no samples, or a rate of 0: 400 `Could not decode the provided audio file.`
+**Related.** S-14.28, S-14.31, S-14.33, S-14.40.
+
+### S-14.31 Recording lengths and fitting into 25 MiB
+
+**Status:** built, tested with the fake server only
+**What it does.**
+- **Lengths:** each recording in order, passed on or decoded (samples ÷ rate): under 0.001 seconds is refused as too short; the running total over 1,800 seconds as too long.
+- **Size:** the WAV budget is 26,214,400 bytes (25 MiB) minus the bytes of the recordings passed on. With one decoded recording: kept as it is when 44 + 2 × samples fits the budget; else its new rate is ⌊max(1, ⌊(budget − 44) ÷ 2⌋) ÷ seconds⌋, at most its own rate, refused below 8,000, and the samples are resampled to it (refused if they still do not fit). With several: the highest rate R (searched by halving between 0 and the highest of their rates) at which the sum, over them, of 44 + 2 × (samples when R is at least its rate, else max(1, round(samples ÷ rate × R))) fits the budget; each recording above R is resampled to R; refused when R is under 8,000.
+- **Resampling** (linear): the new length is round(samples ÷ old rate × new rate) (halves to even), at least 1; new sample i is read at time i × (duration ÷ new length) on the straight line between the two old samples around it (old sample j at j × (duration ÷ old length)), the last old sample past the end.
+**Flag: only source is Studio** (0.001 seconds, 25 MiB, 8,000 Hz).
+**Inputs.** The recordings' lengths and samples.
+**Outputs.** Decoded recordings that fit.
+**Errors.** 400 `Audio is too short (min 1 ms).`; 413 `Audio is too long (max 30 minutes).`; a rate below 8,000: 400 `Could not decode the provided audio file.`
+**Related.** S-14.28, S-14.30, S-14.32.
+
+### S-14.32 The WAV written, and where recordings go
+
+**Status:** built and tested with a real model
+**What it does.** Each decoded recording becomes a WAV with a 44-byte header (`RIFF`; a 16-byte `fmt `: PCM, 1 channel, its rate, 2 bytes a sample, 16 bits; `data`): samples that are not a number or are infinite become 0; when the loudest is over 1, all are divided by it; each is multiplied by 32,767 and cut toward zero to 16 bits. A rate whose byte rate (rate × 2) does not fit in 32 bits is refused. Then every `input_audio` part is removed from every message, and each recording, in order, is added at the end of the latest `user` message's content as `{"type": "input_audio", "input_audio": {"data": <base64, without any header>, "format": "wav" or "mp3"}}` (text content first becomes a text part).
+**Inputs.** The prepared recordings.
+**Outputs.** The chat with its recordings on the latest user turn.
+**Errors.** 400 `Could not decode the provided audio file.`
+**Related.** S-14.27 to S-14.31.
+
+### S-14.33 Clips on a running model
+
+**Status:** built, tested with the fake server only
+**What it does.** On `POST /v1/chat/completions`, once the model runs, after its recordings: a request with clips on a model that does not take video (S-14.35) is refused. The clip checks run again (S-14.4). For each clip, only as much of its base64 as gives its first 1,048,576 bytes is decoded; it is a playlist when, after a byte-order mark, spaces, tabs and line breaks, it starts `#EXTM3U` or `ffconcat`, or when, before its first zero byte, it holds `<mpd` and `dash:profile` or `3gpp:pss:profile:dash1` (any letter case), and a playlist is refused (it would make the model server open the files it names). Each clip part then becomes `{"type": "input_video", "input_video": {"data": <base64, without its header>}}`. Clips are passed on as they came (shrinking them is planned: S-14.39). HLS playlists are [RFC 8216](https://www.rfc-editor.org/rfc/rfc8216)'s, `ffconcat` is FFmpeg's [concat format](https://ffmpeg.org/ffmpeg-formats.html#concat), DASH manifests are ISO/IEC 23009-1's. **Flag: only source is Studio** (the 1 MiB looked at).
+**Inputs.** The chat's clips; the running model.
+**Outputs.** `input_video` parts.
+**Errors.** No video: 400 `Video provided but the current GGUF model cannot take video input. It needs an mmproj with video support, and ffmpeg/ffprobe installed.`; a playlist: 400 `Could not process the provided video file.`; the clip checks' refusals (S-14.4).
+**Related.** S-14.4, S-14.35, S-14.39.
+
+### S-14.34 The projector
+
+**Status:** built and tested with a real model
+**What it does.** A vision or audio model needs a second file beside its model file, its multimodal projector. A local model's projector is set in its entry's `[local_model.multimodal_projector]` table with `source`:
+- a GGUF file on this computer (a path on another computer or a device is refused, S-2.18);
+- `"auto"`: the projector of the model's Hugging Face repo, downloaded with the model and chosen as S-18 says, for a model whose `source` is `org/repo:QUANT`;
+- an `https` link pinned by `sha256`, as the existing format allows: downloaded as S-18 says (planned there).
+A model found on disk may have a projector found with it (S-19). The projector is set only in the entry, not on the load route. At start, the model server gets `--mmproj <file>` (unless S-14.36 leaves it out); when no projector is passed, `--no-mmproj-auto` is passed instead, so the model server never picks one beside the model file by itself. A projector given in `extra_args` (`--mmproj`, `-mm`; S-11.15) counts too: the last one on the command line is the one the model runs with. The projector is counted in memory estimates and fitting (S-12.24) and may be kept off the card (`--no-mmproj-offload`, S-12). These are llama.cpp's own options ([llama-server README](https://github.com/ggml-org/llama.cpp/blob/master/tools/server/README.md)).
+**Inputs.** The entry's projector table; `extra_args`.
+**Outputs.** The projector the model server starts with.
+**Errors.** `source = "auto"` on a model whose `source` is not `org/repo:QUANT`: a problem of S-2.4, `` local_model "<name>": multimodal_projector source "auto" needs a model source of the form org/repo:QUANT; give the projector's file instead ``. A repo with no projector: S-18. Other path checks: S-2.18, S-2.19.
+**Related.** S-2.4, S-2.18, S-2.19, S-9.16, S-11.15, S-12.24, S-14.35, S-14.36, S-18, S-19.
+
+### S-14.35 What a model can take
+
+**Status:** built and tested with a real model
+**What it does.**
+- **Pictures:** a projector takes pictures when its header says `clip.has_vision_encoder` true, or does not say `clip.has_audio_encoder` true (an older or unreadable file counts as taking pictures). **Audio:** when its header says `clip.has_audio_encoder` true. These are the header keys of llama.cpp's multimodal projectors ([`tools/mtmd/clip-impl.h`](https://github.com/ggml-org/llama.cpp/blob/master/tools/mtmd/clip-impl.h)).
+- **A running model** takes pictures and audio by the projector on its model server's command line (S-14.34); none passed, none taken. It takes video when the model server's `GET /props` said `modalities.video` true, read once when the model became ready.
+- **A model not running** is judged by S-14.5; a projector file not on disk yet counts as able.
+**Inputs.** The projector file's header; the model server's `/props`.
+**Outputs.** Whether the model takes pictures, audio and video.
+**Errors.** None: an unreadable header counts as pictures.
+**Related.** S-4.11, S-14.5, S-14.8, S-14.27, S-14.33, S-14.34.
+
+### S-14.36 Turning pictures off: `images`
+
+**Status:** built and tested with a real model
+**What it does.** `images = false` turns a model's vision off without removing its projector. It is set in the model's `[[local_model]]` entry or given on the load route (`"images": false`), kept as other load settings are (S-10.6); `true` and leaving it out are the same.
+- **At start:** when it is `false` and the projector takes pictures (S-14.35), no `--mmproj` is passed (and so `--no-mmproj-auto` is, S-14.34); a projector that takes only audio is still passed. A projector set as `"auto"` is still downloaded.
+- **Reload:** a running model started with the other value shows `reload_required`, and the load route starts it again (S-10.7).
+- **Estimates:** a projector the load would not start is not counted (S-12.24); the estimate's body may give `images` (S-12.19).
+- **Model list:** its `images` capability is `false` (S-9.2).
+- A picture sent to such a model loads it and is then refused (S-14.5, S-14.8).
+**Inputs.** `images`.
+**Outputs.** The projector passed or left out.
+**Errors.** Not `true` or `false`: `` `images` must be true or false `` (a problem of S-2.4, or on the load route 400 `invalid_load_settings`, S-11.2).
+**Related.** S-9.2, S-10.6, S-10.7, S-11.1, S-11.2, S-12.19, S-12.24, S-14.5, S-14.8, S-14.34.
+
+### S-14.37 Media requests are in progress, and can be stopped
+
+**Status:** built, tested with the fake server only
+**What it does.** From the moment a request carrying pictures, recordings or clips is about to make its model ready until the model server's reply has begun, the model counts one more request in progress (S-10.10), so idle unload and making room leave it alone while links are fetched and pictures and recordings converted. A cancel by the request's ids (S-8.18, S-8.19) stops its picture fetches and conversions at once, with the usual answer of a stopped request (S-8.21).
+**Inputs.** Requests with media; cancels.
+**Outputs.** As above.
+**Errors.** As S-8.21.
+**Related.** S-8.18 to S-8.21, S-10.10, S-10.14.
+
+### S-14.38 Statuses and codes of the media refusals
+
+**Status:** planned, not yet built
+**What it does.** Every refusal of this section uses the contract's envelope (C-11.1), type `invalid_request_error`, always with a code (S-4.19):
+
+| Refusal | Status | `code` |
+|---|---|---|
+| Recordings on the wrong message, too many recordings (S-14.3) | 400 | `unsupported_parameter` |
+| A model not running that cannot take the media (S-14.5) | 400 | `malformed_request`, with `"param": "model"` |
+| A running model that cannot take pictures, audio or video; audio or video with tools (S-14.7, S-14.8, S-14.27, S-14.33) | 400 | `unsupported_content` |
+| Too large or too long: recordings, clips (S-14.3, S-14.4, S-14.28, S-14.30, S-14.31) | 413 | `request_too_large` |
+| Every other refusal: too many clips or links, a link's scheme, a fetch, a picture, recording or clip that cannot be read, too short, a playlist | 400 | `malformed_request` |
+
+On the Anthropic routes the same status and message come in Anthropic's shape (S-4.8).
+**Inputs.** None.
+**Outputs.** None of its own.
+**Errors.** As the table says.
+**Related.** C-4.4, C-11.1, S-4.8, S-4.19, S-14.3 to S-14.33.
+
+### S-14.39 Shrinking video clips
+
+**Status:** planned, not yet built
+**What it does.** When FFmpeg's programs (`ffmpeg`, `ffprobe`) are available, a clip larger than 640 × 360 pixels or shorter than 1 second is made smaller before the model server reads it: at most 640 × 360, at most 4 frames a second, at least 1 second long. Video is refused for a model whose model server cannot find FFmpeg's programs, with S-14.33's "cannot take video input" message, instead of being passed on to fail in the model server. Looking for those programs never reads another app's private folders (S-2.19). **Flag: only source is Studio** (640 × 360, 4 frames a second, 1 second).
+**Inputs.** Clips; FFmpeg's programs.
+**Outputs.** Smaller clips.
+**Errors.** As S-14.33.
+**Related.** S-2.19, S-14.33.
+
+### S-14.40 Phone and browser audio formats
+
+**Status:** planned, not yet built
+**What it does.** Recordings in Opus (in Ogg or WebM, what browsers and many phones record), WMA, AMR, AC-3 and E-AC-3, and HE-AAC are decoded into WAV as S-14.30 to S-14.32 say, instead of being refused with `Could not decode the provided audio file.`
+**Inputs.** Such recordings.
+**Outputs.** WAV recordings the model server reads.
+**Errors.** As S-14.30 to S-14.32.
+**Related.** S-14.30.
+
+### S-14.41 Phone photo formats
+
+**Status:** planned, not yet built
+**What it does.** HEIC and AVIF photos (what many phones take) are converted as S-14.20 to S-14.23 say, instead of being refused with `Failed to process image.`
+**Inputs.** Such pictures.
+**Outputs.** PNG or JPEG pictures the model server reads.
+**Errors.** As S-14.20 to S-14.26.
+**Related.** S-14.20, S-14.21.
