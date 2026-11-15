@@ -57,8 +57,8 @@ IDs `K-<n>` are never reused. The last group holds general lessons for writing r
 - **Related:** S-8.20
 - **What goes wrong:** cancel values that match no running request are kept for 30 seconds with no limit on their number, and each may be as long as a request body. A burst holds that much memory for 30 seconds.
 - **When:** a buggy or hostile key holder sending many cancels.
-- **Rewrite:** Avoid. S-8.20 does not require an unbounded store; cap the number and length of kept values.
-- **Test idea:** send many large unmatched cancels and check memory stays bounded.
+- **Rewrite:** Avoid. S-8.20 caps the store: at most 1,024 kept values, each at most 256 characters (DECISIONS.md D-95).
+- **Test idea:** send 1,025 unmatched cancels and check the first is no longer kept; send one of 257 characters and check it is not kept.
 
 ### K-7 The one-call rule can let two calls through in a stream
 

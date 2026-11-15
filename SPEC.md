@@ -2491,7 +2491,7 @@ What a stopped request sees: S-8.21. Only key and sign-in cookie holders may cal
 ### S-8.20 A cancel that arrives before its request
 
 **Status:** built, tested with the fake server only
-**What it does.** A `cancel_token` sent to S-8.19 that matches no running request is kept for 30 seconds. A request that registers within that time with that value as its `cancel_token` or its `conversation_id` is stopped the moment it registers, before it loads, waits or reaches a model server (it gets S-8.21's 499), and the kept value is then used up. Kept values older than 30 seconds are dropped. So an app may send its cancel before its request has reached the Gateway.
+**What it does.** A `cancel_token` sent to S-8.19 that matches no running request is kept for 30 seconds. A request that registers within that time with that value as its `cancel_token` or its `conversation_id` is stopped the moment it registers, before it loads, waits or reaches a model server (it gets S-8.21's 499), and the kept value is then used up. Kept values older than 30 seconds are dropped. At most 1,024 values are kept at once; when another must be kept, the oldest kept value is dropped to make room. A value longer than 256 characters is not kept (the cancel still stops any running request it matches). So an app may send its cancel before its request has reached the Gateway. (The two limits are the conductor's choice, DECISIONS.md D-95.)
 **Inputs.** `cancel_token`.
 **Outputs.** The kept value; the later request stopped.
 **Errors.** None.
