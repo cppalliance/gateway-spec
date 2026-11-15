@@ -584,31 +584,31 @@ The new keys for planned features are in S-2.28 to S-2.31.
 **Status:** built, tested with the fake server only
 **What it does.**
 
-| Key | Meaning | Default | Takes effect | Described in |
-|---|---|---|---|---|
-| `cache_dir` | The cache root; the program's llama.cpp install is `<cache_dir>/llama.cpp` | `~/.runvil` | Next start; hand edit only (S-2.11) | S-2.16, C-12.4 |
-| `model_storage_dir` | Where downloaded models go | `<cache_dir>/models` | Next download, and listings and Remove from disk from then on | S-2.16, S-18, S-19 |
-| `llama_server_path` | An exact model server program | None | Next start; hand edit only | S-1.4, S-13 |
-| `llama_backend` | The existing format's build choice; accepted and kept with no effect | None | None | S-2.5, S-13.21 |
-| `scan_dirs` | Extra folders to look for models in | `[]` | Apply | S-19 |
-| `max_loaded_models` | Most local models loaded at once; 0 = no limit | 1 | Next load | S-10 |
-| `max_queue` | Waiting-line limit per model | Left out: 16 per request slot, at least 64 | Next load | S-8 |
-| `idle_unload_seconds` | Unload a model after this long unused; 0 = never, else at least 60 | 0 | Apply | S-10.15 |
-| `load_on_request` | Load the model a request names | `false` | Next request | S-10 |
-| `idle_unload_save_slots` | Save conversations when unloading for idleness | `true` | Apply | S-10 |
-| `idle_unload_requested_only` | Unload for idleness only models a request loaded | `false` | Apply | S-10 |
-| `pin_in_memory` | Keep models in memory; never unloaded for idleness | `false` | Next load | S-10, S-11 |
-| `reserve_ram` | Hold back memory for the computer | `true` | Next load | S-11 |
-| `co_residency` | Several models side by side: `off`, `fit` or `always` | `off` | Next load | S-10 |
-| `vram_fraction` | Share of a graphics card a load may use, 0.1 to 1.0 | 0.97 | Next load | S-12 |
-| `stats_interval_seconds` | Speed statistics in the log every this many seconds; 0 = off | 10 | Apply | S-21 |
-| `embedding_model` | The model that answers embeddings by default | The built-in default | Apply | S-15 |
-| `embedding_device` | Where it runs: `auto`, `cpu` or `gpu` | `auto` | Apply | S-15 |
+| Key | Meaning | Default | Allowed | Takes effect | Described in |
+|---|---|---|---|---|---|
+| `cache_dir` | The cache root; the program's llama.cpp install is `<cache_dir>/llama.cpp` | `~/.runvil` | a folder, as S-2.16 and S-2.18 to S-2.20 allow | Next start; hand edit only (S-2.11) | S-2.16, C-12.4 |
+| `model_storage_dir` | Where downloaded models go | `<cache_dir>/models` | a folder, as S-2.16 and S-2.18 to S-2.20 allow | Next download (`next_download`); listings and Remove from disk use it from then on | S-2.16, S-18, S-19 |
+| `llama_server_path` | An exact model server program | None | a file, as S-2.18 and S-13 allow | Next start; hand edit only | S-1.4, S-13 |
+| `llama_backend` | The existing format's build choice; accepted and kept with no effect | None | any value the existing format allows | None | S-2.5, S-13.21 |
+| `scan_dirs` | Extra folders to look for models in | `[]` | a list, as below | Apply | S-19 |
+| `max_loaded_models` | Most local models loaded at once; 0 = no limit | 1 | a whole number, 0 or more | Next load | S-10.11, S-10.32 |
+| `max_queue` | Waiting-line limit per model | Left out: 16 per request slot, at least 64 | a whole number, at least 1 | Next load | S-8.13 |
+| `idle_unload_seconds` | Unload a model after this long unused; 0 = never | 0 | 0, or a whole number of at least 60 | Apply | S-10.15 |
+| `load_on_request` | Load the model a request names | `false` | `true`, `false` | Next request | S-10 |
+| `idle_unload_save_slots` | Save conversations when unloading for idleness | `true` | `true`, `false` | Apply | S-10 |
+| `idle_unload_requested_only` | Unload for idleness only models a request loaded | `false` | `true`, `false` | Apply | S-10 |
+| `pin_in_memory` | Keep models in memory; never unloaded for idleness | `false` | `true`, `false` | Next load | S-10, S-11 |
+| `reserve_ram` | Whether a model file may be locked into the computer's memory: `false` turns memory locking and loading the whole file into memory off, leaving memory free for the computer, and decides the model server's memory options with `pin_in_memory` | `true` | `true`, `false` | Next load | S-11.10 |
+| `co_residency` | Several models side by side | `off` | `off`, `fit`, `always` | Next load | S-10.12 |
+| `vram_fraction` | Share of a graphics card a load may use | 0.97 | a number from 0.1 to 1.0 | Next load | S-12 |
+| `stats_interval_seconds` | Speed statistics in the log every this many seconds; 0 = off | 10 | a whole number, 0 or more | Apply | S-21.25 |
+| `embedding_model` | The model that answers embeddings by default | The built-in default | a model, as S-15 allows | Apply | S-15 |
+| `embedding_device` | Where it runs | `auto` | `auto`, `cpu`, `gpu` | Apply | S-15 |
 
 `scan_dirs` is a list; each item is a folder (its subfolders not searched) or a table `{ path = "<folder>", subfolders = true }`. A folder appears once (letter case ignored on Windows). Its checks are S-19's.
 **Inputs.** `[local]`.
 **Outputs.** As each linked behavior says.
-**Errors.** As S-2.4, with: `local.co_residency must be off, fit, or always`; `local.vram_fraction must be from 0.1 to 1.0 (the share of a graphics card a model may use)`; `local.embedding_device must be auto, cpu, or gpu`; the limits on `idle_unload_seconds` in S-10.
+**Errors.** As S-2.4, with: `local.co_residency must be off, fit, or always`; `local.vram_fraction must be from 0.1 to 1.0 (the share of a graphics card a model may use)`; `local.embedding_device must be auto, cpu, or gpu`; `local.max_queue must be at least 1 (leave it out for the default)`; `local.max_loaded_models must be a whole number, 0 or more (0 = no limit)`; `local.stats_interval_seconds must be a whole number, 0 or more (0 = off)`; the limits on `idle_unload_seconds` in S-10. A value of the wrong kind for any key (text for a number, a fraction for a whole number, anything but `true` or `false` for a switch) is reported as S-2.4 says.
 **Related.** C-12.4, S-1.4, S-2.4, S-2.11, S-2.16, S-8, S-10 to S-13, S-15, S-19, S-21.
 
 ### S-2.24 `[downloads]` settings
