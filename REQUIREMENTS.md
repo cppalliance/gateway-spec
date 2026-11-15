@@ -367,7 +367,7 @@ A repo taken from a pasted link is sent only as an owner/name pair of path-safe 
 The design's hardware figures open `prompt` boxes that change the numbers the fit badges use. Hardware numbers come only from the Gateway (S-20.8), and confirmations are the page's own (Workshop's frame blocks browser dialogs, S-20.6).
 
 ### R-83 Pictures from other sites
-Publisher pictures and pictures inside model cards load from other https sites, which tells those sites the computer's address and what is browsed. Allowed by S-3.13 as written, pending the owner's answer (the owner may choose to show only the page's own marks and turn card pictures into links).
+Publisher pictures and pictures inside model cards load from other https sites, which tells those sites the computer's address and what is browsed. Allowed by S-3.13 and S-20.29 (the owner's decision: kept as the design has them). An option to show only the page's own marks and turn card pictures into links is on the "later" list, not built.
 
 ### R-84 No embedded data
 The design ships sample providers, models, profiles, hardware and folder values (including a sample user folder). They are removed; everything shown comes from the Gateway (S-20.7, S-20.19).
