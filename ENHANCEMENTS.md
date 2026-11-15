@@ -143,7 +143,7 @@ The three layers, built in this order:
 
 ### E-1.15 The change set: what is staged, field by field, and by whom
 
-**What it does.** The staged edit is the change set that every write in this section adds to and the owner reviews. `GET /admin/config-pending` (S-2.8) already shows it field by field; it gains who staged each change, whether a change needs a key the owner has not entered, a restart mark per change, and the revision. `GET /admin/config-dirty` gains the revision, so a page polling it notices other editors at once.
+**What it does.** The staged edit is the change set that every write in this section adds to and the owner reviews. Changes staged by agents (E-3) join this same change set, not a separate one per agent, and the owner confirms them on the Settings page's Review with the rest (the owner's decision, E-3.4). `GET /admin/config-pending` (S-2.8) already shows it field by field; it gains who staged each change, whether a change needs a key the owner has not entered, a restart mark per change, and the revision. `GET /admin/config-dirty` gains the revision, so a page polling it notices other editors at once.
 **Inputs.** `GET /admin/config-pending`; `GET /admin/config-dirty`.
 **Outputs.** `GET /admin/config-pending`: S-2.8's answer, plus `revision`, `file_changed_since_staged` (E-1.3), and on each row of `changes`: `staged_by` (who last staged that change, shaped as the change log's `by`, E-1.19), `restart_required` (true when its `applies` is `next_start`), and `needs_secret` (true for a connection whose key will be `missing` once applied, E-3.5). `GET /admin/config-dirty`: S-2.8's answer plus `revision`.
 **Errors.** As S-2.8.
