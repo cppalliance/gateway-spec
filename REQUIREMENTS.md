@@ -373,7 +373,7 @@ Publisher pictures and pictures inside model cards load from other https sites, 
 The design ships sample providers, models, profiles, hardware and folder values (including a sample user folder). They are removed; everything shown comes from the Gateway (S-20.7, S-20.19).
 
 ### R-85 Wording that promises too much
-The design's "Keys are stored by the gateway and never exposed to any other process" and Profiles' "Switch profiles to change which models are live without restarting the gateway" are not true of the Gateway. The page uses SPEC section 20's wording ("never shown again"; a switch takes effect at the next start, C-7.3, S-10.26).
+The design's "Keys are stored by the gateway and never exposed to any other process" and Profiles' "Switch profiles to change which models are live without restarting the gateway" are not true of the Gateway. The page uses SPEC section 20's wording, as the owner decided ("never shown again"; a switch takes effect at the next start, C-7.3, S-10.26).
 
 ---
 
