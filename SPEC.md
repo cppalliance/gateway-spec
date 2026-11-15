@@ -7407,3 +7407,447 @@ Each refusal and each file that could not be deleted is logged. Nothing outside 
 **Outputs.** Fuller sizes.
 **Errors.** None of its own.
 **Related.** S-18.24, S-19.35.
+
+## 20. The web pages
+
+This section covers the Settings page at `/config/`: a page built from the owner's own design (the screens Model hub, Add a model with Discover and the providers list, Profiles, Secrets and Settings, with the product named Runvil Gateway), opened either in a browser through the sign-in link or inside Workshop's panel through the bridge. The page's address, its files, panel mode, the bridge, the sign-in link and what Workshop's proxy forwards are part of the contract (C-8.1 to C-8.4), and its browser protections are section 3's (S-3.13, S-3.14); the behaviors below name those items and describe the screens, the routes each one calls, and what the page does on errors. The page calls only `/admin/...` routes defined in this specification (and, in a browser only, `POST /shutdown`); settings it changes are staged, reviewed, then applied (S-2.7 to S-2.10), while loading and unloading take effect at once.
+
+### S-20.1 The page and its files
+
+**Status:** planned, not yet built
+**What it does.** `GET /config/` serves the Settings page and `GET /config` redirects to it, as C-8.1 says: the document's title is `Runvil Gateway Config`, and the page loads everything else by relative paths (`app.js`, `app.css`, `icons/runvil-icon.png`, `icons/runvil-icon@2x.png`), so Workshop can serve the same files under `/gateway/config/`. The page holds no secret: nothing is written into it for being opened (S-3.3). All its script is in `app.js`: the HTML has no inline `<script>` and no inline event handlers (`onclick=` and the like), because inside Workshop's panel the page runs under Workshop's own policy, which runs only script files from Workshop's address. Its styles may be inline. The page and its files are sent with S-3.13's headers. Loading the page needs no key from this computer (S-3.2); its calls need the sign-in cookie or, in Workshop's panel, the key Workshop adds (S-20.2).
+**Inputs.** `GET /config`, `GET /config/`, `GET /config/<file>`.
+**Outputs.** The page and its files.
+**Errors.** Another computer: 403 (C-8.1, S-3.4). A file the page does not have: 404 (S-4.17).
+**Related.** C-8.1, C-8.4, S-3.2 to S-3.4, S-3.13, S-4.17, S-20.2.
+
+### S-20.2 Two ways to open the page
+
+**Status:** planned, not yet built
+**What it does.** The page works in one of two modes, chosen from its address when it starts:
+- **In a browser** (no `mode=panel` in the address): opened from the tray's Settings item, `--browser`, `--print-url` or a second launch, all through the sign-in link (C-8.3, S-3.3). Every call is a request to the page's own address, for example `/admin/library`, carrying the sign-in cookie the browser keeps; the page never sends an `Authorization` or `x-api-key` header and never asks for a key.
+- **In Workshop's panel** (`?mode=panel&bridge=<Workshop's origin>`): every call goes through Workshop by message (S-20.4); Workshop adds the key (C-8.4). The Gateway therefore treats the panel like any program holding the key: file paths are shown empty and models named by their location are shown by location code (S-3.9, S-3.11), downloads and Discover get no saved Hugging Face token (S-3.8), and the public address cannot be turned on from there (S-3.21).
+Differences in panel mode: no stop button (S-20.28), no downloads roll-up in the title bar (S-20.8), no "Show in Explorer" for a file named only by its path (S-20.34), and the actions of S-20.4 are announced to Workshop.
+**Inputs.** The page's address.
+**Outputs.** The mode.
+**Errors.** As S-20.3, S-20.4 and S-20.6.
+**Related.** C-8.2 to C-8.4, S-3.3, S-3.8, S-3.9, S-3.11, S-3.21, S-20.3, S-20.4.
+
+### S-20.3 Signing in, and a page that is not signed in
+
+**Status:** planned, not yet built
+**What it does.** In a browser, the page is signed in only by the sign-in link the tray opens (S-3.3): there is no key box, no password and no other way. When any call is answered 401 (the page was opened at `/config/` directly, the browser was closed and reopened, or the Gateway restarted or its key changed, which makes the cookie stop working, S-3.3), the page stops asking the Gateway for anything and shows one plain message at the top, marked as an alert: "This page isn't signed in to the Gateway. Open Settings from the Gateway's tray icon. (After the Gateway restarts, open it again from there.)" It never reloads itself to try again. In Workshop's panel a 401 means Workshop's key was refused; the page shows "Workshop's key for the Gateway was refused." and stops asking.
+**Inputs.** 401 answers.
+**Outputs.** The message.
+**Errors.** None of its own.
+**Related.** C-8.3, S-3.1 to S-3.3, S-20.2.
+
+### S-20.4 Panel mode: calls through Workshop
+
+**Status:** planned, not yet built
+**What it does.** The bridge of C-8.2, as the page does it:
+- **The bridge origin.** `bridge` must be an `http://` or `https://` origin (scheme, host, optional port, nothing after) whose host is `localhost`, an address in `127.0.0.0/8` or `[::1]`. Otherwise, or with `bridge` missing, the page stays inert: it shows its frame with the note "Waiting for Workshop: the Gateway's data isn't available here." and makes no call and no request.
+- **Start.** With a good origin, the page posts `{type: "rv-bridge-ready"}` to its parent window, addressed to that origin only (never `"*"`), and accepts messages only from that exact origin; any other message is ignored.
+- **Context.** `{type: "rv-context", theme, route}` opens the screen whose address is `route` (S-20.7; `""` or an unknown one opens `#/local`). The page has one look, the owner's dark design, whatever `theme` says.
+- **Calls.** Each call is posted as `{type: "rv-api", id, method, path, body}`: `id` a text unique among the page's calls, `path` the route with its query (always under `/admin/`, C-8.4), `body` the JSON text or `null`. The reply `{type: "rv-api-result", id, status, body, contentType}` with the same `id` is read as that call's answer; a reply with an unknown `id` is ignored. `status` 0 means Workshop could not reach the Gateway (S-20.6). The page sets no time limit of its own on a call (Workshop bounds its wait, C-8.4).
+- **Actions.** After `POST /admin/config-apply` answers 200 with `applied` true, the page posts `{type: "rv-action", action: "apply"}`; after `POST /admin/config-revert` answers 200, `revert`; after `POST /admin/downloads` answers 200 or 202, `download-started`.
+- **Never in panel mode:** `GET /admin/progress`, any overall progress line, any network request of its own (pictures aside, S-20.29), or the stop button.
+**Inputs.** The address's `mode` and `bridge`; messages from Workshop.
+**Outputs.** Messages to Workshop.
+**Errors.** As S-20.6.
+**Related.** C-8.2, C-8.4, S-20.6, S-20.7, S-20.29.
+
+### S-20.5 The routes the page calls
+
+**Status:** planned, not yet built
+**What it does.** The page calls only these routes, by the names in this specification, and in panel mode only through the bridge:
+
+| Screen | Routes |
+|---|---|
+| Every screen | `GET /admin/system` (S-12.10), `GET /admin/downloads` (S-18.16), `GET /admin/config-dirty` (S-2.8) |
+| Model hub, Local (S-20.9 to S-20.13) | `GET /admin/library` (S-9.7), `GET /admin/model-info?model=` (S-9.17), `POST /admin/load-model` (S-10.5), `GET /admin/load-progress?model=` (S-10.22), `POST /admin/unload-model` (S-10.8), `POST /admin/library/remove-preview` (S-19.28), `POST /admin/library/remove` (S-19.24), `POST /admin/downloads` (S-18.15) |
+| Model hub, Remote (S-20.14) | `GET /admin/config` (S-2.6), `GET /admin/endpoints` (S-16.26) |
+| Discover (S-20.15 to S-20.18) | `GET /admin/hf/search` (S-17.13), `GET /admin/hf/model/{owner}/{name}` and `.../readme` (S-17.14), `GET /admin/hf/model/{owner}/{name}/versions` (S-17.17), `POST /admin/downloads` (S-18.15), `DELETE /admin/downloads/{id}` (S-18.17) |
+| Add a model, Remote (S-20.19, S-20.20) | `GET /admin/cloud-models` (S-16.30), `POST /admin/cloud-models/refresh` (S-16.31), `GET /admin/endpoints`, `POST /admin/endpoints/{id}` (S-16.27), `DELETE /admin/endpoints/{id}` (S-16.28) |
+| Changes waiting to be applied (S-20.21) | `GET /admin/config-pending` (S-2.8), `PUT /admin/config` (S-2.7), `POST /admin/config-apply` (S-2.9), `POST /admin/config-revert` (S-2.10) |
+| Profiles (S-20.22) | `GET /admin/profiles` (C-7.1), `GET /admin/status` (C-7.2, S-10.24), `POST /admin/switch-profile` (C-7.3), `GET /admin/config`, `PUT /admin/config` |
+| Secrets (S-20.23) | `GET /admin/endpoints`, `POST /admin/endpoints/{id}`, `GET`, `PUT` and `DELETE /admin/hf/token` (S-17.8), `GET /admin/config`, `PUT /admin/config`, `GET /admin/env` (S-2.3) |
+| Settings (S-20.24 to S-20.27) | `GET /admin/config`, `PUT /admin/config`, `GET /admin/system`, `GET /admin/endpoints`, `DELETE /admin/endpoints/{id}`, `GET /admin/status` |
+| Stop button, in a browser only (S-20.28) | `POST /shutdown` (C-3.7) |
+| Planned screens (S-20.30 to S-20.43) | The routes each entry names |
+
+It never calls a `/v1/...` route (Workshop's proxy does not forward them, C-8.4), `GET /admin/progress`, `GET /v1/cache` or `DELETE /v1/cache/{sha256}` (S-19.39), and never fetches anything from another site: Hugging Face is reached only through the Gateway's routes. Lists are asked for again only while the page is showing (the browser tab or Workshop's panel is visible).
+**Inputs.** None.
+**Outputs.** The calls above.
+**Errors.** A route that answers 404 or 405 (S-4.17): its message is shown as S-20.6 says.
+**Related.** C-3.7, C-7.1 to C-7.3, C-8.4, C-8.5, S-4.17, S-20.6.
+
+### S-20.6 What the page shows on errors
+
+**Status:** planned, not yet built
+**What it does.** For every call:
+- An answer with the error envelope (C-11.1): a red notice with `error.message`, shown as text; the screen stays as it was. Where an entry names a code, it says what else happens.
+- A 401: S-20.3.
+- A bare 403 (no envelope; C-11.1): the notice "The Settings page works only on the computer the Gateway runs on."
+- No answer (the Gateway is not running, or in panel mode `status` 0): a banner "Can't reach the Gateway. Is it running?" that stays until an answer arrives; the regular lists keep asking every 5 seconds meanwhile.
+- An answer that is not the JSON expected: the notice "The Gateway sent an answer this page can't read (<status>)."
+Successes that finish something the owner asked for (a download done, a model removed, an edit applied) get a green notice. Confirmations, choices and typed values are asked in the page's own panels, never in the browser's `alert`, `confirm` or `prompt` boxes, which Workshop's frame does not show.
+**Inputs.** The answers.
+**Outputs.** Notices and banners.
+**Errors.** None of its own.
+**Related.** C-8.2, C-11.1, S-20.3, S-20.4.
+
+### S-20.7 The frame, the screens and their addresses
+
+**Status:** planned, not yet built
+**What it does.** The page keeps the owner's layout: a title bar (the Runvil icon, "Runvil Gateway", the current screen's name with a "← Back" button on the Add a model screens, the downloads bar and four hardware pills, S-20.8); a narrow rail that can be widened, with Model hub, Profiles, Secrets and Settings; and the screen. Each screen has an address in the URL's hash, so Workshop's `route` (S-20.4) and the browser's back button work: `#/local` (Model hub, Local tab), `#/remote` (Model hub, Remote tab), `#/discover` (Add a model, Local), `#/providers` (Add a model, Remote), `#/profiles`, `#/secrets`, and `#/settings/<section>` with `system`, `gateway`, `workshop`, `dominions`, `endpoints`, `tools` or `about` (`#/settings` alone is `system`). An unknown address opens `#/local`. "＋ Add a model" on the Model hub opens Discover from the Local tab and the providers list from the Remote tab; "← Back" returns to the Model hub. The design's sample data (sample models, sample profiles, the built-in copy of the providers list, made-up hardware numbers) is not part of the page: everything shown comes from the Gateway.
+**Inputs.** The hash; clicks.
+**Outputs.** The screens.
+**Errors.** None of its own.
+**Related.** S-20.4, S-20.8.
+
+### S-20.8 The title bar: hardware and downloads
+
+**Status:** built, tested with the fake server only
+**What it does.** The four pills show, from `GET /admin/system` (S-12.10): the first graphics card's total memory as "<n> GiB VRAM" ("—" with no card); the computer's memory as "<n> GiB RAM"; the free space of `disk` as "<n> GiB free"; and the processor as "<physical>/<logical> CPU". They are read only. The page asks at start, every 15 seconds while showing, and after a load, unload, removal or download ends; a value the answer leaves out keeps the last one shown. The downloads bar, in a browser only, appears while any row of `GET /admin/downloads` is `running`: a spinner, the name (the row's `source`, cut at 26 characters with "…", or "<n> downloads" when several run), a bar and the average of their `fraction` as a percentage. `GET /admin/downloads` is asked every second while a row runs, else every 5 seconds; when a job ends, a notice says it finished, failed (with its `error`) or was cancelled.
+**Inputs.** `GET /admin/system`, `GET /admin/downloads`.
+**Outputs.** The pills and the bar.
+**Errors.** As S-20.6.
+**Related.** S-12.9, S-12.10, S-18.16, S-20.2, S-20.6.
+
+### S-20.9 Model hub, Local tab: the list
+
+**Status:** built, tested with the fake server only
+**What it does.** Lists every local model from `GET /admin/library` (S-9.7), in its order, with filters All, Downloaded (`downloaded` true) and Available (`downloaded` false) and the count of rows shown. Each row: a mark (the publisher's picture for a model with a `repo`, S-20.29, else the page's own mark), the `title` (cut at 30 characters with "…", the whole title on hover), the `author`, a "● Loaded" chip while `loaded`, and "Loading…" or "Downloading…" while its `state` says so. The list is asked for every 5 seconds while showing and redrawn only when the answer changed, so a click is never lost to a redraw. A selected row stays selected across redraws while it is listed.
+**Inputs.** `GET /admin/library`.
+**Outputs.** The list.
+**Errors.** As S-20.6.
+**Related.** S-9.7, S-20.6, S-20.10.
+
+### S-20.10 Model hub, Local tab: a model's details
+
+**Status:** built, tested with the fake server only
+**What it does.** The selected model's panel shows its `title` and `author`; a "Vision" tag and its context ("<n>k context") from `GET /admin/model-info?model=<name>` (S-9.17: `vision`, `native_context`), asked once per selection; and one row with its `quant`, its size (`size_bytes` in GB) and a fit badge. The badge follows the owner's design: with need = size × 1.2, "Fits GPU" when need is below the first card's free memory, "Partial offload" when below its total memory, "CPU only" when below the computer's free memory, else "Too large" (memory from S-20.8). The row's button is "Load" (or "✓ Loaded" while loaded, S-20.11) for a downloaded model; for one not downloaded, "↓ Download" when it has a `repo` (S-20.18), else the note "File not found". Below: "Unload" while loaded (S-20.11), "Remove from disk" with "Frees <n> GB" (S-20.12), and, when the model's `state` is `failed`, its `error`.
+**Inputs.** The library row; `GET /admin/model-info`.
+**Outputs.** The panel.
+**Errors.** `GET /admin/model-info` failing leaves the tags out; nothing else changes.
+**Related.** S-9.7, S-9.17, S-20.8, S-20.11, S-20.12, S-20.18.
+
+### S-20.11 Loading and unloading from the page
+
+**Status:** built, tested with the fake server only
+**What it does.** "Load" sends `POST /admin/load-model` with `{"model": "<name>"}` and nothing else, so the model loads with the settings it would use now (S-10.5). Until the answer, the page asks `GET /admin/load-progress?model=<name>` (S-10.22) every 0.7 seconds and shows "Downloading… <p>%" while its `phase` is `downloading`, else "Loading… <p>%" (no percentage while `fraction` is null). On 200 the button reads "✓ Loaded"; when `evicted` is not empty, a notice says "Unloaded <names> to make room." "Unload", or pressing "✓ Loaded", sends `POST /admin/unload-model` with `{"model": "<name>"}`. Both take effect at once, not through stage and apply. The list and the title bar are refreshed afterwards.
+**Inputs.** Clicks.
+**Outputs.** The calls and their results.
+**Errors.** As S-20.6, with the load's and unload's own messages (S-10.28; for example 409 `model_busy` when the model is answering, which leaves it loaded).
+**Related.** S-10.5, S-10.8, S-10.22, S-10.28, S-20.6.
+
+### S-20.12 Remove from disk
+
+**Status:** built, tested with the fake server only
+**What it does.** "Remove from disk" is greyed out, with the note "Stored outside the Gateway's models folder; not removed here.", when the row's `removable` is false. Otherwise the page first asks in its own panel, "Remove <title> <quant> from disk? This frees <n> GB." (S-20.13), with Remove and Cancel; Remove sends `POST /admin/library/remove` with `{"model": "<name>"}` (S-19.24). On 200 a notice says "Removed <title>: <freed_bytes in GB> GB freed", and the list and the free space are refreshed.
+**Inputs.** Clicks.
+**Outputs.** The removal.
+**Errors.** As S-20.6, with S-19.24's messages (409 `not_removable`, `not_on_disk`, `model_busy`; 500 `model_remove_error`); nothing is removed by a refused call.
+**Related.** S-19.24, S-19.26, S-20.6, S-20.13.
+
+### S-20.13 What the confirmation says it will free
+
+**Status:** planned, not yet built
+**What it does.** For a model with a `repo` (`org/repo:QUANT`), the number in Remove from disk's confirmation and in "Frees <n> GB" comes from `POST /admin/library/remove-preview` with `{"repo": "<org/repo>", "version": "<QUANT>"}` (S-19.28), so a file another model still uses is not promised; for any other model, or when the preview fails, it is the row's `size_bytes`.
+**Inputs.** The row; the preview.
+**Outputs.** The number shown.
+**Errors.** None of its own (a failed preview falls back to the size).
+**Related.** S-19.25, S-19.28, S-20.12.
+
+### S-20.14 Model hub, Remote tab
+
+**Status:** built, tested with the fake server only
+**What it does.** Lists the online models in effect: the `[[model]]` entries of `GET /admin/config`'s `config` (S-2.6, S-16.2), with their endpoint's key `status` and `hint` from `GET /admin/endpoints` (S-16.26). Filters: All, Chat, Image, Video, Speech to text, Text to speech, Embedding and Classify, each with its count, by the model's `kind`. Each row shows the model's `name`, its endpoint (`<endpoint id> · key set` when the key's `status` is `set`) and its context. The panel shows its name, tags (its context, "Vision" when `images` is true, its kind), "API", its `upstream` name, and "＋ Add API key" (which opens Secrets, S-20.23) when its endpoint's key is `missing` or `reenter`. The design's "Use model" button is left out: it has no meaning in the Gateway (see the owner's questions). Removing models and connections: S-20.20, S-20.26, S-20.43.
+**Inputs.** `GET /admin/config`, `GET /admin/endpoints`.
+**Outputs.** The list and panel.
+**Errors.** As S-20.6.
+**Related.** S-2.6, S-16.2, S-16.26, S-20.20, S-20.23.
+
+### S-20.15 Discover: searching Hugging Face through the Gateway
+
+**Status:** planned, not yet built
+**What it does.** The search box ("Search models, or paste a Hugging Face URL or user/repo") runs 0.3 seconds after the last key press:
+- A pasted `https://huggingface.co/...` or `https://hf.co/...` link opens that repo: the first two path parts, or the second and third when the first is `models`, `datasets`, `spaces`, `collections`, `blog`, `docs` or `posts`; other links are searched as words. Text shaped `owner/name` (letters, digits, `_`, `.`, `-`) opens that repo too. Opening a repo calls `GET /admin/hf/model/{owner}/{name}` (S-17.14) and shows it as the only result; a refusal shows "No GGUF models match that search."
+- Anything else calls `GET /admin/hf/search` (S-17.13) with `q`, `filter=gguf`, `sort` (`downloads` for "Most downloads", `trendingScore` for "Trending", `lastModified` for "Newest"), `direction=-1`, `limit=100` and `full=true`. Each ticked type chip adds one search with its `pipeline_tag` (Chat `text-generation`; Embedding `feature-extraction` and `sentence-similarity`; Reranker `text-classification`; STT `automatic-speech-recognition`; Image `text-to-image`; TTS `text-to-speech`), and the results are merged, a repo once. "All" unticks the others. Opening Discover searches with an empty box.
+The format box shows GGUF, with MLX, ONNX and Safetensors shown but not choosable ("Only GGUF runs on the Gateway today"). The list's head says "Searching Hugging Face…", "<n> results", or "Top <n> results" when 100 came back; each row shows the publisher's picture, the repo's name, its owner, "✓ Downloaded" when a library row's `repo` is a version of it and is downloaded, its likes, downloads and last update date. Empty: "No GGUF models match that search."
+**Inputs.** The box, the sort, the chips.
+**Outputs.** The results.
+**Errors.** A failed search: the list shows the error's message in place of results (S-20.6). In Workshop's panel the searches carry no saved Hugging Face token (S-3.8), so gated and private repos are refused there.
+**Related.** S-3.8, S-17.13, S-17.14, S-20.6, S-20.16, S-20.17.
+
+### S-20.16 Discover: a repo's versions, its card and the download button
+
+**Status:** planned, not yet built
+**What it does.** Selecting a result shows its name, owner, "✓ Already downloaded" when S-20.15's mark applies, its downloads, likes and update date, and up to 14 of its tags (from `GET /admin/hf/model/{owner}/{name}`, S-17.14). Then "Available GGUF quantizations", from `GET /admin/hf/model/{owner}/{name}/versions` (S-17.17), smallest first, one row per version: its `quant` (with "Recommended", S-20.17, and "<n> parts" when its `file`'s name ends `-00001-of-<n>`), its size (`size_bytes` in MiB below 1 GiB, else GiB), the fit badge of S-20.10, and an action: a progress bar with its percentage and a cancel ✕ while a running download row has this `source` (S-20.18); "✓ Downloaded" when the version's `downloaded` mark is set; "No disk space" when its `download_bytes` exceed the free space of S-20.8; else "↓ Download". While the versions load: "Loading quant sizes…"; none: "No GGUF files listed in this repo."; a failure: "Could not load quant sizes for this repo." Then "README": the repo's card from `GET /admin/hf/model/{owner}/{name}/readme`, with its leading front matter removed, rendered from Markdown (headings, lists, tables, code, emphasis, links, pictures) and cleaned as S-3.14 says before it is shown; wide tables and code scroll sideways with the hint "Scroll sideways for more". A card that answers 404 is left out. Links in the card open in a new browser tab (in Workshop's panel the frame cannot open them).
+**Inputs.** The selected repo.
+**Outputs.** The panel.
+**Errors.** As above and S-20.6.
+**Related.** S-3.14, S-17.14, S-17.17, S-17.19, S-20.10, S-20.17, S-20.18.
+
+### S-20.17 Discover: "Fits my machine" and "Recommended"
+
+**Status:** planned, not yet built
+**What it does.** Following the owner's design, with the memory of S-20.8 and need = size × 1.2:
+- **Recommended:** the largest version whose need is below the first card's free memory; else the largest whose need is below its total memory; else none.
+- **"Fits my machine"** (a toggle): hides results too large for this computer. Until a result's sizes are known, its size is guessed from a number of billions of parameters in its name ("<n>B" × 0.6 GB) and it is hidden only when that guess × 1.2 exceeds the card's total memory (a name without one stays shown). The page then asks `GET /admin/hf/model/{owner}/{name}` for each result, six at a time, and hides a result when its smallest GGUF version (files of one quant label added up, calibration and projector files left out) × 1.2 exceeds the card's total memory. The list's head says "Checking sizes… <n> of <m> so far" until all are known, then "<n> of <m> fit this machine". In the selected repo's table, versions marked "Too large" are hidden, with "<n> too large, hidden".
+**Inputs.** The toggle; the sizes; S-20.8's memory.
+**Outputs.** The filtered list and the mark.
+**Errors.** A result whose sizes cannot be read stays shown.
+**Related.** S-17.14, S-20.8, S-20.10, S-20.16, S-20.40.
+
+### S-20.18 Downloads from the page: progress and cancel
+
+**Status:** built, tested with the fake server only
+**What it does.** "↓ Download" (in Discover, or on a not-downloaded local model) sends `POST /admin/downloads` with `{"source": "<owner>/<name>:<quant>"}` (S-18.15) and nothing else, so the repo's projector and helpers come too (S-18.19) and the files go into the models folder. Progress comes from `GET /admin/downloads` (S-20.8): the version's row shows a bar and the job's percentage; ✕ sends `DELETE /admin/downloads/{id}` (S-18.17), after which the row offers "↓ Download" again (a later download resumes, S-18.4). When the job is `done`, a notice says so and the model appears in the Local tab (S-20.9); `failed` shows its `error` (for example S-18.20's free-space message); `cancelled` says "Download cancelled". In Workshop's panel the page announces `download-started` (S-20.4).
+**Inputs.** Clicks.
+**Outputs.** The calls; the progress.
+**Errors.** As S-20.6, with S-18.15's refusals (for example 409 `model_load_in_progress`, S-18.21).
+**Related.** S-18.4, S-18.15 to S-18.21, S-20.4, S-20.8, S-20.9.
+
+### S-20.19 Add a model, Remote: the providers of the cloud model sheet
+
+**Status:** planned, not yet built
+**What it does.** The providers list comes from the Runvil cloud model sheet, `GET /admin/cloud-models` (C-14.1, S-16.30); while it answers 503 `cloud_models_loading`, the page shows "Loading the cloud model sheet…" and asks again every second. The top line reads "Sheet generated <the sheet's `generated_at`, as date, time and UTC>", with "Refresh", which calls `POST /admin/cloud-models/refresh` (S-16.31) and redraws with the new sheet. Kind chips (All, Chat, Image, Video, Speech to text, Text to speech, Embedding, Classify), each with the number of providers that have a model of that kind, filter the list. Each provider row: its mark, `display_name`, a tier chip (`prime` "Prime", `subprime` "Subprime", `niche` "Niche", `aggregator` "Aggregator"), "<n> models" (or "no models"), "· stale" when its `status` is `stale`, and "No models yet" when it has none. Selecting one shows its name, tier, count and "live" or "stale"; "Catalog is stale. Models will populate once this provider is refreshed." for a stale one; then a type box (the kinds it has, Chat first when present), a family box ("All families" and its models' `family` values), "＋ Add selected (<n> of <m>)", "✓ Key set" with "Remove" when connected (S-20.20), and its models, newest `released_at` first: a tick box, `display_name`, kind, release date, context ("<n>K ctx" or "<n>M ctx") and ability chips ("Vision" for `images`, "Docs" for `pdf_input`, "Audio" for `audio_input`, "Tools" for `tool_calling`, "Thinking" for `thinking.supported`). A model that is a dated snapshot or variant of another listed one (`variant_of`) is grouped under it behind "+<n> snapshots", labelled by its `variant`. A model already added shows "✓ Added" instead of a tick box.
+**Inputs.** The sheet; clicks.
+**Outputs.** The providers screen.
+**Errors.** No sheet (502 `cloud_models_unavailable`): the message, with "Refresh". A failed refresh: the notice, and the sheet in use stays (S-16.31).
+**Related.** C-14.1, S-16.29 to S-16.32, S-20.20.
+
+### S-20.20 Connecting a provider and adding its models
+
+**Status:** planned, not yet built
+**What it does.** "＋ Add selected" for a provider without a connection opens the key field: "<provider> API key", a hidden-text box ("Paste your <provider> API key"), Connect and Cancel, and "The key is kept by the Gateway, encrypted, and never shown again." Connect with an empty box shows "Enter a key to connect." Otherwise it sends `POST /admin/endpoints/{id}` (S-16.27) with `id` the provider's sheet name, `base_url` its `openai_base_url`, `api_key` the typed key, and `models` the ticked models' `id`s, which the Gateway fills from the sheet (S-16.32). For a provider already connected, "＋ Add selected" sends only `models`. "Remove" asks in the page's own panel, then sends `DELETE /admin/endpoints/{id}` (S-16.28). These are staged edits: on 200 the box is cleared, the change shows in the changes bar (S-20.21), and the provider, its models and its key take effect only when applied; until then "✓ Added" and "✓ Key set" follow what is in effect.
+**Inputs.** The key, the ticked models.
+**Outputs.** A staged edit.
+**Errors.** As S-20.6, with S-16.27's and S-16.32's refusals shown in the key field or as a notice (for example `<display name> has no OpenAI-compatible endpoint`, or a model with no context); nothing is staged by a refusal, and a typed key is never shown back.
+**Related.** S-2.7, S-2.13, S-16.27, S-16.28, S-16.32, S-20.21, S-20.29.
+
+### S-20.21 Changes waiting to be applied: review, apply, revert
+
+**Status:** planned, not yet built
+**What it does.** Every change the page makes to settings (connections and their keys, the Hugging Face and web search keys, profiles, the models folder, the Settings sections) is staged, never applied at once (S-2.7):
+- **Building on what is staged.** Before staging, the page reads `GET /admin/config-pending`; when an edit is staged, the new change is made on its `config`, else on `GET /admin/config`'s, and the whole document is sent to `PUT /admin/config` (or to the route that stages that change, S-16.27, S-16.28, S-17.8), so earlier staged changes are never lost. Saved keys stay `"***"` unless the owner typed a new one.
+- **The changes bar.** While `GET /admin/config-dirty` (asked every 5 seconds, and after each staging) says `dirty`, every screen shows a bar: "Changes not applied yet", with Review, Apply and Revert.
+- **Review** shows `GET /admin/config-pending`'s `changes`: one line per setting or entry, its value now, its value after, and when it takes effect ("at once", "next request", "next load", "next download", "next start"); a key shows only "(new key)", "(removed)" or "(unchanged)". When `restart_required` is true it says "Some of these take effect when the Gateway restarts."
+- **Apply** sends `POST /admin/config-apply` and shows "Applying…" until the answer; on 200 a notice says "Settings applied", the screens are read again, and in Workshop's panel the page announces `apply` (S-20.4). **Revert**, after a confirmation in the page's own panel, sends `POST /admin/config-revert` (announced as `revert` in the panel).
+- **Restart notice.** After an apply whose `restart_required` is true, and after a profile switch that needs one (S-20.22), a notice stays until the page is reopened: "Restart the Gateway for these changes: Quit it from the tray and start it again." The page never restarts the Gateway.
+**Inputs.** The staged edit; clicks.
+**Outputs.** Staged, applied or reverted edits.
+**Errors.** 422 `config_write_rejected`: the review shows the message (every problem, S-2.4) and the edit stays staged for correction or revert. 500 `apply_reload_failed` or `config_write_error`, and 503 `apply_cancelled`: the message, the edit stays staged (S-2.9). Otherwise as S-20.6.
+**Related.** C-8.2, S-2.4, S-2.7 to S-2.10, S-16.27, S-16.28, S-17.8, S-20.4, S-20.22.
+
+### S-20.22 Profiles
+
+**Status:** planned, not yet built
+**What it does.** Lists the profiles of `GET /admin/profiles` (C-7.1) as cards, with the note "A profile is the set of models loaded when the Gateway starts. Models can still be loaded and unloaded while it runs." Each card shows the profile's name; "Active" for the running profile (`profile` in `GET /admin/status`); "Starts next time" for the saved selection when it differs (`profile` in `GET /admin/config-pending`, S-2.8); and its models (its `[[profile]]` `models` from `GET /admin/config`), each with "local" or "speech". "Activate" sends `POST /admin/switch-profile` with `{"name": "<profile>"}` (C-7.3); when the answer's `restart_required` is true, the restart notice of S-20.21 says "Restart the Gateway to start profile <name>." Nothing loads or unloads at once (S-10.26). "＋ New profile" and "Edit" open a panel with the name and a tick list of the local and speech models (`[[local_model]]` and `[[stt_model]]` entries; online models cannot be in a profile, S-2.5); Save stages the `[[profile]]` change (S-20.21).
+**Inputs.** Clicks.
+**Outputs.** The switch, or a staged edit.
+**Errors.** `POST /admin/switch-profile` refusals (400 `switch_failed`, 404 `profile_not_found`): the message (C-7.3). A staged profile that breaks a rule (S-2.4, S-2.5): 422, shown as S-20.21 says.
+**Related.** C-7.1 to C-7.3, C-12.2, S-2.5, S-2.8, S-10.26, S-20.21.
+
+### S-20.23 Secrets
+
+**Status:** planned, not yet built
+**What it does.** Lists the keys the Gateway holds, with the note "API keys for online providers and services. The Gateway keeps them encrypted and never shows them again." One row each for: every connection (`GET /admin/endpoints`), the Hugging Face token (`GET /admin/hf/token`, S-17.8), and the web search key (`[tools.web_search] api_key`, its status and hint as `GET /admin/config` reports them, S-2.12; when web search is set up). Each row shows a mark, the name, the key's `hint` (or, without one, the models it serves), a chip ("Key set", "No key", or "Enter again" for `reenter`), and "＋ Add key" or "Replace". Adding or replacing opens a hidden-text box; Save stages the key: a connection's through `POST /admin/endpoints/{id}` with only `api_key` (S-16.27), the Hugging Face token through `PUT /admin/hf/token` (and "Remove" through `DELETE /admin/hf/token`), the web search key through `PUT /admin/config` (S-2.7). The box is cleared once the answer comes. "＋ Add a key" offers the rows without a key. A key set in `gateway.toml` as `${NAME}` shows "From the environment variable <NAME>". Below, read only, the variables of the `.env` file from `GET /admin/env` (S-2.3): each name, whether it is set, its hint and the settings that use it.
+**Inputs.** Clicks; typed keys.
+**Outputs.** Staged keys.
+**Errors.** As S-20.6 and S-20.21; S-17.8's 400 for a token that is empty or longer than 512 characters.
+**Related.** S-2.3, S-2.7, S-2.12 to S-2.14, S-16.26, S-16.27, S-17.8, S-20.21, S-20.29.
+
+### S-20.24 Settings: System
+
+**Status:** planned, not yet built
+**What it does.** The Settings screen has a side list: System, Gateway, Workshop, Dominions, Endpoints, Tools and About. System shows four cards from `GET /admin/system` (S-12.10), each with a bar: GPU (the first card's name, "· <n> cards" when there are several, its total memory, the bar its used share), CPU (logical and physical cores), RAM (used of total, from `ram`) and DISK (used of total in GiB, from `disk`, with its `path` when shown). Below, "Storage": "Models folder" with the value of `local.models_dir` (S-2.16), the note "Where downloaded models live. Changing this does not move existing files.", and Save, which stages the change (S-20.21).
+**Inputs.** `GET /admin/system`, `GET /admin/config`.
+**Outputs.** The cards and the field.
+**Errors.** As S-20.6 and S-20.21 (the folder's checks are S-2.16 to S-2.20).
+**Related.** S-2.16 to S-2.20, S-12.10, S-20.21.
+
+### S-20.25 Settings: Gateway, Workshop, Dominions and Tools
+
+**Status:** planned, not yet built
+**What it does.** Gateway lists the settings of `[server]`, `[timeouts]`, `[local]`, `[downloads]`, `[hf]` and `[ui]` from `GET /admin/config`'s `settings` (S-2.6), and Tools the web search settings (`[tools.web_search]`, C-6, S-2.27) as `config` holds them: each with its value, its default, when a change takes effect, and where its value comes from. A setting with `changeable` false is read only, with "Change this by editing gateway.toml" (S-2.11) or "Set by an environment variable"; a secret shows only its status and hint (S-2.12). A changed value is staged (S-20.21). Settings with a report show it: the Hugging Face cache's place, whether it exists and its free space (S-2.17); home-network access's addresses (S-2.28); the public address's state, address and error (S-3.21), whose switch can be turned on only in a browser (in Workshop's panel it shows "Turn this on from Settings opened from the tray."). Workshop says the Gateway keeps no Workshop settings (a `[workshop]` section in the file is kept and has no effect, S-2.5). Dominions says dominions are not used yet and lists any in the file, read only (S-2.5).
+**Inputs.** `GET /admin/config`; edits.
+**Outputs.** The lists; staged edits.
+**Errors.** As S-20.21 (the checks of S-2.4 and of each setting); `sign_in_required` (S-3.21) shown as its message.
+**Related.** S-2.4 to S-2.6, S-2.11, S-2.12, S-2.17, S-2.21 to S-2.31, S-3.21, S-20.21.
+
+### S-20.26 Settings: Endpoints
+
+**Status:** planned, not yet built
+**What it does.** Lists the connections in effect from `GET /admin/endpoints` (S-16.26): each `id`, `protocol`, `base_url`, key chip and `hint`, and its models (`name` and `upstream`). "Remove" stages its removal (S-16.28, S-20.20); "＋ Add" opens the providers screen (S-20.19).
+**Inputs.** `GET /admin/endpoints`.
+**Outputs.** The list.
+**Errors.** As S-20.6 and S-20.21.
+**Related.** S-16.26, S-16.28, S-20.19 to S-20.21, S-20.43.
+
+### S-20.27 Settings: About
+
+**Status:** planned, not yet built
+**What it does.** Shows the Gateway's version (`version` in `GET /admin/status`, S-4.14) and the license it is published under.
+**Inputs.** `GET /admin/status`.
+**Outputs.** The version and license.
+**Errors.** As S-20.6.
+**Related.** S-4.14, S-10.24.
+
+### S-20.28 The stop button, in a browser only
+
+**Status:** planned, not yet built
+**What it does.** In a browser (not in Workshop's panel, which has Workshop's own Quit and does not forward `/shutdown`, C-8.4), the Settings screen's Gateway section has "Stop the Gateway". It asks first in the page's own panel ("Stop the Gateway? Programs using it lose their models until it is started again."), then sends `POST /shutdown` (C-3.7, S-1.26) with the sign-in cookie. On 202 the page stops asking for anything and shows "The Gateway has stopped. Start it again, then open Settings from its tray icon." (Workshop, when running, starts it again by itself, C-3.8.)
+**Inputs.** Clicks.
+**Outputs.** The stop.
+**Errors.** A refusal: its status as S-20.6 says.
+**Related.** C-3.7, C-3.8, C-8.4, S-1.24, S-1.26, S-20.2.
+
+### S-20.29 Keys, outside text and outside sites on the page
+
+**Status:** planned, not yet built
+**What it does.** Rules that hold on every screen:
+- **Keys.** The page never holds the Gateway's key. A key the owner types goes only into the body of the call that stages it (S-20.20, S-20.23); the box is a hidden-text field with autofill off and is cleared when the answer comes; the key is never kept in the browser's storage (local or session storage, IndexedDB, cookies), never put in an address, and never shown back. Saved keys appear only as their status and hint (S-2.12).
+- **Outside text.** Everything that comes from outside the page (model and repo names, owners, tags, sheet entries, file and quant names, error messages) is shown as text, never as HTML. The only HTML shown from outside is a model card, after S-3.14's cleaning. No value is ever placed into script.
+- **Outside sites.** The page makes no request to another site: Hugging Face is reached only through the Gateway's routes (S-20.5). The one exception is pictures: publishers' pictures (`https://huggingface.co/api/avatars/<owner>`, falling back to the page's own mark when one fails) and pictures in model cards are loaded by the browser from their sites, as S-3.13's policy allows.
+**Inputs.** None.
+**Outputs.** None of their own.
+**Errors.** None.
+**Related.** S-2.12, S-3.13, S-3.14, S-20.5, S-20.20, S-20.23.
+
+### S-20.30 A model's own settings on the page
+
+**Status:** planned, not yet built
+**What it does.** For a local model, the owner can see and change its load settings (S-11.1) and sampling defaults (S-6.9), with the page's layout to be decided by the owner. What it shows: the settings it would load with (`load_settings` of `GET /admin/model-info`, S-9.17), its recommended sampling (S-6.11), and before loading whether it would fit and what it would unload (`POST /admin/validate-model`, S-9.20, S-9.21). One choice sets both conversation-memory formats (`cache_type_k` and `cache_type_v`, S-11.8); extra options are checked against `GET /admin/llama/options` (S-11.14); a chat template typed in is checked with `POST /admin/validate-chat-template` (S-11.22) before it can be saved; adapters are picked from `GET /admin/adapters` (S-15.11). Saving stages the change (S-20.21); for a model found on disk without an entry, the page stages a new entry (S-2.7) that also holds `context = 8192` unless the owner set a context, so the model keeps loading as before (S-11.4). The model shows `reload_required` until it is loaded again (S-10.7).
+**Inputs.** The routes above.
+**Outputs.** Staged edits.
+**Errors.** As S-20.6 and S-20.21; a template that fails the check shows `error` and cannot be saved.
+**Related.** S-2.7, S-6.9, S-6.11, S-9.17, S-9.20, S-9.21, S-10.7, S-11.1, S-11.4, S-11.8, S-11.14, S-11.22, S-15.11, S-20.21.
+
+### S-20.31 llama.cpp on the page
+
+**Status:** planned, not yet built
+**What it does.** The owner can see the installed llama.cpp release and build, whether an update is available, how big it is and how old the installed one is (`GET /admin/llama/update`, S-13.24); read what the newer release changes (`GET /admin/llama/release-notes`, S-13.28); update (`POST /admin/llama/update`, S-13.25); see which builds this computer can use and switch to another (`GET` and `POST /admin/llama/backend`, S-13.31, S-13.32). While the job runs, its `message` and `progress` are shown (asked every second, S-13.26); at the end the page says to load models again when `reload_required`. An update needing confirmation for a large download asks in the page's own panel and sends `confirm_large` (S-13.10). Updating while models answer asks first and sends `force`.
+**Inputs.** The routes above.
+**Outputs.** The llama.cpp view.
+**Errors.** As S-20.6, with S-13.25's and S-13.32's refusals shown as their messages.
+**Related.** S-13.10, S-13.24 to S-13.26, S-13.28, S-13.31, S-13.32, S-13.37.
+
+### S-20.32 Choosing the embedding model on the page
+
+**Status:** planned, not yet built
+**What it does.** The owner can see which model answers embeddings and whether it runs (`GET /admin/embedding-model`, S-15.40), see what another choice would download (`GET /admin/embedding-model/resolve?model=`, S-15.41), choose a model and device (staged, S-15.39, S-20.21; "Use it anyway" sends `force` after an `embedding_model_unverified` refusal), and unload it (`POST /admin/embedding-model/unload`, S-15.42).
+**Inputs.** The routes above.
+**Outputs.** The chooser.
+**Errors.** As S-20.6 and S-20.21.
+**Related.** S-15.39 to S-15.42, S-20.21.
+
+### S-20.33 Cache sizes and "clear" on the page
+
+**Status:** planned, not yet built
+**What it does.** Under Settings, System, the owner sees the caches with their sizes and total, and the free space (`GET /admin/caches`, with "Refresh" sending `refresh=1`, S-19.36); a Hugging Face row opens its contents (`GET /admin/caches/{key}`, S-19.37). Only the program's own caches can be ticked, the models folder only by hand; every other row shows its `blocked_reason`. "Clear" asks first, listing what will be deleted and that it cannot be undone, then sends `POST /admin/caches/clear` (S-19.38) and shows what was freed and any errors.
+**Inputs.** The routes above.
+**Outputs.** The cache view.
+**Errors.** As S-20.6.
+**Related.** S-19.33 to S-19.38.
+
+### S-20.34 "Show in Explorer" on the page
+
+**Status:** planned, not yet built
+**What it does.** A local model's panel has "Show in Explorer" (named for the computer's file manager), which opens the file manager at the model's file: `POST /admin/reveal` with `{"model": "<repo>"}` for a model with a `repo`, else `{"path": <its first file>, "model": "<name>"}` (S-19.31). In Workshop's panel the second form is not offered, since paths are not shown there (S-3.9).
+**Inputs.** Clicks.
+**Outputs.** The file manager opened.
+**Errors.** As S-20.6, with S-19.31's refusals.
+**Related.** S-3.9, S-19.31, S-20.2.
+
+### S-20.35 Favourite models on the page
+
+**Status:** planned, not yet built
+**What it does.** A star on a model's row and panel marks it as a favourite; favourites come first, in their order, in the page's model lists (S-2.30). Starring stages `[ui] favorite_models` (S-20.21) and shows once applied.
+**Inputs.** Clicks.
+**Outputs.** A staged edit; the order.
+**Errors.** As S-20.21.
+**Related.** S-2.30, S-20.21.
+
+### S-20.36 The log viewer
+
+**Status:** planned, not yet built
+**What it does.** The owner can see why a model failed to load from the page: a Logs view in Settings lists the log sources (`GET /admin/logs/sources`), shows the chosen one (`GET /admin/logs?source=`) and, while "Follow" is on, adds new lines as they come, and "Export" saves the logs as a file (`GET /admin/logs/export`); keys are masked in what is shown (section 21). Its address is `#/settings/logs`. It works in a browser and in Workshop's panel.
+**Inputs.** The log routes (section 21).
+**Outputs.** The log view; an exported file.
+**Errors.** As S-20.6, with the log routes' refusals (section 21).
+**Related.** S-3.6, S-3.15, S-20.5.
+
+### S-20.37 Sharing a model's load settings as a link
+
+**Status:** planned, not yet built
+**What it does.** The owner can copy a link that carries a model's load settings; opening it on the Settings page shows those settings for that model, ready to load or save (S-20.30).
+**Inputs.** A model's load settings.
+**Outputs.** A link.
+**Errors.** A link whose settings fail S-11.2's checks shows the problems and fills nothing.
+**Related.** S-11.2, S-20.30.
+
+### S-20.38 More Discover filters, recent searches and lists
+
+**Status:** planned, not yet built
+**What it does.** Discover gains filters by uploader, size and format, remembers recent searches, and offers ready-made lists (for example trending models).
+**Inputs.** The filters.
+**Outputs.** Narrower results.
+**Errors.** As S-20.15.
+**Related.** S-17.13, S-20.15.
+
+### S-20.39 Low-disk warnings
+
+**Status:** planned, not yet built
+**What it does.** The page warns when the free space where models are saved (S-20.8) falls below 20 GB, and more strongly below 5 GB. **Flag: only source is Studio** (the 20 GB and 5 GB thresholds).
+**Inputs.** `disk` of `GET /admin/system`.
+**Outputs.** The warnings.
+**Errors.** None of its own.
+**Related.** S-12.10, S-20.8.
+
+### S-20.40 "Fits on this computer" marks
+
+**Status:** planned, not yet built
+**What it does.** Each version in Discover and each local model shows whether it fits on this computer: its size × 1.15, plus 1 GB, compared with the graphics card's budget (S-12.26), using the sizes of S-17.17, the cards of `GET /admin/system` (S-12.10) and, for a version on the computer, the estimate of `POST /admin/estimate-memory` (S-12.30). **Flag: only source is Studio** (the factor 1.15 and the 1 GB).
+**Inputs.** Sizes, cards, estimates.
+**Outputs.** The marks.
+**Errors.** None of their own; a size that cannot be read gives no mark.
+**Related.** S-12.10, S-12.26, S-12.30, S-17.17, S-20.10, S-20.17.
+
+### S-20.41 The scan-folder screen
+
+**Status:** planned, not yet built
+**What it does.** The owner can see the scan folders with their status (`ok`, `missing`, `permission_denied`, `unreadable`, `partial`) and how many models each holds (`settings["local.scan_dirs"].folders` in `GET /admin/config`, S-19.18); add one by typing its path, by one click on a suggested folder chip (`GET /admin/folders/suggested`, S-19.20), or by browsing in a folder window (`GET /admin/folders?path=&show_hidden=`, S-19.21 to S-19.23); switch "include subfolders"; and remove one. Each change stages `[local] scan_dirs` (S-19.15, S-20.21). A folder given with `--scan-dir` shows as "for this run only" and cannot be removed here.
+**Inputs.** The routes above.
+**Outputs.** Staged edits.
+**Errors.** As S-20.6 and S-20.21, with S-19.16's and S-19.22's messages.
+**Related.** S-1.5, S-19.15 to S-19.23, S-20.21.
+
+### S-20.42 "Gated" and "Private" badges
+
+**Status:** planned, not yet built
+**What it does.** Discover's results and a repo's panel show "Gated" when Hugging Face's `gated` is `"auto"` or `"manual"` (its licence must be accepted on Hugging Face first) and "Private" when `private` is true, from the search and model routes (S-17.15).
+**Inputs.** `gated` and `private`.
+**Outputs.** The badges.
+**Errors.** None of their own.
+**Related.** S-17.13 to S-17.15, S-20.15, S-20.16.
+
+### S-20.43 More controls for connections
+
+**Status:** planned, not yet built
+**What it does.** With the planned features of section 16, the page shows, when connecting, what each provider can do and its suggested models (S-16.33), prices beside each online model (S-16.34) and the catalogue's context sizes and abilities (S-16.35); and on Settings, Endpoints, lets the owner change a connection in place (S-16.36), edit its extra headers (S-16.38), turn it off and on (S-16.39), remove single models (S-16.40) and clear or replace its key on its own (S-16.41), each staged (S-20.21).
+**Inputs.** Section 16's planned routes.
+**Outputs.** Those controls.
+**Errors.** As S-20.6 and S-20.21.
+**Related.** S-16.33 to S-16.41, S-20.19, S-20.26.
+
+### S-20.44 The simple test page at `/`
+
+**Status:** planned, not yet built
+**What it does.** On the "later" list: a small chat page at `/` (choose a model, type a message, watch the streamed reply with the model's thinking shown apart, and stop it) is not part of the first release; the Settings page replaces it. Until it is built, `GET /` answers as an unknown path (S-4.17).
+**Inputs.** None.
+**Outputs.** None.
+**Errors.** As S-4.17.
+**Related.** S-4.17.
