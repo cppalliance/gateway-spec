@@ -215,7 +215,7 @@ So a `stage` key can never apply a change, write a key, or change anything at on
 
 ### E-1.23 The log level and the cloud model sheet's address as settings
 
-**What it does.** Two values that today only an environment variable sets become settings, so every part of the Gateway can be read and changed through routes:
+**What it does.** Two values that today only an environment variable sets become settings (Vinnie's wish list, kept by the owner's decision), so every part of the Gateway can be read and changed through routes:
 - `[server] log_level`: `error`, `warn`, `info`, `debug` or `trace` (default `info`), how much `gateway.log` records (C-12.5). When `RUST_LOG` is set it decides instead, as the contract says, and the setting shows `source: "environment"` and `changeable: false`. Takes effect at apply.
 - `[server] cloud_models_url`: the address the cloud model sheet is downloaded from (default the contract's, C-14.1); it must be an `https://` address. When `RUNVIL_MODELS_SHEET_URL` is set it decides instead, as the contract says, shown the same way. Takes effect at the next download of the sheet (`POST /admin/cloud-models/refresh`, S-16.31, or the next start).
 **Inputs.** The two keys.
