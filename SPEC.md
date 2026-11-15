@@ -1580,6 +1580,15 @@ Sections 6 to 8 and 14 add their own changes on these routes where they say so.
 **Errors.** As the entries named, in the route's own error shape.
 **Related.** S-4.3, S-5.4, S-5.5, S-5.13, S-5.17 to S-5.26, S-5.31, KNOWN-ISSUES.md K-26.
 
+### S-5.33 Plain-chat extras on the "later" list
+
+**Status:** planned, not yet built
+**What it does.** On the "later" list (the owner's decision): not part of the first release. Until they are built, a local chat gets none of these (S-5.13 to S-5.26 say what it gets): forcing `stream_options.include_usage` on in a streamed chat; turning `top_k: -1` into 0; adding today's date to the system message of a request sent without a key.
+**Inputs.** None.
+**Outputs.** None.
+**Errors.** None.
+**Related.** S-5.13, S-5.21, KNOWN-ISSUES.md K-27.
+
 ## 6. Thinking and sampling
 
 This section covers the sampling settings the Gateway fills in when a request to a local model leaves them out (the request's own values first, then the model's own defaults, then recommended values for the model's family, then fixed defaults), the route that shows them, the thinking controls (on or off, effort, keeping earlier thinking) turned into what each model's chat template understands, thinking moved out of the answer, the thinking budget at load, Gemma 4's corrected template, and the `thinking` value in the model list. The recommended values are data: beside each one is the model makers' own source, or the data flag. Online models are never changed here (section 16); request clean-up is section 5's and tool calls 7's.
@@ -1904,6 +1913,15 @@ The two corrected templates: **Flag: only source is Studio (for the later legal 
 **Errors.** A `thinking` key with another value makes the configuration invalid (S-2.4): `local_model "<name>".thinking: one of never, always, switchable`.
 **Related.** C-4.1, C-5.1, C-5.2, C-12.3, S-2.4, S-6.14, S-6.15, S-9, S-16.
 
+### S-6.22 Thinking and sampling extras on the "later" list
+
+**Status:** planned, not yet built
+**What it does.** On the "later" list (the owner's decision): not part of the first release. Until they are built, thinking follows S-6.12 to S-6.19 and sampling S-6.1 to S-6.9, with none of these: Inkling's number scale for thinking, Muse Spark's thinking levels, DeepSeek-V4's extra thinking level, keeping earlier thinking when a conversation is replayed with thinking off, small Qwen3.5 and Qwen3.6 models with thinking off by default; and settings with which the operator forces a sampling value on every request.
+**Inputs.** None.
+**Outputs.** None.
+**Errors.** None.
+**Related.** S-6.1, S-6.12 to S-6.19.
+
 ## 7. Tool calls
 
 This section covers tool calls in replies from local models: repairing a call the model wrote as text that the model server did not turn into a real call (the text formats recognized, near-JSON, typing arguments by the tool's schema, cut-off replies, and when repair must not act), repair in plain and streamed replies on the OpenAI chat, Anthropic Messages and Responses routes, the optional second try (`tool_call_retry`), and the rules for `tool_choice` (forcing one tool, "no tools", empty text beside calls, one call at a time). The text formats are data: beside each one is the model makers' own source, or the data flag. Online models are never changed here (section 16); keep-alives and other stream timing are section 8's.
@@ -2205,6 +2223,15 @@ The answer is read without its `<think>...</think>` thinking (S-6.16). Plain pro
 **Outputs.** One reply.
 **Errors.** None of its own.
 **Related.** S-6.16, S-7.10, S-7.13, S-7.20, S-7.21, S-7.23, S-7.24.
+
+### S-7.26 More tool-call formats on the "later" list
+
+**Status:** planned, not yet built
+**What it does.** On the "later" list (the owner's decision): not part of the first release. Until they are built, calls written in DeepSeek's, GLM's, Kimi's or MiniMax's own call formats, or as `<function name=...>`, stay text, like any text that matches no kind of S-7.2. (Llama 3's `<|python_tag|>` form and whole-reply JSON calls: S-7.2, S-7.12.)
+**Inputs.** None.
+**Outputs.** None.
+**Errors.** None.
+**Related.** S-7.2, S-7.12.
 
 ## 8. Streaming, waiting and cancelling
 
@@ -3247,6 +3274,15 @@ The messages are those of the entries named. On the Anthropic routes these come 
 **Errors.** A token Hugging Face refuses: as S-18 says.
 **Related.** S-3.8, S-10.5, S-18.
 
+### S-10.31 Saving conversations on an unload asked for
+
+**Status:** planned, not yet built
+**What it does.** On the "later" list (the owner's decision): not part of the first release. Until it is built, conversations are saved only before an idle unload (S-10.18); an unload asked for through the unload route does not save them.
+**Inputs.** None.
+**Outputs.** None.
+**Errors.** None.
+**Related.** S-10.18, S-10.19.
+
 ## 11. Load settings and model server options
 
 This section covers each local model's load settings: the keys of its `[[local_model]]` entry and the fields of the load route, their checks, and the options and environment they give the model server. It also covers asking the installed model server which options it knows, extra options and their checks, a chat template given at load and its check, the model server's start-up defaults, GPU layers per load, and the context size used when none is given. Memory estimates and automatic fitting are section 12's, helper models and adapters 15's, and picture and audio projector files 14's.
@@ -3563,6 +3599,15 @@ A template written by hand in `gateway.toml` does not stop start-up; only its mo
 **Outputs.** As above.
 **Errors.** `flash_attention` not `true` or `false`, or `n_predict` out of range: problems of S-2.4 with the messages of S-11.2. `sha256`'s checks: S-18.
 **Related.** C-12.3, S-2.5, S-4, S-11.4 to S-11.6, S-11.8, S-12, S-18.
+
+### S-11.26 More load settings on the "later" list
+
+**Status:** planned, not yet built
+**What it does.** On the "later" list (the owner's decision): not part of the first release. Until they are built, the load settings are exactly those of S-11.1, with none of these: `--kv-unified` with several request slots; a cap on checkpoints worked out from the computer's memory; `iq4_nl` conversation memory changed to `q4_0` on CUDA and AMD builds; raising the Linux limit on locked memory; and about 30 further load fields.
+**Inputs.** None.
+**Outputs.** None.
+**Errors.** None.
+**Related.** S-11.1, S-11.5, S-11.8 to S-11.10.
 
 ## 12. Graphics cards, memory and fitting
 
@@ -4103,6 +4148,15 @@ How the blocks are chosen, and the exact budget, are the builder's design. When 
 **Outputs.** As S-12.30, for a version not on disk.
 **Errors.** As S-12.30; Hugging Face unreachable: every figure `null`.
 **Related.** S-12.30, S-17, S-18.
+
+### S-12.52 Fitting extras on the "later" list
+
+**Status:** planned, not yet built
+**What it does.** On the "later" list (the owner's decision): not part of the first release. Until they are built, the estimate and fitting are those of S-12.19 to S-12.43, and a load is tried again only after running out of graphics memory (S-12.38), with none of these: llama.cpp's own `--fit-target` and `--fit-ctx`; a reserve for the Windows CUDA driver spilling over into the computer's memory; MTP layers counted in the estimate; a larger micro-batch and `--moe-cache-mib` when experts are kept in the computer's memory; `ROCR_VISIBLE_DEVICES`, and clearing an inherited `LLAMA_ARG_DEVICE`, when cards are chosen; retries after a crash caused by the model's architecture or by a signal.
+**Inputs.** None.
+**Outputs.** None.
+**Errors.** None.
+**Related.** S-12.15, S-12.19, S-12.38, S-12.39.
 
 ## 13. llama.cpp: install, update, builds, fallback
 
@@ -4980,6 +5034,15 @@ On the Anthropic routes the same status and message come in Anthropic's shape (S
 **Errors.** As S-14.20 to S-14.26.
 **Related.** S-14.20, S-14.21.
 
+### S-14.42 Rarer picture formats on the "later" list
+
+**Status:** planned, not yet built
+**What it does.** On the "later" list (the owner's decision): not part of the first release. Until they are built, pictures in these formats are refused as S-14.20 says: TGA, PSD, PCX, SGI, ICNS, JPEG 2000, EPS, XBM, XPM, and arithmetic-coded and 12-bit JPEGs. (HEIC and AVIF: S-14.41.)
+**Inputs.** None.
+**Outputs.** None.
+**Errors.** As S-14.20.
+**Related.** S-14.20, S-14.41, KNOWN-ISSUES.md K-16.
+
 ## 15. Adapters, helper models and embeddings
 
 This section covers three companions of a local model: fine-tune adapters (LoRA) attached at load, helper models and other ways of drafting tokens ahead that make replies faster (speculative decoding), and embeddings, with the default embedding model the Gateway adds by itself; it also covers rerank. The contract's embeddings and rerank routes are C-15.1 and C-15.2, which the owner kept; who may call them is section 3's (both need the key or the sign-in cookie, S-3.2, S-3.6). Memory estimates for adapters and helpers are section 12's (S-12.24, S-12.30), downloads in general section 18's, and the rule that the default embedding model never pushes other models out is S-10.13.
@@ -5455,6 +5518,15 @@ At apply, a helper that no longer matches is removed (S-15.37).
 **Outputs.** `--reranking` on the command line.
 **Errors.** None.
 **Related.** S-9.2, S-9.16, S-10.24, S-11.3, S-11.16, S-15.43.
+
+### S-15.45 Helper-model, embedding and adapter extras on the "later" list
+
+**Status:** planned, not yet built
+**What it does.** On the "later" list (the owner's decision): not part of the first release. Until they are built, helper models, embeddings and the adapter listing work as S-15.11 to S-15.42 say, with none of these: EAGLE-3 helper files; the helper's own conversation-memory format and card; DFlash's tensor-split rule; dropping to another helper mode when the helper does not fit; MTP heads in a repo's `MTP/` folder; removing helper files with Remove from disk; embedding models that are not GGUF or are named by a path on this computer; document search (RAG); more folder options in the adapter listing.
+**Inputs.** None.
+**Outputs.** None.
+**Errors.** None.
+**Related.** S-15.11, S-15.16 to S-15.28, S-15.36, S-15.39.
 
 ## 16. Online providers
 
@@ -6428,6 +6500,15 @@ These are Hugging Face's public model API shapes ([Hub API](https://huggingface.
 **Outputs.** The notice.
 **Errors.** None of its own.
 **Related.** S-9.20, S-10, S-17.7.
+
+### S-17.35 Pinned ModelScope commits on the "later" list
+
+**Status:** planned, not yet built
+**What it does.** On the "later" list (the owner's decision): not part of the first release. Until it is built, no ModelScope repo is pinned to a fixed commit (15 repos would be): files come from the branch S-17.3 and S-17.24 say.
+**Inputs.** None.
+**Outputs.** None.
+**Errors.** None.
+**Related.** S-17.3, S-17.24.
 
 ## 18. Downloads
 
@@ -8198,6 +8279,15 @@ Two more shapes: S-21.26.
 **Outputs.** The line with keys hidden.
 **Errors.** None.
 **Related.** S-3.15, S-21.13.
+
+### S-21.27 Loads, unloads and downloads in the request monitor
+
+**Status:** planned, not yet built
+**What it does.** On the "later" list (the owner's decision): not part of the first release. Until it is built, the request monitor records requests only (S-21.14), not model loads, unloads or downloads as rows.
+**Inputs.** None.
+**Outputs.** None.
+**Errors.** None.
+**Related.** S-21.14, S-21.15.
 
 ## 22. Other engines
 

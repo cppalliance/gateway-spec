@@ -129,7 +129,7 @@ IDs `K-<n>` are never reused. The last group holds general lessons for writing r
 
 - **Related:** S-14.30, S-14.40, S-14.41, S-14.20
 - **What goes wrong:** Opus recordings (what a web page records from the microphone) get a 400; HEIC and AVIF photos are refused.
-- **Rewrite:** Avoid: build S-14.40 and S-14.41 (planned). Rarer picture formats (TGA, PSD, PCX, SGI, ICNS, JPEG 2000, EPS, XBM, XPM, arithmetic-coded and 12-bit JPEGs) stay refused; they are on no planned list.
+- **Rewrite:** Avoid: build S-14.40 and S-14.41 (planned). Rarer picture formats (TGA, PSD, PCX, SGI, ICNS, JPEG 2000, EPS, XBM, XPM, arithmetic-coded and 12-bit JPEGs) stay refused; they are on the "later" list (S-14.42, the owner's decision).
 
 ### K-17 Fitting uses every card and ignores loads in progress
 
@@ -199,7 +199,7 @@ These are the Gateway's own behavior as SPEC.md describes it. They are not bugs 
 ### K-27 Smaller differences in request clean-up
 
 - **Related:** S-5.1, S-5.7, S-5.12, S-5.23, S-5.24, S-5.26
-- **What it is:** `stream_options.include_usage` is not forced on, `top_k: -1` is not turned into 0, and no date line is added to the system message (owner question 36). Control words split across two text parts are not caught; ids made equal by disarming are not renumbered; Gemma's `tool_responses` field is not handled; rewritten tool-call arguments keep non-ASCII characters as they are; a continued reply of thinking only is not refused on older llama.cpp builds. The tool-support test of a template is a text search, not a reading of its syntax. The fallback control-word list is the one the spec gives. Unusual numbers (such as `1e+20`) inside a non-text block of a moved system turn may be written differently from the original. An unknown model gets 404 before its body is checked.
+- **What it is:** `stream_options.include_usage` is not forced on, `top_k: -1` is not turned into 0, and no date line is added to the system message (on the "later" list, S-5.33, the owner's decision). Control words split across two text parts are not caught; ids made equal by disarming are not renumbered; Gemma's `tool_responses` field is not handled; rewritten tool-call arguments keep non-ASCII characters as they are; a continued reply of thinking only is not refused on older llama.cpp builds. The tool-support test of a template is a text search, not a reading of its syntax. The fallback control-word list is the one the spec gives. Unusual numbers (such as `1e+20`) inside a non-text block of a moved system turn may be written differently from the original. An unknown model gets 404 before its body is checked.
 - **Rewrite:** Kept as specified.
 
 ### K-28 Model families matched anywhere in the name or path
