@@ -194,7 +194,7 @@ These are the Gateway's own behavior as SPEC.md describes it. They are not bugs 
 
 - **Related:** S-5.31, S-5.13, S-5.17, S-5.21, S-5.24
 - **What it is:** the field list, safe tool schemas, history tidying and control-word disarming apply to OpenAI chats only. Anthropic Messages and Responses requests (Claude Code, Codex) reach the model server with only the Gateway's own fields removed, so user text there is not disarmed and tool schemas there are not made safe.
-- **Rewrite:** Kept as specified (owner question 17).
+- **Rewrite:** Avoid: build S-5.32 (planned; the owner's decision: Anthropic and Responses requests are cleaned up as chats are).
 
 ### K-27 Smaller differences in request clean-up
 

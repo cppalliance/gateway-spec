@@ -1177,7 +1177,7 @@ Loads (refused, failed, busy, cancelled, not loaded because loading on request i
 
 ## 5. Cleaning up requests for local models
 
-This section covers what happens to a request for a local model before the model server sees it: the checks that refuse a broken request before any model is loaded or switched, the fields that are let through, several answers (`n`), seeds and the default reply length, tool and reply schemas made safe for the model server, the model's own control words, history tidying and continuing a reply the app started. Most of it applies to `POST /v1/chat/completions`; S-5.31 says what the other local routes get. Thinking and sampling fill-in is section 6's, tool-call repair and `tool_choice` 7's, shortening, waiting, request ids and cancelling 8's, pictures, audio and video 14's, and online models 16's.
+This section covers what happens to a request for a local model before the model server sees it: the checks that refuse a broken request before any model is loaded or switched, the fields that are let through, several answers (`n`), seeds and the default reply length, tool and reply schemas made safe for the model server, the model's own control words, history tidying and continuing a reply the app started. Most of it applies to `POST /v1/chat/completions`; S-5.31 says what the other local routes get, and S-5.32 what Claude Code's and Codex's requests get. Thinking and sampling fill-in is section 6's, tool-call repair and `tool_choice` 7's, shortening, waiting, request ids and cancelling 8's, pictures, audio and video 14's, and online models 16's.
 
 ### S-5.1 The order of the checks on a local chat
 
@@ -1552,11 +1552,11 @@ Other parts of a tool are sent as they came.
 
 ### S-5.31 What the other local routes get
 
-**Status:** built and tested with a real model
-**What it does.** The field list of S-5.13, the default reply length and seed handling (S-5.14, S-5.15), the schema rules (S-5.17 to S-5.20), history tidying, prefill and control words (S-5.21 to S-5.26) and several answers apply to `POST /v1/chat/completions` only. On the other local routes the body is passed as S-4.2 says (the Gateway's own fields removed, every other field kept, key order kept, S-5.16), after:
+**Status:** planned, not yet built
+**What it does.** The field list of S-5.13, the default reply length and seed handling (S-5.14, S-5.15), the schema rules (S-5.17 to S-5.20), history tidying, prefill and control words (S-5.21 to S-5.26) and several answers apply to `POST /v1/chat/completions`; Anthropic Messages and Responses requests get the clean-up of S-5.32. On the other local routes the body is passed as S-4.2 says (the Gateway's own fields removed, every other field kept, key order kept, S-5.16), after:
 - `POST /v1/completions`: S-4.4's checks and fill-in; `n`, `logprobs` and other fields go to the model server as sent;
-- `POST /v1/messages` and `POST /v1/messages/count_tokens`: `system` turns moved (S-5.7), the checks of S-5.4, and section 14's picture handling;
-- `POST /v1/responses`: the checks of S-5.5;
+- `POST /v1/messages` and `POST /v1/messages/count_tokens`: `system` turns moved (S-5.7), the checks of S-5.4, section 14's picture handling, and S-5.32;
+- `POST /v1/responses`: the checks of S-5.5, and S-5.32;
 - `POST /v1/chat/completions/count_tokens`: S-5.8, then S-4.5's own clean-up;
 - `POST /tokenize`, `POST /detokenize`, `GET /props`: nothing beyond section 4.
 
@@ -1564,7 +1564,21 @@ Sections 6 to 8 and 14 add their own changes on these routes where they say so.
 **Inputs.** Requests on the other local routes.
 **Outputs.** The body sent to the model server.
 **Errors.** As the entries named.
-**Related.** S-4.2, S-4.4 to S-4.11, S-5.4, S-5.5, S-5.7, S-5.8, S-5.16, S-6, S-7, S-8, S-14.
+**Related.** S-4.2, S-4.4 to S-4.11, S-5.4, S-5.5, S-5.7, S-5.8, S-5.16, S-5.32, S-6, S-7, S-8, S-14.
+
+### S-5.32 Clean-up for Claude Code and Codex requests
+
+**Status:** planned, not yet built
+**What it does.** The owner's decision, as the program this was modeled on does: Anthropic Messages requests (`POST /v1/messages`, used by Claude Code) and Responses requests (`POST /v1/responses`, used by Codex) to a local model are cleaned up as a chat is, so the protections chat apps get hold for them too. After the checks of S-5.4 and S-5.5 and before the model server sees the request:
+- **Fields:** fields that neither the route's own public format nor the model server's route for it defines are left out without an error, as are the Gateway's own fields (S-4.3) and llama-server's own extra fields (S-5.13's rule);
+- **Schemas:** tool schemas, and a Responses request's structured-reply schema, are made safe as S-5.17 to S-5.20 say;
+- **History:** the conversation is tidied as S-5.21 says;
+- **Control words:** the model's control words in the conversation are disarmed, and tools that carry them are handled, as S-5.23 to S-5.26 say.
+`POST /v1/messages/count_tokens` counts the request as cleaned up this way. Replies keep the route's own shape (Anthropic or Responses).
+**Inputs.** Anthropic Messages and Responses requests to a local model.
+**Outputs.** The body sent to the model server.
+**Errors.** As the entries named, in the route's own error shape.
+**Related.** S-4.3, S-5.4, S-5.5, S-5.13, S-5.17 to S-5.26, S-5.31, KNOWN-ISSUES.md K-26.
 
 ## 6. Thinking and sampling
 
