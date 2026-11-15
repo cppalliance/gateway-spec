@@ -921,3 +921,250 @@ Model names that are not locations are shown as they are. Shown to key holders a
 **Outputs.** As for a caller on another computer.
 **Errors.** As S-3.1 (401) and S-3.4 (403).
 **Related.** C-10.2, C-10.4, S-3.2 to S-3.5, S-3.21.
+
+## 4. Serving routes for local models
+
+This section covers the routes programs use to talk to local models: how a request's model is chosen, how a request reaches the model server and its reply comes back, the OpenAI, Anthropic and llama-server routes served, the model server's information routes, the body of `/health`, unknown routes, and the status and code each failure gets. The streamed chat round, the error envelope and the status table are the contract's (C-4, C-11); the behaviors below name those items and describe what goes beyond them. Who may call each route is section 3's; request clean-up is section 5's, thinking and sampling 6's, tool calls 7's, streaming, waiting, cancelling and "too long" 8's, the model list's rows and model names 9's, loading 10's, embeddings and rerank 15's, and online models 16's.
+
+### S-4.1 How a request's model is chosen
+
+**Status:** built and tested with a real model
+**What it does.** Each route in this section that serves one model picks it from the request's `model`: the body's `model` on `POST` routes, the `model` query parameter on `GET /props`, `/metrics` and `/slots`. (Counting a chat's tokens, `/metrics` and `/slots` use only loaded models and have their own rule: S-4.5, S-4.12. Embeddings and rerank: S-15.)
+- **`model` given:** it must be a string. It is matched against every model's exact name (letter case counts), then as section 9 says (aliases, public names of models found by their file, forgiving names, location codes, and which routes accept each). A match on an online model is served as section 16 says (keyless callers: S-3.7).
+- **`model` missing or `null`:** when the Gateway knows exactly one model in all (local and online, every model a request could name), that model is used. Otherwise the one local model whose model server is running is used.
+- A chosen local model that is not loaded is loaded for the request or refused, as S-10 says (`[local] load_on_request`); a loaded model whose model server has died is started again (S-1.17).
+A request whose body fails S-4.2's checks is refused before any model is chosen.
+**Inputs.** `model`; the models the Gateway knows; which model servers are running.
+**Outputs.** The chosen model; the request then goes on as its route says.
+**Errors.** `model` not a string: 400 `malformed_request`, ``model` must be a string``. No model matches (an empty string included): 404 `model_not_found`, ``The model `<name>` does not exist.``. `model` missing, several models known and no model server running: 400 `malformed_request`, ``No model loaded. Load one with POST /admin/load-model first, or name one in `model`.``. `model` missing and several model servers running: 400 `malformed_request`, ``model` is required when more than one model is loaded``. Statuses and types: S-4.19.
+**Related.** C-4.1, S-1.17, S-3.7, S-3.11, S-4.2, S-4.5, S-4.12, S-4.19, S-9, S-10, S-15, S-16.
+
+### S-4.2 Passing a request to a local model and its reply back
+
+**Status:** built and tested with a real model
+**What it does.** These routes, for a local model, are passed to the same path on the chosen model's server:
+
+| Route | Waits for a request slot (S-8) | Gets a request id (S-8) |
+|---|---|---|
+| `POST /v1/chat/completions` | yes | yes |
+| `POST /v1/completions` | yes | yes |
+| `POST /v1/messages` | yes | yes |
+| `POST /v1/messages/count_tokens` | no | no |
+| `POST /v1/responses` | yes | yes |
+| `POST /tokenize` | no | no |
+| `POST /detokenize` | no | no |
+| `GET /props` | no | no |
+
+Every one of them counts as a request in progress on its model while it runs (S-8, S-10). The model server answers these routes itself; the Gateway does not translate between formats for local models.
+- **The request sent:** the JSON body, with `model` set (or added) to the chosen model's name, the name its model server was started with (S-1.7). The fields the Gateway reads itself are removed, and the clean-up of section 5 applies; every other field keeps its value, and object keys keep the order the caller sent them in (a changed value stays where its key was; an added key goes last). The only headers are `Authorization: Bearer <model server key>` and `Content-Type: application/json`: nothing from the caller's headers, the Gateway's key and cookies included, reaches a model server.
+- **The reply:** the model server's status and `Content-Type` are passed on; its other headers are not (so no `Access-Control-*` header reaches a browser, S-3.12). An event-stream reply (`Content-Type` starting `text/event-stream`) also gets `Cache-Control: no-cache` and `X-Accel-Buffering: no`. Every reply carries the headers of S-3.20. The body is passed on as it arrives, without waiting for the whole reply; streamed events keep their `event:` names. A successful body is passed on unchanged except where its route's entry, or sections 5 to 8, say otherwise. A failing one: S-4.18.
+- **A caller that goes away:** the request to the model server is dropped, so the model server stops working on it (S-8).
+**Inputs.** The request body; the chosen model (S-4.1).
+**Outputs.** The model server's answer, relayed.
+**Errors.** The body is not JSON: 400 `malformed_request`, `request body is not valid JSON: <detail>`. It is JSON but not an object: 400 `malformed_request`, `request body must be a JSON object`. A body over the size limit: S-2.29. The model server cannot be reached: S-1.13. The model server's own error answers: S-4.18. Statuses and types: S-4.19.
+**Related.** C-4.1, C-4.2, S-1.7, S-1.13, S-2.29, S-3.12, S-3.20, S-4.1, S-4.18, S-4.19, S-5, S-8, S-10.
+
+### S-4.3 Chat completions, beyond the contract
+
+**Status:** built and tested with a real model
+**What it does.** `POST /v1/chat/completions` to a local model serves the contract's streamed model round (C-4.1 to C-4.5) and also any other OpenAI chat-completions request: with `stream` false or missing, the answer is one JSON chat completion, with the model server's status. Along the way: the request is checked and cleaned up (S-5), its sampling and thinking settings are filled in (S-6), tool calls written as text are repaired (S-7), pictures, audio and video are checked and prepared (S-14), and streams, waiting, cancelling and replies that are too long are handled as section 8 says. The extension fields the Gateway reads on this route (`tool_call_retry`, `trim_context`, `tool_call_repair`, `cancel_token`; S-5 to S-8) are opt-in and never reach the model server (C-16.1).
+**Inputs.** An OpenAI chat-completions request.
+**Outputs.** An OpenAI chat completion, plain or streamed (C-4.2).
+**Errors.** As S-4.1, S-4.2, sections 5 to 8, and S-4.19.
+**Related.** C-4.1 to C-4.5, C-16.1, S-4.1, S-4.2, S-4.19, S-5, S-6, S-7, S-8, S-14.
+
+### S-4.4 Old-style completions: `POST /v1/completions`
+
+**Status:** built and tested with a real model
+**What it does.** For a local model, after the model is chosen (S-4.1) and before it is loaded or waits for a slot, the request is checked, in this order, and the first problem is reported:
+1. `prompt` (`null` counts as missing) must be a string, a list, or an object with a `prompt_string` key, and must not be missing, an empty string or an empty list.
+2. Options the model server would ignore are refused: `echo` set to anything "true" (`true`, a number other than 0, a non-empty string, list or object); `suffix` "true" in the same sense; `best_of` set (not `null`) to a value other than 1 and other than `n_cmpl` (or, when `n_cmpl` is not set, `n`).
+3. `max_tokens`, when present and not `null`, must be a whole number of at least 0 (0 is accepted).
+
+Then, once the model is loaded:
+- **Default reply length:** a missing or `null` `max_tokens` is set to the context size the model runs with (as the model server reported at load), else 32,768. A given value is sent unchanged; `max_completion_tokens` is not looked at.
+- Sampling defaults are filled in as section 6 says.
+- **Plain replies** (status 200): every `"id":"chatcmpl-` (also with a space after the colon) becomes `"id":"cmpl-`; nothing else changes.
+- **Streamed replies** (status 200, an event stream): the stream is split into events at each blank line. If the request had `stream_options.include_usage: true`, only the ids are changed as above. Otherwise, in each `data:` line holding a JSON object with a `usage` that is not `null`: when its `choices` is an empty list the whole event is dropped; else `usage` is removed and the line rewritten. Ids are then changed. `data: [DONE]`, comments and other lines are kept. A last piece without a blank line is treated the same way at the end of the stream.
+- Other replies pass on as S-4.2 and S-4.18 say. The model server gives several answers itself when `n` asks for them.
+
+Online models: section 16.
+**Inputs.** An OpenAI completions request: `prompt`, `max_tokens`, `echo`, `suffix`, `best_of`, `n`, `n_cmpl`, `stream`, `stream_options`, and the other fields section 5 lets through.
+**Outputs.** An OpenAI completion, plain or streamed, with `cmpl-` ids.
+**Errors.** None of these refusals loads a model. A `prompt` of the wrong kind: 400 `malformed_request`, `'prompt' must be a string, an array or a {"prompt_string": ...} object.`. A missing or empty `prompt`: 400 `malformed_request`, `'prompt' is required for completions.`. `echo`: 400 `unsupported_parameter`, `echo is not supported for completions.`; `suffix`: 400 `unsupported_parameter`, `suffix is not supported for completions.`; `best_of`: 400 `unsupported_parameter`, `best_of is not supported for completions.`. `max_tokens` below 0: 400 `malformed_request`, `'max_tokens' must be at least 0.`; not a whole number (a string, a fraction, `true` or `false`): 400 `malformed_request`, `'max_tokens' must be an integer.`. Otherwise as S-4.1, S-4.2 and S-4.19.
+**Related.** S-4.1, S-4.2, S-4.18, S-4.19, S-5, S-6, S-8, S-16.
+
+### S-4.5 Counting a chat's tokens: `POST /v1/chat/completions/count_tokens`
+
+**Status:** built and tested with a real model
+**What it does.** Gives the number of prompt tokens an OpenAI-style chat would use on a loaded local model, without loading, switching or queueing anything.
+- **Clean-up:** a `developer` message counts as `system`; a tool with a `function` object but no `type` gets `"type": "function"`. The content-part checks of section 5 run first.
+- **Which model counts:** only local models that are loaded and ready. When `model` (exact name or alias, S-9) names one of them, that one. Otherwise, when exactly one is loaded, that one, whatever `model` said (the answer names the model that counted). Otherwise the request is refused.
+- **Counting:** `POST /apply-template` to that model's server with `messages` and those of `tools` (when not empty), `tool_choice`, `parallel_tool_calls`, `response_format` and `chat_template_kwargs` that were sent; the `prompt` text it returns is sent to `POST /tokenize` as `{"content": <prompt>, "add_special": true}`, and the count is the length of `tokens`. Each step has 30 seconds. If `/apply-template` answers 500 and the messages are empty or a single `assistant` message, it is tried once more with `{"role": "user", "content": ""}` in front.
+- The count takes no request slot, so it neither waits nor stops a reply, and it is not refused while replies are being made. From the moment the model is chosen until the answer, the model counts as having a request in progress, so idle unload and making room for another model leave it alone (S-10).
+
+**Inputs.** A JSON object: `messages` (required, a list of objects in OpenAI chat form); optional `model`, `tools`, `tool_choice`, `parallel_tool_calls`, `response_format`, `chat_template_kwargs`. Other fields are ignored.
+**Outputs.** 200 `{"input_tokens": <n>, "model": "<name of the model that counted>"}`.
+**Errors.** Body not JSON or not an object, `model` not a string, `messages` missing or not a list (``messages` is required and must be a list``), a message that is not an object, `tools` present and not a list: 400 `malformed_request`. A message whose `content` list holds a part of type `image_url`, `input_image` or `image`: 400 `unsupported_content`, `Cannot count tokens for messages containing images.` (`audio`, `input_audio`: `... containing audio.`; `video_url`, `input_video`, `video`: `... containing video.`; the first kind found wins). No messages and no tools: 400 `empty_prompt`, `Cannot count tokens for an empty prompt.`. No local model loaded: 503 `model_not_loaded` with `Retry-After: 5`, `No GGUF model loaded. Load a GGUF model first.`. Two or more loaded and none named: 400 `malformed_request`, ``model` must name a loaded model when more than one model is loaded``. Either step fails (no answer, another status, no `prompt` text, no `tokens` list): 502 `token_count_failed`, `Unable to count tokens with the loaded model tokenizer.`. Statuses and types: S-4.19.
+**Related.** S-3.2, S-4.19, S-5, S-8, S-9, S-10.
+
+### S-4.6 Anthropic Messages: `POST /v1/messages`
+
+**Status:** built and tested with a real model
+**What it does.** Anthropic's Messages format (the one Claude Code uses), for a local model, is passed to the model server's own `/v1/messages` (S-4.2), plain or streamed; a streamed reply is Anthropic's event stream, with its `event:` names. Along the way: the request is checked and cleaned up (S-5), sampling and thinking settings are filled in (S-6), `tool_choice` is applied and tool calls written as text are repaired in Anthropic's shapes (S-7), pictures are checked and prepared (S-14), and streams and waiting are handled as section 8 says. The key may be sent as `x-api-key`, as Anthropic's clients do (S-3.1). Errors come in Anthropic's shape (S-4.8). Online models: section 16.
+**Inputs.** An Anthropic Messages request.
+**Outputs.** An Anthropic message, plain or streamed.
+**Errors.** As S-4.1, S-4.2 and S-4.19, in the shape of S-4.8.
+**Related.** C-16.1, S-3.1, S-4.2, S-4.8, S-5 to S-8, S-14, S-16.
+
+### S-4.7 Anthropic token counting: `POST /v1/messages/count_tokens`
+
+**Status:** built and tested with a real model
+**What it does.** Anthropic's token count, for a local model, is passed to the model server's own `/v1/messages/count_tokens` (S-4.2), after the checks of section 5 and the picture handling of section 14 (a picture link never reaches the model server). It takes no request slot. The answer is the model server's, `{"input_tokens": <n>}`.
+**Inputs.** An Anthropic count-tokens request.
+**Outputs.** The token count.
+**Errors.** As S-4.1, S-4.2 and S-4.19, in the shape of S-4.8.
+**Related.** S-4.2, S-4.8, S-5, S-14, S-16.
+
+### S-4.8 Errors in Anthropic's shape on the Anthropic routes
+
+**Status:** built, tested with the fake server only
+**What it does.** On `/v1/messages` and `/v1/messages/count_tokens`, every answer that is not 2xx, whether the Gateway's own or the model server's, has Anthropic's error body `{"type": "error", "request_id": null, "error": {"type": "<Anthropic type>", "message": "<message>"}}` with `Content-Type: application/json`, and keeps its status (S-4.19) and any `Retry-After`. The type comes from the status: 400 `invalid_request_error`, 401 `authentication_error`, 403 `permission_error`, 404 `not_found_error`, 409 `conflict_error`, 413 `request_too_large`, 429 `rate_limit_error`, 529 `overloaded_error`, any other `api_error`. The message is the error's `message`, else its text. A body already in Anthropic's shape (from an online Anthropic model) passes as it came. In a stream, an event whose data holds an `error` object not already in Anthropic's shape (the model server's error, or the Gateway's time-limit and cancel events, S-8) becomes `event: error` with the same body; its type is `invalid_request_error` when the model server's error type is `invalid_request_error` or `exceed_context_size_error` (or its code is 400), `rate_limit_error` when it is that, else `api_error`; other events pass unchanged. Refusals made before any route runs (the key checks of S-3.1 to S-3.3, the `Host` check, routes for this computer only) keep the contract's shapes (C-11.1).
+**Inputs.** Error answers and error events on the two routes.
+**Outputs.** Anthropic-shaped errors.
+**Errors.** None of its own.
+**Related.** C-11.1, C-16.1, S-3.1 to S-3.5, S-4.6, S-4.7, S-4.18, S-4.19, S-8.
+
+### S-4.9 OpenAI Responses: `POST /v1/responses`
+
+**Status:** built and tested with a real model
+**What it does.** OpenAI's Responses format (the one Codex uses), for a local model, is passed to the model server's own `/v1/responses` (S-4.2), plain or streamed. Along the way: the request is checked and cleaned up (S-5), sampling and thinking settings are filled in (S-6), `tool_choice` is applied and tool calls written as text are repaired in the Responses shapes (S-7), pictures are checked and prepared (S-14), and streams, waiting and failures during a stream (`response.failed`) are handled as section 8 says. Errors use the contract's envelope (C-11.1). Online models: section 16.
+**Inputs.** An OpenAI Responses request.
+**Outputs.** An OpenAI response, plain or streamed.
+**Errors.** As S-4.1, S-4.2 and S-4.19.
+**Related.** C-11.1, S-4.2, S-4.19, S-5 to S-8, S-14, S-16.
+
+### S-4.10 `POST /tokenize` and `POST /detokenize`
+
+**Status:** built and tested with a real model
+**What it does.** The model server's own tokenizer routes, for a local model, passed on as S-4.2 says, with llama-server's bodies (for example `{"content": "hello"}` to `/tokenize`, `{"tokens": [...]}` to `/detokenize`). A body without `model` uses S-4.1's rule, so with one model known `{"content": "hello"}` is enough. They take no request slot and never start a download (S-18). An online model is refused.
+**Inputs.** llama-server's tokenize and detokenize bodies, with an optional `model`.
+**Outputs.** The model server's answer.
+**Errors.** An online model: 400 `model_not_local`, `` `<name>` is an online model; this route is only for local models``. Otherwise as S-4.1, S-4.2 and S-4.19.
+**Related.** S-4.1, S-4.2, S-4.19, S-18.
+
+### S-4.11 `GET /props`
+
+**Status:** built and tested with a real model
+**What it does.** Returns the model server's `/props` for one local model (also at `/props/`). The model is chosen by S-4.1 from the `model` query parameter, and loaded if it is not, as any request loads it (S-10). The Gateway asks the model server `GET /props` without the query string. A 200 answer that is a JSON object is changed before it is returned:
+- `model_path` is set to the model's name (never a file path);
+- `ui`, `ui_settings` and `cors_proxy_enabled` are removed (they describe the model server's own page);
+- `endpoint_props` is `false`; `endpoint_slots` and `endpoint_metrics` are `true` only when the model server said exactly `true`, else `false`;
+- `default_generation_settings` is added when missing, and its `n_ctx`, when missing, is the context size the model runs with (as reported at load, else the size the load was planned with, S-12);
+- `total_slots`, when missing, is the model's number of request slots (S-8); `chat_template`, when missing, is `""`;
+- `build_info` is `runvil-gateway/<version>`;
+- every other field is passed on unchanged.
+
+Any other answer (another status, not JSON, not an object) passes on as S-4.2 and S-4.18 say. It takes no request slot.
+**Inputs.** The query parameter `model` (optional).
+**Outputs.** The changed `/props` answer.
+**Errors.** An online model: 400 `model_not_local`, `` `<name>` is an online model; this route is only for local models``. Otherwise as S-4.1, S-4.2, S-4.19 and S-10.
+**Related.** S-4.1, S-4.2, S-4.18, S-4.19, S-8, S-10, S-12.
+
+### S-4.12 `GET /metrics` and `GET /slots`
+
+**Status:** built and tested with a real model
+**What it does.** The model server's statistics (`/metrics`, Prometheus text) and request slots (`/slots`, llama-server's JSON) for one loaded local model, also with a trailing `/`. They need the key or the sign-in cookie, checked before the model is chosen (S-3.6). **Which model:** the `model` query parameter (an alias works, S-9), which must name a local model that is loaded and ready; without it, the only loaded local model. A model is never loaded by these routes. The Gateway asks the model server's same path with its key and the query string without any `model` pair (other pairs kept in order), with a 30-second limit; the model server's status, `Content-Type` and body pass on unchanged. Model servers are started with statistics turned on (S-11), so `/metrics` answers unless the model's own options turn it off, in which case the model server's own refusal passes on. Saving, restoring and erasing slots (`POST /slots/<n>?action=...`) and every other `/slots/<anything>` are not served (S-4.16).
+**Inputs.** The query parameter `model` (optional), other query parameters.
+**Outputs.** The model server's answer.
+**Errors.** No `model` and no local model loaded: 503 `model_not_loaded` with `Retry-After: 5`, `No llama.cpp model is loaded`; a named model that is not loaded and ready: the same, ``The model `<name>` is not loaded``. No `model` and two or more loaded: 400 `malformed_request`, ``model` is required when more than one model is loaded``. An unknown name: 404 `model_not_found`. An online model: 400 `model_not_local`. The model server cannot be reached: 502 `upstream_connect`, `llama.cpp server is not reachable`. Its answer breaks off while being read: 502 `upstream_transport`, `reading llama-server's <path> reply failed: <reason>`. A keyless caller: 401 (S-3.2). Statuses and types: S-4.19.
+**Related.** S-3.2, S-3.6, S-4.16, S-4.19, S-9, S-11, S-21.
+
+### S-4.13 llama-server's model router routes: `GET /models`, `POST /models/load`, `POST /models/unload`
+
+**Status:** built, tested with the fake server only
+**What it does.** The model-control routes of llama-server's router, which apps such as Open WebUI use, kept with their standard names.
+- `GET /models` lists every local model the Gateway knows (by its public name, S-9), loaded or not, with its state: 200 `{"object": "list", "data": [{"id": "<name>", "object": "model", "status": {"value": "<value>"}}, ...]}`, where `<value>` is `loaded` (ready), `loading` (loading or downloading), `failed` or `unloaded`. Online models are not listed. Keyless callers may use it (S-3.2).
+- `POST /models/load` with `{"model": "<name>"}` loads the model now, by the same rules as the Gateway's own load route (S-10), and answers 200 `{"success": true, "model": "<name>"}`.
+- `POST /models/unload` with `{"model": "<name>", "force": <true or false, default false>}` unloads it by the same rules as the Gateway's own unload route (S-10), and answers 200 `{"success": true, "model": "<name>"}`.
+
+Loading and unloading need the key or the sign-in cookie (S-3.6).
+**Inputs.** As above.
+**Outputs.** As above.
+**Errors.** For `/models/load` and `/models/unload`, those of the Gateway's own load and unload routes (S-10), including the refusal to unload a model that is answering without `force`.
+**Related.** S-3.2, S-3.6, S-3.11, S-9, S-10.
+
+### S-4.14 The version
+
+**Status:** planned, not yet built
+**What it does.** The Gateway's version (the one in `gateway.json` and `--version`, C-1.2, C-3.6, C-13) is also given as the field `version` in `GET /admin/status` (beside the contract's fields, C-7.2) and in `/health` for admitted callers (S-4.15), and as part of `build_info` in `/props` (S-4.11). There is no separate version route: `GET /version` answers as an unknown path (S-4.17).
+**Inputs.** None.
+**Outputs.** The version text, `major.minor.patch`.
+**Errors.** None.
+**Related.** C-1.2, C-3.6, C-7.2, C-13.2, C-13.3, S-4.11, S-4.15, S-4.17.
+
+### S-4.15 The body of `/health`
+
+**Status:** planned, not yet built
+**What it does.** Beyond C-2.1, `GET /health` answers 200 with `{"status": "ok", "models": [...], "hf_relay": ..., "version": ...}` and never refuses for want of a key (the `Host` check still applies, S-3.5):
+- `models`: the configured local models (`[[local_model]]` entries) in the file's order, then any other local model whose state is not `unloaded`, each `{"id": "<public name, S-9>", "state": "<state>"}` with the states of S-10 (`unloaded`, `downloading`, `loading`, `ready`, `failed`). So the body stays well under the 64 KiB a discovery probe reads (C-2.2), however many models are on the computer.
+- `hf_relay`: `null` when the Hugging Face address in use (`[hf] base_url`, or Hugging Face's own address while downloads come from ModelScope; S-2.25, S-17) is exactly `https://huggingface.co`; else the relay's path, `/admin/hf/relay/<tag>`, where `<tag>` is the first 12 lower-case hexadecimal digits of HMAC-SHA256 of the address, keyed with 32 random bytes chosen at each start (so the tag gives the address away to no one and changes at every start; S-17).
+- `version` (S-4.14): only for a request that carries the key or the sign-in cookie, or that S-3.2 would let in without a key; a missing or wrong key just leaves it out.
+
+**Inputs.** `GET /health`; the request's credentials.
+**Outputs.** The body above, with `Content-Length` (C-2.2).
+**Errors.** None of its own: a refused `Host` gets S-3.5's 403.
+**Related.** C-2.1, C-2.2, S-2.25, S-3.2, S-3.5, S-4.14, S-9, S-10, S-17.
+
+### S-4.16 llama-server routes that are not served
+
+**Status:** built and tested with a real model
+**What it does.** A request whose path, with `/` removed from both ends and in lower case, is one of llama-server's own routes, `apply-template`, `audio/transcriptions`, `chat/completions`, `chat/completions/input_tokens`, `completion`, `completions`, `cors-proxy`, `detokenize`, `embedding`, `embeddings`, `health`, `infill`, `lora-adapters`, `metrics`, `models`, `models/load`, `models/sse`, `models/unload`, `props`, `rerank`, `reranking`, `responses`, `responses/input_tokens`, `slots`, `tokenize`, `tools`, or starts with `slots/`, or is one of `v1/chat/completions/control`, `v1/chat/completions/input_tokens`, `v1/health`, `v1/rerank`, `v1/reranking`, `v1/responses/input_tokens`, `v1/stream`, `v1/streams/lookup`, and that no route of the Gateway serves with that method, answers 404 with the error envelope `{"error": {"message": "API endpoint not found", "type": "invalid_request_error", "code": "route_not_found"}}`. So `POST /completion`, `GET /tokenize`, `POST /metrics`, `POST /props`, `POST /health`, `POST /models` and `POST /slots/0?action=save` get it, while `POST /tokenize`, `GET /metrics` and `POST /v1/rerank` are served as their entries say. No key is needed and nothing reaches a model server.
+**Inputs.** The path and method.
+**Outputs.** The 404 above.
+**Errors.** None of its own.
+**Related.** C-11.1, S-4.12, S-4.17, S-15.
+
+### S-4.17 Other unknown paths and wrong methods
+
+**Status:** planned, not yet built
+**What it does.** A path no route serves, outside S-4.16's list, answers 404 with the error envelope, code `route_not_found`, message `API endpoint not found`. A path that is served, but not with the request's method (and not on S-4.16's list), answers 405 with the error envelope, type `invalid_request_error`, code `method_not_allowed`, message `Method <method> is not allowed on <path>`, and an `Allow` header naming the methods it takes. Neither needs a key, and neither reaches a model server. This holds under `/admin/` too, so Workshop's proxy relays these answers (C-8.4). Refusals by the `Host` check and by routes for this computer only stay bare 403s (C-11.1).
+**Inputs.** The path and method.
+**Outputs.** The 404 or 405 above.
+**Errors.** None of its own.
+**Related.** C-8.4, C-11.1, S-3.4, S-3.5, S-4.16.
+
+### S-4.18 The model server's own errors reach the caller
+
+**Status:** planned, not yet built
+**What it does.** When a model server answers a request with a status that is not 2xx, the caller gets that same status and the model server's own message, so a program can tell context overflow, refusals and the like apart (C-4.4). The body is the contract's envelope (C-11.1): `message` is the model server's `error.message` when its body is JSON with one, else its body text; line breaks become spaces and the message is cut at 4,096 characters. `type` comes from the status: 401 and 403 `authentication_error`, 429 `rate_limit_error`, other 4xx `invalid_request_error`, 5xx `server_error`. `code` is `upstream_rate_limited` for 429, `upstream_client_error` for other 4xx, and `upstream_error` for 5xx. For example, llama-server's 400 "the request exceeds the available context size" reaches the caller as a 400 whose message says so. On the Anthropic routes the same status and message come in Anthropic's shape (S-4.8). Where section 5 or section 8 explains a failure in its own words (a broken reply format, a reply too long for the context), its message is used instead, keeping the status. An error the model server sends after a stream has started: S-8 (C-4.3).
+**Inputs.** The model server's error answer.
+**Outputs.** The error envelope with the model server's status and message.
+**Errors.** None of its own.
+**Related.** C-4.3, C-4.4, C-11.1, C-11.2, S-4.2, S-4.8, S-5, S-8.
+
+### S-4.19 Statuses and codes on the serving routes
+
+**Status:** planned, not yet built
+**What it does.** Every failure the Gateway makes itself on these routes uses the contract's envelope (C-11.1), always with a code, and a status from the contract's table (C-11.2) where it has a row; otherwise a status the Harness client reads the same way as the condition (C-4.4).
+
+| Condition | Status | `type` | `code` | Entry |
+|---|---|---|---|---|
+| Body not JSON or not an object; a field of the wrong kind or value; `model` missing with no single model to use | 400 | `invalid_request_error` | `malformed_request` | S-4.1, S-4.2, S-4.4, S-4.5 |
+| An option the model server would ignore | 400 | `invalid_request_error` | `unsupported_parameter` | S-4.4 |
+| Content a token count cannot handle; nothing to count | 400 | `invalid_request_error` | `unsupported_content`, `empty_prompt` | S-4.5 |
+| An online model on a route for local models only | 400 | `invalid_request_error` | `model_not_local` | S-4.10 to S-4.12 |
+| No such model | 404 | `invalid_request_error` | `model_not_found` | S-4.1 |
+| No such route; a llama-server route not served | 404 | `invalid_request_error` | `route_not_found` | S-4.16, S-4.17 |
+| A route that does not take this method | 405 | `invalid_request_error` | `method_not_allowed` | S-4.17 |
+| Body over the size limit | 413 | `invalid_request_error` | `request_too_large` | S-2.29 |
+| A loaded model is needed and none is (counting, statistics, slots) | 503, `Retry-After: 5` | `server_error` | `model_not_loaded` | S-4.5, S-4.12 |
+| The model server cannot be reached, or its answer breaks off | 502 | `server_error` | `upstream_connect`, `upstream_transport` | S-1.13, S-4.12 |
+| A token count the model server could not make | 502 | `server_error` | `token_count_failed` | S-4.5 |
+| The model server's own error answer | its status | by status | `upstream_client_error`, `upstream_rate_limited`, `upstream_error` | S-4.18 |
+
+Loads (refused, failed, busy, cancelled, not loaded because loading on request is off, still downloading), the waiting line, time limits and cancels have their statuses in sections 8 and 10, by the same rule: a model that is not ready yet answers 503 with `Retry-After` (C-11.3), never 409. Where an older error type would have been used, the contract's four are used instead: a refusal of permission is `authentication_error`; not found and conflict are `invalid_request_error`; upstream, unavailable, internal, time-limit and cancel errors are `server_error`. The Anthropic routes keep these statuses in Anthropic's shape (S-4.8). The error codes OpenAI itself defines (`unsupported_parameter`, `context_length_exceeded`) keep their names.
+**Inputs.** None.
+**Outputs.** None of its own.
+**Errors.** As the table says.
+**Related.** C-4.4, C-11.1, C-11.2, C-11.3, S-1.13, S-2.29, S-4.1 to S-4.18, S-8, S-10.
