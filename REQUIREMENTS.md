@@ -285,7 +285,7 @@ The Gateway deletes only inside its own models folder and its own working folder
 The Gateway stops only processes it started itself, known from its own record of them (S-1.14) and matched by that record, never by program name. It never stops Unsloth Studio's processes or another app's model servers.
 
 ### R-60 The owner's existing installs
-Nothing touches the owner's existing installs (the owner's decision): an existing llama.cpp install is never replaced, updated or deleted except by an update the owner starts (S-13.20).
+Nothing touches the owner's existing installs (the owner's decision): an existing llama.cpp install is never replaced, updated or deleted except by an update, switch or install the owner starts (S-13.20). The automatic first install (S-13.41) runs only into an empty folder, so it never replaces anything.
 
 ### R-61 The builder follows the same rules
 While building and testing, the builder never reads, lists or searches `~/.unsloth`, never searches the whole computer or the home folder, never deletes from the Hugging Face cache, and never stops a process it did not start.

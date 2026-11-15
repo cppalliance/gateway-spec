@@ -530,8 +530,8 @@ These are the Gateway's own behavior as SPEC.md describes it. They are not bugs 
 
 ### K-81 Moving from the existing Gateway
 
-- **Related:** S-13.20, S-13.2, S-6.20, C-12.3, C-13.3
-- **What the limit is:** after an upgrade from the existing Gateway, its pinned llama.cpp in `~/.runvil/llama.cpp/<release>-<platform>/` has no record of this spec's kind, so it is not found and local models fail until llama.cpp is installed; an install then replaces that folder (owner question 25). Workshop warns when the Gateway's version is below its pinned minimum (0.3.1 today). The existing Gateway's corrected Gemma 4 templates say in their own header that they were made for an AGPL program, so they are neither copied nor used as a source (REQUIREMENTS.md R-15, R-62); the builder writes them from Google's own template. The owner may want to tell the existing Gateway's maintainer that an AGPL-derived file may sit in a Boost-licensed project.
+- **Related:** S-13.20, S-13.2, S-13.41, S-13.42, S-6.20, C-12.3, C-13.3
+- **What the limit is:** after an upgrade from the existing Gateway, its pinned llama.cpp in `~/.runvil/llama.cpp/<release>-<platform>/` has no record of this spec's kind, so it is not found. Because that folder is not empty, the automatic install does not run (it never replaces anything, S-13.41), and local models fail until the owner presses the Settings page's **Install llama.cpp** button (or runs the install command); that install asks first, then replaces the folder (S-13.42). Workshop warns when the Gateway's version is below its pinned minimum (0.3.1 today). The existing Gateway's corrected Gemma 4 templates say in their own header that they were made for an AGPL program, so they are neither copied nor used as a source (REQUIREMENTS.md R-15, R-62); the builder writes them from Google's own template. The owner may want to tell the existing Gateway's maintainer that an AGPL-derived file may sit in a Boost-licensed project.
 - **Rewrite:** Live with.
 
 ## 5. Lessons for writing reliable tests

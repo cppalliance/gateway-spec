@@ -54,9 +54,10 @@ This section covers how the Gateway starts, serves and stops, and how it starts,
 4. The configuration is found, or written on first run (C-12.1), then read and checked (S-2), and the profile is chosen (C-12.2).
 5. The listener is bound, the discovery file is written (C-1.2), and every route answers (C-2.1). The tray appears, or the Settings URL is printed or opened, as the command line asks (C-3.6, C-3.9).
 6. In the background, the start-up clean-up runs: an interrupted llama.cpp install is put back (S-13), leftover model servers are stopped (S-1.15), and leftover processor-only copies are removed (S-1.16).
-7. Then the local models of the chosen profile load (S-1.2).
+7. If no model server program was found, llama.cpp is installed automatically, still in the background (S-1.4, S-13.41).
+8. Then the local models of the chosen profile load (S-1.2).
 
-A request that would start a model server while step 6 is still running waits until it has finished.
+A request that would start a model server while step 6 is still running waits until it has finished; during step 7, S-13.41 says how such requests are answered.
 **Inputs.** The command line, the configuration file, the environment.
 **Outputs.** A serving Gateway, and a log line giving the address it serves on.
 **Errors.** A failure before step 5 (configuration unreadable or invalid, the bind address already in use, and the like): the reason, with its full chain of causes, goes to the log file, no discovery file is written, and the process exits with a non-zero status. Nothing that fails from step 5 on stops the Gateway (S-1.3, S-1.4).
@@ -65,7 +66,7 @@ A request that would start a model server while step 6 is still running waits un
 ### S-1.2 Start-up models load after the Gateway is already answering
 
 **Status:** planned, not yet built
-**What it does.** A profile is the set of models loaded at start-up. Once the Gateway is serving and the start-up clean-up is done (S-1.1), each local model named in the chosen profile's `models` list (`[[profile]]`) is loaded, one at a time, in the list's order, by the same steps as any other load (S-10); a model whose `source` is a Hugging Face model is downloaded first (S-18). Online models need no load, and speech models start as the contract says (C-2.3). While a start-up model is downloading or starting, a request naming it is answered as C-11.3 says, `/admin/status` lists it in `loading_models`, and the progress summary (C-7.4) is busy. Once it is ready it appears in `/v1/models` (C-5.1). Models can still be loaded and unloaded while the Gateway runs (S-10). With no profile chosen, no model loads at start.
+**What it does.** A profile is the set of models loaded at start-up. Once the Gateway is serving, the start-up clean-up is done and any automatic llama.cpp install has ended (S-1.1, S-13.41), each local model named in the chosen profile's `models` list (`[[profile]]`) is loaded, one at a time, in the list's order, by the same steps as any other load (S-10); a model whose `source` is a Hugging Face model is downloaded first (S-18). Online models need no load, and speech models start as the contract says (C-2.3). While a start-up model is downloading or starting, a request naming it is answered as C-11.3 says, `/admin/status` lists it in `loading_models`, and the progress summary (C-7.4) is busy. Once it is ready it appears in `/v1/models` (C-5.1). Models can still be loaded and unloaded while the Gateway runs (S-10). With no profile chosen, no model loads at start.
 **Inputs.** The profile selection (`--profile`, `RUNVIL_PROFILE`, `gateway.state.toml`; C-12.2); the profile's `models` list; the `[[local_model]]` entries it names.
 **Outputs.** Loaded models; their states in `/admin/status`.
 **Errors.** A profile that names more local models than `[local] max_loaded_models` (when that is not 0) makes the configuration invalid, so start-up stops at step 4 of S-1.1 with the reason in the log. A start-up model that fails to load: S-1.3.
@@ -83,11 +84,11 @@ A request that would start a model server while step 6 is still running waits un
 ### S-1.4 No model server program found
 
 **Status:** planned, not yet built
-**What it does.** The Gateway looks for the model server program once, at start-up (where it looks: S-13). Not finding it never stops the Gateway. It logs `no llama-server found (<reason>); local models are unavailable`, keeps serving online models and every other route, and every load of a local model (start-up, request or load route) fails with the reason, for example `could not find llama-server: set [local] llama_server_path in gateway.toml or the RUNVIL_LLAMA_SERVER environment variable`.
+**What it does.** The Gateway looks for the model server program at start-up (where it looks: S-13), and again after an install, update or switch. Not finding it never stops the Gateway. It logs `no llama-server found (<reason>); local models are unavailable` and keeps serving online models and every other route. When nothing at all was found (no setting or variable names a program, the program's own llama.cpp folder holds no install, and `PATH` has none), the Gateway then installs llama.cpp itself from llama.cpp's official releases, in the background after it is already answering (S-13.41), and uses it once installed. The owner can also start an install from the Settings page's button (S-13.42, S-20.31) or the command line (S-1.6). Until a program is in place, every load of a local model (start-up, request or load route) fails with the reason, for example `could not find llama-server: set [local] llama_server_path in gateway.toml or the RUNVIL_LLAMA_SERVER environment variable`; while the automatic install runs, loads are answered as S-13.41 says.
 **Inputs.** `[local] llama_server_path`, `RUNVIL_LLAMA_SERVER`, the program's own llama.cpp folder, `PATH` (S-13).
-**Outputs.** A log line; failed loads with the reason.
+**Outputs.** A log line; the automatic install (S-13.41); failed loads with the reason.
 **Errors.** The failed loads above (how they reach a caller: S-10).
-**Related.** S-1.1, S-1.3, S-10, S-13.
+**Related.** S-1.1, S-1.3, S-1.6, S-10, S-13, S-13.41, S-13.42, S-20.31.
 
 ### S-1.5 Command-line option `--scan-dir`
 
@@ -4092,12 +4093,12 @@ How the blocks are chosen, and the exact budget, are the builder's design. When 
 
 ## 13. llama.cpp: install, update, builds, fallback
 
-This section covers where the Gateway finds the model server program, and how it installs, checks, updates and switches its own copy of llama.cpp, taken only from llama.cpp's official releases on GitHub, never from a fork's or another app's builds. Nothing outside the program's own llama.cpp folder is ever installed into, replaced or deleted, and nothing in it changes unless someone starts an install, update or switch. It also covers the processor fallback: one retry on the processor when an automatically chosen graphics-card build crashes or hangs while a model starts. The command-line option is S-1.6; which graphics library a build uses is S-12.1.
+This section covers where the Gateway finds the model server program, and how it installs, checks, updates and switches its own copy of llama.cpp, taken only from llama.cpp's official releases on GitHub, never from a fork's or another app's builds. Nothing outside the program's own llama.cpp folder is ever installed into, replaced or deleted, and nothing in it changes unless someone starts an install, update or switch, with one exception: when no model server program is found at all, the Gateway installs llama.cpp by itself into that folder while it is empty (S-13.41). It also covers the processor fallback: one retry on the processor when an automatically chosen graphics-card build crashes or hangs while a model starts. The command-line option is S-1.6, the install route behind the Settings page's button S-13.42; which graphics library a build uses is S-12.1.
 
 ### S-13.1 Where the model server program is looked for
 
 **Status:** planned, not yet built
-**What it does.** The Gateway picks the model server program once, at start-up (S-1.1, S-1.4), and again after an update or switch (S-13.25, S-13.33). The program is `llama-server.exe` on Windows and `llama-server` elsewhere. The first of these that applies wins:
+**What it does.** The Gateway picks the model server program once, at start-up (S-1.1, S-1.4), and again after an install, update or switch (S-13.25, S-13.33, S-13.41, S-13.42). The program is `llama-server.exe` on Windows and `llama-server` elsewhere. The first of these that applies wins:
 1. `[local] llama_server_path`: used if it is a file; set but missing is an error (no fallback).
 2. `RUNVIL_LLAMA_SERVER` (ignored if empty), standing in for the setting when the file leaves it out (S-2.2): used if it is a file; otherwise read as a folder and searched in `<dir>/`, `<dir>/build/bin/`, `<dir>/build/bin/Release/`, in that order; nothing there is an error (no fallback).
 3. The program's own llama.cpp install (S-13.2): the program its install record names, when the record exists and that file is there.
@@ -4193,12 +4194,12 @@ Among CUDA builds, the one with the highest CUDA version whose major number is a
 
 ### S-13.10 The large-download confirmation
 
-**Status:** built, tested with the fake server only
-**What it does.** A build whose download (with its libraries, S-13.17) is over 1,000,000,000 bytes is not downloaded unless the install is confirmed: `--confirm-large` on the command line, `confirm_large: true` on the routes. Nothing is downloaded before this check. A switch to the build already installed is not checked.
+**Status:** planned, not yet built
+**What it does.** A build whose download (with its libraries, S-13.17) is over 1,000,000,000 bytes is not downloaded unless the install is confirmed: `--confirm-large` on the command line, `confirm_large: true` on the routes (update, switch and install, S-13.25, S-13.32, S-13.42). Nothing is downloaded before this check. A switch to the build already installed is not checked. The automatic first install (S-13.41) is not checked either: it asks nobody and never waits for an answer, so it downloads the build it picked whatever its size, and its size is shown in its progress.
 **Inputs.** The build's size; the confirmation.
 **Outputs.** None of its own.
 **Errors.** `the <backend> build is <N> GB, over the 1 GB limit; ask again with confirm_large to download it`.
-**Related.** S-1.6, S-13.25, S-13.32.
+**Related.** S-1.6, S-13.25, S-13.32, S-13.41, S-13.42.
 
 ### S-13.11 Checking the download against GitHub's checksum
 
@@ -4284,11 +4285,11 @@ Among CUDA builds, the one with the highest CUDA version whose major number is a
 ### S-13.20 Old records, and nothing changes unless asked
 
 **Status:** planned, not yet built
-**What it does.** An install record without `backend_choice` (written before the choice was recorded) counts, for updates, the install command and switching, as a choice of the backend it records, so an update keeps that build instead of choosing again; for the processor fallback (S-13.35) it counts as automatic. Nothing ever installs, updates, replaces or deletes a llama.cpp build unless someone starts it: the install command (S-1.6), an update (S-13.25) or a switch (S-13.32). The Gateway never updates by itself, at start-up or on a schedule; the update check (S-13.24) only reports. Only the program's own folder and its three working folders (S-13.2) are changed, and no other llama.cpp install on the computer is changed or deleted. An install replaces whatever is in `<cache_dir>/llama.cpp`, including builds the existing Gateway placed there.
+**What it does.** An install record without `backend_choice` (written before the choice was recorded) counts, for updates, the install command and switching, as a choice of the backend it records, so an update keeps that build instead of choosing again; for the processor fallback (S-13.35) it counts as automatic. Nothing ever installs, updates, replaces or deletes a llama.cpp build unless someone starts it: the install command (S-1.6), the install route (S-13.42), an update (S-13.25) or a switch (S-13.32). The one exception is the automatic first install (S-13.41), which runs only when no model server program is found at all and only into an empty folder, so it never replaces or deletes a build. The Gateway never updates by itself, at start-up or on a schedule; the update check (S-13.24) only reports. Only the program's own folder and its three working folders (S-13.2) are changed, and no other llama.cpp install on the computer is changed or deleted. An install replaces whatever is in `<cache_dir>/llama.cpp`, including builds the existing Gateway placed there.
 **Inputs.** The record.
 **Outputs.** None of its own.
 **Errors.** None of its own.
-**Related.** S-1.6, S-13.2, S-13.19, S-13.24, S-13.25, S-13.32, S-13.35.
+**Related.** S-1.6, S-13.2, S-13.19, S-13.24, S-13.25, S-13.32, S-13.35, S-13.41, S-13.42.
 
 ### S-13.21 `[local] llama_backend` from the existing format
 
@@ -4301,8 +4302,8 @@ Among CUDA builds, the one with the highest CUDA version whose major number is a
 
 ### S-13.22 Where the program in use came from
 
-**Status:** built and tested with a real model
-**What it does.** The Gateway records where the program in use came from (S-13.1): `config_file` (`[local] llama_server_path`), `env` (`RUNVIL_LLAMA_SERVER`), `own` (the program's own install), `path` or `none`. Only `own` can be updated or switched. Otherwise the reason is: `config_file`: `llama_server_path in gateway.toml names the llama-server to use; the Gateway only updates its own install`; `env`: `RUNVIL_LLAMA_SERVER names the llama-server to use; the Gateway only updates its own install`; `path` or `none`: `the Gateway has no llama.cpp install of its own; install one with runvil-gateway --install-llama-cpp`.
+**Status:** planned, not yet built
+**What it does.** The Gateway records where the program in use came from (S-13.1): `config_file` (`[local] llama_server_path`), `env` (`RUNVIL_LLAMA_SERVER`), `own` (the program's own install), `path` or `none`. Only `own` can be updated or switched; only `path` and `none` can be installed by the install route (S-13.42). Otherwise the reason is: `config_file`: `llama_server_path in gateway.toml names the llama-server to use; the Gateway only updates its own install`; `env`: `RUNVIL_LLAMA_SERVER names the llama-server to use; the Gateway only updates its own install`; `path` or `none`: `the Gateway has no llama.cpp install of its own; install one from the Settings page or with runvil-gateway --install-llama-cpp`.
 **Inputs.** S-13.1's result.
 **Outputs.** `source` and `reason` in S-13.24 and S-13.31.
 **Errors.** None of its own.
@@ -4339,12 +4340,12 @@ Among CUDA builds, the one with the highest CUDA version whose major number is a
 
 ### S-13.26 The llama.cpp job
 
-**Status:** built and tested with a real model
-**What it does.** One llama.cpp job runs at a time, shared by updates and switches, and is shown in `GET /admin/llama/update` and `GET /admin/llama/backend`: `{"state": "idle" | "running" | "success" | "error", "operation": "update" | "switch", "requested_backend", "message", "from_tag", "to_tag", "reload_required", "error", "progress", "phase", "started_at", "finished_at"}`, `idle` with nulls before the first job. `progress` goes from 0 to 0.9 while downloading (by bytes), 0.9 unpacking, 0.95 trying, 0.98 putting in place, 1.0 done; `phase` and `message` follow the install's steps (S-13.16).
+**Status:** planned, not yet built
+**What it does.** One llama.cpp job runs at a time, shared by installs (automatic or from the install route, S-13.41, S-13.42), updates and switches, and is shown in `GET /admin/llama/update` and `GET /admin/llama/backend`: `{"state": "idle" | "running" | "success" | "error", "operation": "install" | "update" | "switch", "requested_backend", "message", "from_tag", "to_tag", "reload_required", "error", "progress", "phase", "started_at", "finished_at"}`, `idle` with nulls before the first job. `progress` goes from 0 to 0.9 while downloading (by bytes), 0.9 unpacking, 0.95 trying, 0.98 putting in place, 1.0 done; `phase` and `message` follow the install's steps (S-13.16).
 **Inputs.** None.
 **Outputs.** The job.
 **Errors.** None of its own.
-**Related.** S-13.16, S-13.24, S-13.25, S-13.31, S-13.33.
+**Related.** S-13.16, S-13.24, S-13.25, S-13.31, S-13.33, S-13.41, S-13.42.
 
 ### S-13.27 Loads during an update or switch
 
@@ -4471,6 +4472,30 @@ Among CUDA builds, the one with the highest CUDA version whose major number is a
 **Outputs.** `cpu_fallback`.
 **Errors.** None.
 **Related.** S-10.5, S-10.25, S-12.32, S-12.37.
+
+### S-13.41 Installing llama.cpp automatically when no model server program is found
+
+**Status:** planned, not yet built
+**What it does.** When the look at start-up (S-13.1) finds nothing at all (neither `[local] llama_server_path` nor `RUNVIL_LLAMA_SERVER` is set, the program's own llama.cpp folder holds no install, and no `PATH` folder has the program) and the program's own llama.cpp folder `<cache_dir>/llama.cpp` does not exist or is empty, the Gateway installs llama.cpp by itself. It does so at step 7 of S-1.1: after it is already answering (C-2.3) and after the start-up clean-up, which may put back an interrupted install (S-13.15). It installs the latest release (S-13.4) with the automatic backend choice (S-13.6, recorded as `auto`, S-13.19), by the same steps as any install (S-13.5 to S-13.15, S-13.17), as the llama.cpp job with operation `install` (S-13.26). It asks nobody: the large-download confirmation does not apply (S-13.10). Like the other installs, its GitHub lookups do not check the rate-limit hold (S-13.9). The log says `installing llama.cpp automatically: no llama-server found`, then the install's steps (S-13.16).
+While it runs:
+- the job shows its `progress`, `phase` and `message` (S-13.26), and `/admin/status` and the progress stream (C-7.2, C-7.4) are busy with the text `Installing llama.cpp <tag> (<backend> build): <n>%` while downloading and `Installing llama.cpp <tag>: <phase>` after;
+- start-up models wait for it (S-1.2); a request naming one, and any other load of a local model (by a request, the load routes or `POST /models/load`), is answered 503 `model_provisioning`, `Retry-After: 5`, `llama.cpp is being installed; try again shortly` (C-11.3);
+- the install route, an update and a switch are refused as while any llama.cpp job runs (S-13.25, S-13.32, S-13.42).
+On success the program is picked again (S-13.1; its source is now `own`), the job ends `success` with `to_tag`, `reload_required` false and the message `Installed llama.cpp <tag> (<backend>).`, the progress summary is no longer busy, and the start-up models load (S-1.2).
+When `<cache_dir>/llama.cpp` exists and is not empty but holds no install record (for example builds the existing Gateway placed there), nothing is installed automatically and nothing in that folder is changed: local loads fail with S-13.1's reason, and the Settings page offers its install button, which replaces that folder only when the owner asks (S-13.42).
+**Inputs.** S-13.1's result; the folder `<cache_dir>/llama.cpp`; the latest release.
+**Outputs.** An installed llama.cpp; the job; the progress summary; log lines.
+**Errors.** A failed install (no connection, GitHub refusing, no build for this computer, a checksum mismatch, a build that does not start): the Gateway keeps serving; the job ends `error` with the message `The automatic llama.cpp install failed.` and the reason in `error`; the reason is logged at error level; nothing is tried again by itself until the next start; local loads fail with `llama.cpp could not be installed automatically (<reason>); install it from the Settings page or with runvil-gateway --install-llama-cpp`.
+**Related.** C-2.3, C-7.2, C-7.4, C-11.3, S-1.1, S-1.2, S-1.4, S-13.1, S-13.4 to S-13.17, S-13.19, S-13.20, S-13.26, S-13.42, S-20.31.
+
+### S-13.42 Installing from the Settings page: `POST /admin/llama/install`
+
+**Status:** planned, not yet built
+**What it does.** Installs the latest release into the program's own llama.cpp folder while the Gateway runs, when the Gateway has no install of its own (source `path` or `none`, S-13.22), and uses it from then on (the program's own install comes before `PATH`, S-13.1). The Settings page's install button calls it (S-20.31). Loopback only, with the key or the cookie (S-3.4, S-3.6). It marks the job running (operation `install`) and answers; in the background it runs the install (S-13.4 to S-13.15, S-13.17, S-13.19) with `backend` and `confirm_large`, showing its progress as S-13.41 does. Nothing is unloaded: a model already running from a program on `PATH` keeps running and uses the new install the next time it loads.
+**Inputs.** JSON body, may be empty: `backend` (`auto`, `cpu`, `cuda`, `rocm`, `vulkan`, `metal`; left out: `auto`), `confirm_large` (boolean, S-13.10) and `replace` (boolean: replace what is in `<cache_dir>/llama.cpp` when it holds files but no install record).
+**Outputs.** 200 `{"started": true, "job": <job>}`. The job (S-13.26) ends `success` with `to_tag`, `reload_required` true when a local model was loaded at the time, and the message `Installed llama.cpp <tag> (<backend>).`, or `error` with the reason and `The install failed; the llama.cpp folder was left as it was.` (S-13.14). A build over the size limit without `confirm_large` ends the job `error` with S-13.10's message. Either way `finished_at` is set and the kept latest release is dropped (S-13.23).
+**Errors.** In order, each with the error envelope (C-11.1) and type `invalid_request_error`: another key in the body, or a value of the wrong kind: 400 `malformed_request`; an unknown backend: 400 `malformed_request`, `unknown llama.cpp backend ...`; source `config_file` or `env`: 409 `llama_update_unsupported` with S-13.22's reason; source `own`: 409 `llama_already_installed`, `llama.cpp is already installed; update it or switch its build instead`; a llama.cpp job running: 409 `llama_update_running`, `llama.cpp is already being installed or updated`; the folder holds files but no install record and `replace` is not true: 409 `llama_folder_not_empty`, `<folder> holds files that are not the Gateway's own llama.cpp install; install again with replace to replace them`. Keyless: 401; another computer: 403.
+**Related.** C-11.1, S-3.4, S-3.6, S-13.1, S-13.10, S-13.14, S-13.19, S-13.20, S-13.22, S-13.26, S-13.41, S-20.31.
 
 ## 14. Pictures, audio and video in chats
 
@@ -7761,11 +7786,11 @@ The format box shows GGUF, with MLX, ONNX and Safetensors shown but not choosabl
 ### S-20.31 llama.cpp on the page
 
 **Status:** planned, not yet built
-**What it does.** The owner can see the installed llama.cpp release and build, whether an update is available, how big it is and how old the installed one is (`GET /admin/llama/update`, S-13.24); read what the newer release changes (`GET /admin/llama/release-notes`, S-13.28); update (`POST /admin/llama/update`, S-13.25); see which builds this computer can use and switch to another (`GET` and `POST /admin/llama/backend`, S-13.31, S-13.32). While the job runs, its `message` and `progress` are shown (asked every second, S-13.26); at the end the page says to load models again when `reload_required`. An update needing confirmation for a large download asks in the page's own panel and sends `confirm_large` (S-13.10). Updating while models answer asks first and sends `force`.
+**What it does.** The owner can see the installed llama.cpp release and build, whether an update is available, how big it is and how old the installed one is (`GET /admin/llama/update`, S-13.24); read what the newer release changes (`GET /admin/llama/release-notes`, S-13.28); update (`POST /admin/llama/update`, S-13.25); see which builds this computer can use and switch to another (`GET` and `POST /admin/llama/backend`, S-13.31, S-13.32). When the Gateway has no llama.cpp install of its own (`source` `path` or `none`, S-13.22), the view shows an **Install llama.cpp** button, with a choice of build (automatic by default), that calls `POST /admin/llama/install` (S-13.42); when the route answers `llama_folder_not_empty`, the page says the folder's present contents will be replaced and asks first, then sends `replace`. The automatic first install (S-13.41) shows here as a running job, like one started from the button. While the job runs, its `message` and `progress` are shown (asked every second, S-13.26); at the end the page says to load models again when `reload_required`. An install or update needing confirmation for a large download asks in the page's own panel and sends `confirm_large` (S-13.10). Updating while models answer asks first and sends `force`.
 **Inputs.** The routes above.
 **Outputs.** The llama.cpp view.
-**Errors.** As S-20.6, with S-13.25's and S-13.32's refusals shown as their messages.
-**Related.** S-13.10, S-13.24 to S-13.26, S-13.28, S-13.31, S-13.32, S-13.37.
+**Errors.** As S-20.6, with S-13.25's, S-13.32's and S-13.42's refusals shown as their messages.
+**Related.** S-13.10, S-13.22, S-13.24 to S-13.26, S-13.28, S-13.31, S-13.32, S-13.37, S-13.41, S-13.42.
 
 ### S-20.32 Choosing the embedding model on the page
 

@@ -688,6 +688,15 @@ A computer with Runvil Workshop and the new Gateway installed side by side (any 
   - *Steps:* dictate a few sentences in Workshop, with pauses; cancel one dictation half-way.
   - *Expected:* text appears as you speak and is finished at the end; no event dropped by Workshop (its log); cancelling clears it.
 
+- [ ] **Q-103. The first llama.cpp install with no command line** — covers S-1.1, S-1.4, S-13.10, S-13.41, S-13.42, S-20.31 — priority **high**
+  - *Status:* planned.
+  - *Needs:* a computer with no `llama-server` on `PATH` and an empty or missing `~/.runvil/llama.cpp`; a profile with one small local model; a second try with that folder holding an older llama.cpp folder without the Gateway's record (as the existing Gateway leaves it).
+  - *Steps:*
+    1. Start Workshop (so it launches the Gateway); watch Workshop's progress line and `GET /admin/status`; chat with the model while the install runs and after.
+    2. Repeat with the network cut, then open the Settings page in Workshop's panel and press **Install llama.cpp**.
+    3. Repeat with the older folder in place.
+  - *Expected:* step 1: Workshop attaches within 30 seconds; the progress line shows the install's percentage; chats answer 503 `model_provisioning` until the install ends, then the start-up model loads and answers; no confirmation is asked even for a build over 1 GB. Step 2: the automatic install fails, the Gateway keeps serving, loads give the "could not be installed automatically" reason; the button installs once the network is back. Step 3: nothing is installed by itself and the folder is untouched; the button asks before replacing it.
+
 ---
 
 ## O. WSL and the other engines
@@ -776,9 +785,9 @@ Any computer with about 2.5 GB free; for video, FFmpeg's `ffmpeg` and `ffprobe` 
 | K. Linux | 8 (Q-70 to Q-77) | 2 | 4 | 2 |
 | L. A Mac with Apple Silicon | 8 (Q-78 to Q-85) | 1 | 6 | 1 |
 | M. Windows desktop: tray, registry, Explorer | 3 (Q-86 to Q-88) | 1 | 2 | 0 |
-| N. Workshop installed | 6 (Q-89 to Q-94) | 4 | 2 | 0 |
+| N. Workshop installed | 7 (Q-89 to Q-94, Q-103) | 5 | 2 | 0 |
 | O. WSL and the other engines | 3 (Q-95 to Q-97) | 0 | 1 | 2 |
 | P. An audio or video model | 2 (Q-98 to Q-99) | 0 | 1 | 1 |
 | Q. Unusual computers | 2 (Q-100 to Q-101) | 0 | 1 | 1 |
 | R. A computer in mainland China | 1 (Q-102) | 0 | 0 | 1 |
-| **Total** | **102** | **17** | **59** | **26** |
+| **Total** | **103** | **18** | **59** | **26** |
