@@ -1883,3 +1883,307 @@ The two corrected templates: **Flag: only source is Studio**. The makers' own te
 **Outputs.** `thinking` on each entry.
 **Errors.** A `thinking` key with another value makes the configuration invalid (S-2.4): `local_model "<name>".thinking: one of never, always, switchable`.
 **Related.** C-4.1, C-5.1, C-5.2, C-12.3, S-2.4, S-6.14, S-6.15, S-9, S-16.
+
+## 7. Tool calls
+
+This section covers tool calls in replies from local models: repairing a call the model wrote as text that the model server did not turn into a real call (the text formats recognized, near-JSON, typing arguments by the tool's schema, cut-off replies, and when repair must not act), repair in plain and streamed replies on the OpenAI chat, Anthropic Messages and Responses routes, the optional second try (`tool_call_retry`), and the rules for `tool_choice` (forcing one tool, "no tools", empty text beside calls, one call at a time). The text formats are data: beside each one is the model makers' own source, or the data flag. Online models are never changed here (section 16); keep-alives and other stream timing are section 8's.
+
+### S-7.1 When tool-call repair runs
+
+**Status:** built, tested with the fake server only
+**What it does.** For a local model, on `POST /v1/chat/completions`, `POST /v1/messages` and `POST /v1/responses`, a reply in which the model wrote a tool call as text (S-7.2) is rewritten so the call appears as a real call in that route's own shape (S-7.10 to S-7.16). Repair runs only when all of these hold; otherwise the reply passes unchanged:
+- the request's `tool_call_repair` is not exactly `false` (missing, `null`, `true` or any other value means on); the field is removed before the request goes to the model server, on all three routes;
+- the model server answered with status 200; a reply whose `Content-Type` starts with `text/event-stream` is treated as streamed, any other as plain JSON;
+- the request offers tools, after these rules:
+  - **Chat:** off when `tool_choice` is `"none"`, or when `response_format` is present, not `null` and not exactly `{"type": "text"}` (an extra key counts as set). Offered tools: the items of `tools` whose `type` is `"function"` or missing, named by `function.name`, with the schema `function.parameters`. A `tool_choice` naming one tool, written `{"type": "function", "function": {"name": N}}` or `{"name": N}`, leaves only N (nothing, when N is not offered).
+  - **Anthropic Messages:** off when `tool_choice.type` is `"none"`. Offered tools: the items of `tools` that have a `name` and whose `type` is missing or `"custom"`, with the schema `input_schema`. `tool_choice` `{"type": "tool", "name": N}` leaves only N.
+  - **Responses:** off when `tool_choice` is `"none"`, or when `text.format` is present, not `null` and not exactly `{"type": "text"}`. Offered tools: the items of `tools` with `type` `"function"` and a `name`, with the schema `parameters`. `tool_choice` `{"type": "function", "name": N}` leaves only N.
+  - No offered tools left: off.
+- the reply does not already hold a real call (a non-empty chat `tool_calls`, an Anthropic `tool_use` block, a Responses `function_call` item, or, in a chat stream, any non-empty `delta.tool_calls`); such a reply is left as the model server sent it.
+
+Repair never makes a call to a tool the request did not offer (S-7.4), and never refuses a request. In a streamed chat reply, repair reads the answer after thinking has been moved out of it (S-6.17). Several answers (S-5.27) are each repaired as one.
+**Inputs.** `tool_call_repair`, `tools`, `tool_choice`, `response_format` (chat), `text.format` (Responses); the model server's reply.
+**Outputs.** The reply, repaired or unchanged.
+**Errors.** None of its own.
+**Related.** S-4.3, S-4.6, S-4.9, S-5.27, S-6.17, S-7.2 to S-7.16, S-16.
+
+### S-7.2 Tool calls written as text: the formats recognized
+
+**Status:** built, tested with the fake server only
+**What it does.** The reply's answer text is searched for calls in the order of this table; text already taken by an earlier kind is not read again. A tag without its closing tag runs to the end of the text (except as a kind says otherwise). Calls are returned in the order they appear in the text; the **text left** is the text with every call's span removed, trimmed.
+
+| Kind | Written as | Rules | Source |
+|---|---|---|---|
+| 1 | `<tool_call>BODY</tool_call>` | Every block is read. BODY starting (after blanks) with `<function=` holds kind 4 calls. Otherwise BODY is one or more JSON values back to back (a list counts as its items, each a call object, S-7.4); when none of them is a call and BODY starts with `{`, BODY is read as one near-JSON object (S-7.6). A block giving no call to an offered tool stays in the text. | Qwen (Hermes-style tool use): [Qwen function calling](https://qwen.readthedocs.io/en/latest/framework/function_call.html), [Qwen3 chat template](https://huggingface.co/Qwen/Qwen3-8B/blob/main/tokenizer_config.json); NousResearch: [Hermes function calling](https://github.com/NousResearch/Hermes-Function-Calling) |
+| 2 | `<\|content_invoke_tool_json\|>BODY<\|end_message\|>` | BODY is read as in kind 1. A `<\|message_model\|>` just before it (blanks between allowed) is removed with it. | **Flag: only source is Studio** (Inkling's format) |
+| 3 | `<\|tool_call>call:NAME{ARGS}<tool_call\|>` | Blanks allowed around `call`, `:` and before `{`. NAME: letters, digits, `_`, `-`, `.`. ARGS: from after the first `{` to the last `}` before the closing tag; without the closing tag, to the `}` that matches the first `{` (skipping `<\|"\|>`-quoted text), and the text after it stays text. No such `}`: no call. ARGS are read as S-7.7 says. | Google: [Gemma 4 prompt formatting](https://ai.google.dev/gemma/docs/core/prompt-formatting-gemma4) (`<\|tool_call>`, `call:`, `<\|"\|>`, `<tool_call\|>`) |
+| 4 | `<function=NAME>BODY</function>` | NAME: letters, digits, `_`, `-` (anything else: not a call). Each `<parameter=KEY>VALUE</parameter>` in BODY (KEY: the same characters) is one argument; VALUE is text with spaces and tabs at its start, then one line break at its start and one at its end, removed (indentation inside is kept); a VALUE without its closing tag runs to the next `<parameter=` or the end of BODY. Without parameters, BODY (trimmed) is the arguments when it is a JSON object, `{}` when empty, otherwise no call. Values are typed by the schema (S-7.8): `3` becomes a number only for a parameter declared a number. | Qwen3-Coder: [chat_template.jinja](https://huggingface.co/Qwen/Qwen3-Coder-30B-A3B-Instruct/blob/main/chat_template.jinja) (the parameter form); Meta: [Llama 3.1 prompt format](https://dev.meta.ai/llama/docs/model-cards-and-prompt-formats/llama3_1) (custom tool calls, `<function=NAME>{json}</function>`) |
+| 5 | `[TOOL_CALLS]` | Each one in the text; after blanks, either a JSON list of call objects, or one or more `NAME[CALL_ID]ID[ARGS]{...}` (NAME letters, digits, `_`, `-`; `[CALL_ID]ID` optional; `[ARGS]` optional for the first call only; `{...}` JSON, else near-JSON). A following `[/TOOL_CALLS]` (after blanks) is removed too. | Mistral: [mistral-common instruct tokenizer](https://github.com/mistralai/mistral-common/blob/main/src/mistral_common/tokens/tokenizers/instruct.py) (the JSON list form), [mistral-common special tokens](https://github.com/mistralai/mistral-common/blob/main/src/mistral_common/tokens/tokenizers/base.py) (`[TOOL_CALLS]`, `[ARGS]`, `[CALL_ID]`); the closing `[/TOOL_CALLS]`: **Flag: only source is Studio** |
+| 6 | `<\|python_tag\|>` | The first one only, followed by JSON values (call objects), ignoring `<\|eom_id\|>` and `<\|eot_id\|>`, to the end of the text. | Meta: [Llama 3.1 prompt format](https://dev.meta.ai/llama/docs/model-cards-and-prompt-formats/llama3_1) |
+| 7 | A reply that is nothing but JSON calls | Only when kinds 1 to 6 made no call: the whole text, trimmed, starts with `{` or `[` and is JSON values and nothing else, every one a call to an offered tool (a list: every item). A call followed by any other text (an explanation, for example) stays text; `{"answer": 42}` stays text. | Meta: [Llama 3.1 prompt format](https://dev.meta.ai/llama/docs/model-cards-and-prompt-formats/llama3_1) (JSON tool calls `{"name": ..., "parameters": ...}`) |
+
+Look-alike text (`<tool_cabinet>`, `<b>`) is left alone. JSON cut off part-way is never a call. Calls inside code: S-7.3. Cut-off replies: S-7.9.
+**Inputs.** The answer text; the offered tools (S-7.1).
+**Outputs.** The calls found and the text left, or "no repair".
+**Errors.** None.
+**Related.** S-5.26, S-7.1, S-7.3 to S-7.9.
+
+### S-7.3 Calls written inside code stay text
+
+**Status:** built, tested with the fake server only
+**What it does.** A call of kinds 1 to 6 (S-7.2) whose start lies inside code is not made, and its text stays as written: inside a fenced block (from ```` ``` ```` to the next ```` ``` ````, or to the end of the text) or an inline code span (from one `` ` `` to the next on the same line). So a model that shows a call as an example ("the agent would send ...") does not have it run.
+**Inputs.** The answer text.
+**Outputs.** Fewer calls; the code kept as text.
+**Errors.** None.
+**Related.** S-7.2.
+
+### S-7.4 Call objects and offered tools
+
+**Status:** built, tested with the fake server only
+**What it does.** A JSON call object (kinds 1, 2, 5, 6 and 7 of S-7.2) has its name in `name`, else `function.name`, and its arguments in the first present, non-`null` of `arguments`, `parameters`, `args`, `function.arguments` (none: `{}`). A call naming a tool the request did not offer (after S-7.1's narrowing) is not made: its text stays in the reply byte for byte. The key `args`: **Flag: only source is Studio**; `name` with `arguments` or `parameters` follows the sources of S-7.2, and `function.name`/`function.arguments` is OpenAI's own call shape.
+**Inputs.** The call objects; the offered tools.
+**Outputs.** A name and arguments for each call made.
+**Errors.** None.
+**Related.** S-7.1, S-7.2, S-7.5.
+
+### S-7.5 Reading a call's arguments
+
+**Status:** built, tested with the fake server only
+**What it does.** The arguments of each call become a JSON object:
+- an object is used as it is;
+- a string is read as a JSON object (also when it holds a JSON string that holds the object), else as a near-JSON object (S-7.6); failing both, and only when the tool's schema `required` lists exactly one name whose property `type` is `"string"`, and the string does not start (after blanks) with `{` or `[`, it becomes `{<that name>: <the string>}`; otherwise the call is not made and stays text;
+- any other value becomes `{}`.
+
+Every call made is then typed by the tool's schema (S-7.8). Keys keep the order the model wrote them in (S-5.16).
+**Inputs.** The arguments found; the tool's schema.
+**Outputs.** The arguments object, or "no call".
+**Errors.** None.
+**Related.** S-5.16, S-7.4, S-7.6, S-7.8.
+
+### S-7.6 Near-JSON
+
+**Status:** built, tested with the fake server only
+**What it does.** A relaxed reading of an object, used only after JSON fails and only for text starting with `{`: keys in double quotes, single quotes, or bare (a letter or `_`, then letters, digits, `_`, `-`); strings in either kind of quote, with `\n`, `\r`, `\t`, `\b`, `\f`, `\uXXXX` and any other escaped character as itself, and raw line breaks and tabs kept; a `\uXXXX` from D800 to DBFF followed straight away by a `\uXXXX` from DC00 to DFFF is one character (an emoji, for example), either one alone is U+FFFD; `true`/`True`, `false`/`False`, `null`/`None`; JSON numbers; a comma before `}` or `]`. Refused: an unterminated string, any other bare word (such as `NaN` or `Infinity`), nesting deeper than 64, and, where the whole text must be the object, anything after it.
+**Inputs.** Text that is not JSON.
+**Outputs.** A JSON object, or "not near-JSON".
+**Errors.** None.
+**Related.** S-7.2, S-7.5, S-7.8.
+
+### S-7.7 Gemma 4's arguments
+
+**Status:** built, tested with the fake server only
+**What it does.** The ARGS of a kind 3 call (S-7.2) are read this way: `<|"|>TEXT<|"|>` becomes the JSON string TEXT; then each `KEY:` after `{` or `,` (KEY: letters, digits, `_`, `-`, `.`) gets quotes; a value not starting with `"`, `{` or `[` runs to the next `}` or to a comma followed by `KEY:` (so `New York, NY` stays whole) and is kept when it is JSON, else becomes a string (trimmed; empty: `""`); a list's elements are treated the same way (objects inside get these rules, a bare element that is not JSON becomes a string). The result must be a JSON object, else no call. Empty ARGS: `{}`. Example: `{location:New York, NY,unit:celsius}` gives `{"location": "New York, NY", "unit": "celsius"}`.
+**Inputs.** The ARGS text.
+**Outputs.** The arguments object, or "no call".
+**Errors.** None.
+**Related.** S-7.2, S-7.8.
+
+### S-7.8 Arguments typed by the tool's schema
+
+**Status:** built, tested with the fake server only
+**What it does.** Every call made is checked against its tool schema's `properties`, and only text values are changed. A property's type comes from `type` (a string, or a list with at most one type besides `"null"`), else from `anyOf` or `oneOf` (every branch with a string `type`, at most one besides `"null"`); `nullable: true` allows null; no type, or more than one, leaves the value alone. Then:
+- `string`: unchanged;
+- the text `null` (any letter case, blanks around) where null is allowed: `null`;
+- `boolean`: `true`/`yes` become `true`, `false`/`no` become `false` (any letter case);
+- `integer` or `number`: a whole number that fits in 64 bits (signed or unsigned) becomes that integer; a decimal or exponent form whose value is whole and at most 2^53 in size (`"3.0"`, `"1e3"`) becomes that integer (for both types); otherwise, for `number`, a finite decimal becomes that number; anything else (digits too long for 64 bits included) stays text;
+- `array` or `object`: JSON of that kind, or for `object` also near-JSON (S-7.6); otherwise it stays text;
+- anything else stays text.
+
+Objects whose schema has `properties` or an object `additionalProperties`, and lists whose schema has an object `items`, are typed inside too, up to 8 levels deep.
+**Inputs.** The arguments object; the tool's schema.
+**Outputs.** The typed arguments.
+**Errors.** None.
+**Related.** S-7.5, S-7.6.
+
+### S-7.9 Cut-off replies
+
+**Status:** built, tested with the fake server only
+**What it does.** A plain reply cut off by its length limit (chat `finish_reason` `"length"`, Anthropic `stop_reason` `"max_tokens"`, Responses `status` `"incomplete"`) gets only the calls whose closing tag came (kinds 1 to 4 of S-7.2; for kind 4, every parameter's closing tag too); the rest stays text, and its stop reason is kept. A streamed reply ending that way (chat `finish_reason` `"length"`, Anthropic `message_delta` with `max_tokens`) gets no repair at all: the held text goes on as text.
+**Inputs.** The reply's stop reason.
+**Outputs.** Fewer calls, or none.
+**Errors.** None.
+**Related.** S-7.2, S-7.10, S-7.11, S-7.13 to S-7.16.
+
+### S-7.10 Repair of a plain chat reply
+
+**Status:** built, tested with the fake server only
+**What it does.** For a plain (not streamed) `POST /v1/chat/completions` reply, the whole reply is read (up to 64 MiB) and `choices[0].message` is looked at. The reply passes unchanged, bytes and headers, when it is not JSON, `message.content` is not a string, `message.tool_calls` is already a non-empty list, or no call was found. Otherwise:
+- `message.content` becomes the text left (S-7.2), or `null` when nothing is left;
+- `message.tool_calls` becomes `[{"id": "call_repaired_<i>", "type": "function", "function": {"name": ..., "arguments": <the arguments as JSON text>}}, ...]`, with `<i>` 0, 1, 2 ... within the reply;
+- `choices[0].finish_reason` becomes `"tool_calls"` when it was `"stop"` or missing; any other value (`"length"`, S-7.9) is kept.
+
+The changed body is sent without the model server's `Content-Length` (the new length applies); other headers are kept as S-4.2 says. Then, in this order, the thinking split (S-6.16), empty text beside calls (S-7.20) and one call at a time (S-7.21) apply to the reply.
+**Inputs.** The model server's plain chat reply; S-7.1 to S-7.9.
+**Outputs.** The reply with `tool_calls`.
+**Errors.** The reply body cannot be read (for example, it was cut off by a time limit, section 8): 502 `upstream_transport`, `reading the reply: <detail>`.
+**Related.** C-4.2, S-4.2, S-6.16, S-7.1 to S-7.9, S-7.20, S-7.21.
+
+### S-7.11 Repair of a streamed chat reply
+
+**Status:** built, tested with the fake server only
+**What it does.** For a streamed `POST /v1/chat/completions` reply (C-4.2), answer text passes on as it arrives until something that may start a call appears; from there the answer is held and sent at the end, as calls or as the text it was.
+- **Where holding starts:** at `<tool_call>`, `<function=`, `[TOOL_CALLS]`, `<|python_tag|>`, `<|tool_call>` or `<|content_invoke_tool_json|>` (S-7.2), however the marker is split across chunks: a piece ending in what may be the start of a marker (`<`, `<tool`, `[TOOL`, ...) is held until the next piece settles it. Or at a possible whole-reply JSON call (S-7.12).
+- **Before that point:** text is sent at once.
+- **From that point:** that text and all later answer text are held. Held text over 64 KiB (65,536 bytes) goes on as text, and holding starts again only at a later marker. Other delta fields in those chunks (`reasoning_content`, for example) still pass; a chunk whose delta is empty once held text is taken out is dropped; a `content` with nothing to send is removed from its delta (so a first chunk `{"role": "assistant", "content": ""}` goes out as `{"role": "assistant"}`). Chunks whose delta was already empty and that carry no finish reason pass.
+- **Finish reason:** any `finish_reason` from the model server is recorded and taken out of its chunk; the chunk is dropped when its delta is then empty.
+- **Passing unchanged:** chunks without `choices` or with an empty `choices` (the usage chunk, for example), which can therefore arrive before the final finish chunk; `data:` events that are not JSON, with their `event:` name; error events (`data: {"error": ...}`, section 8), after which the end sequence below still follows, without `[DONE]`. The Gateway's own comment lines pass at the times section 8 gives; the model server's other comment lines are dropped.
+- **A real call in the stream:** when any chunk carries a non-empty `delta.tool_calls`, nothing is repaired in this stream and held text goes on as text.
+- **The end sequence**, sent once, at the model server's `data: [DONE]` or at the end of the stream: when the held text holds calls to offered tools (and the stream did not end by its length limit, S-7.9): (1) a chunk with the text left as `delta.content`, when it is not empty; (2) one chunk with `delta.tool_calls` `[{"index": <i>, "id": "call_repaired_<i>", "type": "function", "function": {"name": ..., "arguments": ...}}, ...]`; (3) a chunk with delta `{}` and `finish_reason` `"tool_calls"`. Otherwise: the held text as one `delta.content` chunk, when not empty, then a chunk with delta `{}` and the recorded finish reason (`"stop"` when none came). Then `data: [DONE]` as section 8 says.
+- **Chunks the Gateway adds** copy the last chunk from the model server that had `choices` (`id`, `created`, `model`, `object` and the rest), with `usage` removed and `choices` replaced; without such a chunk they are `{"object": "chat.completion.chunk", "choices": [...]}`.
+- One call at a time: S-7.21.
+**Inputs.** The model server's stream; S-7.1 to S-7.9.
+**Outputs.** The stream, with held text sent as calls or as text.
+**Errors.** None of its own.
+**Related.** C-4.2, C-4.3, S-6.17, S-7.1 to S-7.9, S-7.12, S-7.21, S-8.
+
+### S-7.12 A streamed reply that may be a whole-reply JSON call
+
+**Status:** built, tested with the fake server only
+**What it does.** In a streamed chat reply, answer text that, ignoring blanks, is the first answer text of the reply and begins with `{` or `[` is held as a possible whole-reply call (kind 7 of S-7.2), however many empty or blank chunks came before it. It is held only while it can still be one: after each chunk the held text (trimmed) is read as JSON values; as soon as a complete value is not a call to an offered tool (a list: when any item is not), or something that is not JSON follows, the held text goes on at once as text (still searched for marked calls, kinds 1 to 6, like any other text). So a `[1]` citation, a markdown link or a JSON answer flows as it is written. Blanks at the start of a reply are held until other text arrives: then they go out with it, unless that text starts a possible call, in which case they stay with the held call as text around it (dropped from the repaired reply when blank). Blanks still held at the end of the stream are sent as text.
+**Inputs.** The start of the streamed answer.
+**Outputs.** Held or passed text.
+**Errors.** None.
+**Related.** S-7.2, S-7.11.
+
+### S-7.13 Repair of a plain Anthropic Messages reply
+
+**Status:** built, tested with the fake server only
+**What it does.** For a plain `POST /v1/messages` reply to a local model, each `text` block holding calls is replaced by itself with the text left (dropped when empty), followed by one block per call: `{"type": "tool_use", "id": "toolu_" + 24 lowercase hex digits, "name": ..., "input": <the arguments object>}`. Other blocks are unchanged. `stop_reason` becomes `"tool_use"` unless it is `"max_tokens"` (S-7.9). One call at a time: S-7.22.
+**Inputs.** The model server's Anthropic message; S-7.1 to S-7.9.
+**Outputs.** The message with `tool_use` blocks.
+**Errors.** None of its own.
+**Related.** S-4.6, S-7.1 to S-7.9, S-7.22.
+
+### S-7.14 Repair of a streamed Anthropic Messages reply
+
+**Status:** built, tested with the fake server only
+**What it does.** In a streamed `POST /v1/messages` reply, each text block's `text_delta` text goes through the same holding as chat (S-7.11, S-7.12). At the block's `content_block_stop`, when the held text holds a call, that event and every later one are held until `message_delta`. Then the client gets: the text left as a `text_delta`; the block's `content_block_stop`; for each call, `content_block_start` (`index` the next one, `content_block` `{"type": "tool_use", "id", "name", "input": {}}`), one `content_block_delta` (`{"type": "input_json_delta", "partial_json": <the whole arguments>}`) and `content_block_stop`; then the held events, each `index` raised by the number of blocks added; `message_delta`'s `stop_reason` becomes `"tool_use"`. When several text blocks hold calls, every block's calls go out before `message_delta`. When `message_delta` says `max_tokens`, no calls are made and the held text goes on as text. Held text that holds no call goes on at once. A stream that ends without `message_delta` gets its calls at the end.
+**Inputs.** The model server's Anthropic event stream; S-7.1 to S-7.9.
+**Outputs.** The stream with `tool_use` blocks.
+**Errors.** None of its own.
+**Related.** S-4.6, S-4.8, S-7.1 to S-7.12, S-7.22, S-8.
+
+### S-7.15 Repair of a plain Responses reply
+
+**Status:** built, tested with the fake server only
+**What it does.** For a plain `POST /v1/responses` reply to a local model, in each `message` item each `output_text` part's calls are removed from its `text`; the message item is dropped when none of its parts has text left; after it comes one item per call: `{"type": "function_call", "id": "fc_" + H, "call_id": "call_" + H, "name": ..., "arguments": <JSON text>, "status": "completed"}`, H being 24 lowercase hex digits, the same in both. One call at a time: S-7.22.
+**Inputs.** The model server's Responses reply; S-7.1 to S-7.9.
+**Outputs.** The reply with `function_call` items.
+**Errors.** None of its own.
+**Related.** S-4.9, S-7.1 to S-7.9, S-7.22.
+
+### S-7.16 Repair of a streamed Responses reply
+
+**Status:** built, tested with the fake server only
+**What it does.** In a streamed `POST /v1/responses` reply, `response.output_text.delta` text goes through the same holding as chat (S-7.11, S-7.12). At `response.output_text.done`, when the held text holds a call, that event and every event up to `response.completed` are held. Then the client gets: the text left as a `response.output_text.delta`; the held events, with the message's final text (all text sent) in `response.output_text.done`'s `text`, `response.content_part.done`'s `part.text` and the message's `response.output_item.done` (its `output_text` parts); right after the message's `response.output_item.done`, for each call (its `output_index` counting on from the highest seen): `response.output_item.added` (the item as in S-7.15 with `status` `"in_progress"` and `arguments` `""`), `response.function_call_arguments.delta` (`item_id`, `output_index`, `delta`: the whole arguments), `response.function_call_arguments.done` (`arguments`) and `response.output_item.done` (the item, `"completed"`); and in `response.completed`, the message's text set and the call items placed after the message. The message item stays, with empty text if none is left (it was already announced).
+**Inputs.** The model server's Responses event stream; S-7.1 to S-7.9.
+**Outputs.** The stream with `function_call` items.
+**Errors.** None of its own.
+**Related.** S-4.9, S-7.1 to S-7.12, S-7.15, S-8.
+
+### S-7.17 `tool_choice` on a chat: "auto", "none" and other values
+
+**Status:** built, tested with the fake server only
+**What it does.** For a chat to a local model, after tools carrying control words are dropped (S-5.25) and before the schema rules (S-5.17, S-5.18):
+1. `tool_choice` missing or `null` means `"auto"`.
+2. `"none"`, when the messages hold no tool history (no `tool` message and no `assistant` message with a non-empty `tool_calls`): the tools are withdrawn, and neither `tools` nor `tool_choice` is sent. With tool history, the tools and `"none"` are sent.
+3. A `tool_choice` naming one tool: S-7.18.
+4. Other values (`"auto"`, `"required"`, unknown strings) are sent as they came.
+5. No tools left (an empty or missing list): neither `tools` nor `tool_choice` is sent.
+
+Whether a `response_format` is still sent depends on the result (S-5.19).
+**Inputs.** `tools`, `tool_choice`, `messages`.
+**Outputs.** `tools` and `tool_choice` in the body sent (S-5.13).
+**Errors.** None (a named tool without a name is refused earlier, S-5.3).
+**Related.** S-5.3, S-5.13, S-5.17 to S-5.19, S-5.25, S-7.1, S-7.18.
+
+### S-7.18 Forcing one tool on a chat
+
+**Status:** built and tested with a real model
+**What it does.** For a chat to a local model, a `tool_choice` object naming one tool, `{"type": "function", "function": {"name": N}}` or `{"name": N}`, is turned into what the model server can follow (it cannot read the object form): when a tool named N is offered, only that tool is sent and `tool_choice` becomes `"required"`. When no offered tool has that name, the request goes on unchanged, and the model server then lets the model choose as with `"auto"`. Repair is narrowed to the named tool either way (S-7.1). The model server's `"required"` forces a call before the reply ends, but lets the model write text before the call (KNOWN-ISSUES.md).
+**Inputs.** `tools`, `tool_choice`.
+**Outputs.** `tools` (only N) and `tool_choice: "required"` in the body sent.
+**Errors.** None.
+**Related.** S-5.3, S-5.13, S-5.25, S-7.1, S-7.17.
+
+### S-7.19 `tool_choice` on Anthropic Messages and Responses
+
+**Status:** built, tested with the fake server only
+**What it does.** For a local model:
+- **`POST /v1/messages`:** `tool_choice` `{"type": "tool", "name": N}` with a tool named N offered sends only that tool (the model server then makes a call required); `{"type": "none"}` with no tool history (no `tool_use` or `tool_result` block in any message) removes `tools` and `tool_choice`.
+- **`POST /v1/responses`:** `tool_choice` `{"type": "function", "name": N}` with N offered sends only that tool, with `tool_choice` `"required"`; `"none"` with no tool history (no `function_call` or `function_call_output` input item) removes both.
+- Otherwise the request's tools and `tool_choice` are sent unchanged.
+**Inputs.** `tools`, `tool_choice`, the conversation.
+**Outputs.** The tools and `tool_choice` the model server gets.
+**Errors.** None.
+**Related.** S-4.6, S-4.9, S-5.31, S-7.1, S-7.17, S-7.18.
+
+### S-7.20 Empty text beside tool calls
+
+**Status:** built and tested with a real model
+**What it does.** In a plain chat reply from a local model (status 200), for each choice whose message has a non-empty `tool_calls`, a `content` of exactly `""` becomes `null` (blanks are kept), whether the model server made the calls or repair did (S-7.10). Strict apps then accept the reply. The reply is rewritten only when something changed. Streamed replies are not changed by this rule.
+**Inputs.** The plain chat reply.
+**Outputs.** `content: null` beside calls.
+**Errors.** None.
+**Related.** S-7.10.
+
+### S-7.21 One call at a time on a chat
+
+**Status:** built, tested with the fake server only
+**What it does.** For a chat to a local model with `parallel_tool_calls: false` (status 200 replies only):
+- **Plain:** only the first tool call of each choice is kept, whether the model server or repair made it.
+- **Streamed:** in each event, `delta.tool_calls` pieces whose `index` is not 0 (a missing `index` counts as 0) are removed; a piece list left empty is removed from the delta, and the event is still sent. Events with nothing removed, comment lines and `[DONE]` pass unchanged.
+
+Without `parallel_tool_calls: false`, nothing is limited. `parallel_tool_calls` itself is not sent to the model server (S-5.13).
+**Inputs.** `parallel_tool_calls`; the reply.
+**Outputs.** At most one call.
+**Errors.** None.
+**Related.** S-5.13, S-7.10, S-7.11.
+
+### S-7.22 One call at a time on Anthropic Messages and Responses
+
+**Status:** built, tested with the fake server only
+**What it does.** For a local model:
+- **`POST /v1/messages`** with `tool_choice.disable_parallel_tool_use: true`: in a plain reply only the first call is kept, whether it is a `tool_use` block the model server made or one repair made (S-7.13). In a streamed reply, the model server's own `tool_use` blocks pass as sent.
+- **`POST /v1/responses`** with `parallel_tool_calls: false`: in a plain reply only the first repaired call is kept (S-7.15).
+**Inputs.** `tool_choice.disable_parallel_tool_use`, `parallel_tool_calls`; the reply.
+**Outputs.** At most one call where stated.
+**Errors.** None.
+**Related.** S-7.13 to S-7.16.
+
+### S-7.23 The second try: `tool_call_retry`
+
+**Status:** built, tested with the fake server only
+**What it does.** An opt-in extension (C-16.1) for local models on plain (not streamed) `POST /v1/chat/completions` and `POST /v1/messages`: when the model tried to call a tool and the call could not be made, the Gateway asks once more. The request field `tool_call_retry`: missing or `null` means off, `true` on, `false` off; it is checked before the model is loaded and is removed before the request goes to the model server. On other routes it is not read. The second try (S-7.24) is sent only when all of these hold:
+- `tool_call_retry` is `true` and `stream` is not `true`;
+- `response_format` is missing, `null` or exactly `{"type": "text"}`;
+- repair has offered tools for this request (S-7.1: so not with `tool_call_repair: false`, `tool_choice` `"none"`, and so on);
+- the model server answered 200 with JSON, and: **chat:** `choices[0].message` has no `tool_calls` (or an empty list), and its `content` is text containing one of `<tool_call>`, `<|tool_call>`, `<function=`, `[TOOL_CALLS]`, `<|content_invoke_tool_json|>` that repair cannot turn into a call to an offered tool; **Messages:** no `tool_use` block, and the text blocks' text, joined, is like that.
+
+The answer is read without its `<think>...</think>` thinking (S-6.16). Plain prose never triggers a second try; the finish reason is not looked at. A conversation shortened by section 8's `trim_context` is retried as shortened.
+**Inputs.** `tool_call_retry`, `stream`, `response_format`; the first reply.
+**Outputs.** A second try, or none.
+**Errors.** `tool_call_retry` any other value: 400 `malformed_request`, `param` `tool_call_retry`, `'tool_call_retry' must be true or false.`, before any load (on `/v1/messages` in Anthropic's shape, S-4.8).
+**Related.** C-16.1, S-4.3, S-4.8, S-5.1, S-6.16, S-7.1, S-7.24, S-7.25, S-8.
+
+### S-7.24 The second request
+
+**Status:** built, tested with the fake server only
+**What it does.** The second try is the same request with two messages added at the end: `{"role": "assistant", "content": <the first reply's answer without thinking (chat: content; Messages: the text blocks joined)>}` and `{"role": "user", "content": "You have access to the declared tools. If a tool is needed to complete the action you described, call {hint} now using the native tool-call format with valid JSON arguments, not prose. If no tool is needed, provide the final answer directly."}`, where `{hint}` is the offered tools' names (after S-7.1's narrowing), sorted, each in backticks, joined with `" or "`, or `an available tool` when there are none. The message wording: **Flag: only source is Studio**. It keeps the same tools and `tool_choice`, goes through the same steps as any request (section 5 for chat; section 6 for both), waits in the model's line like any other request (section 8), can be cancelled by the app's `cancel_token` like the first, and is sent only once.
+**Inputs.** The first request and reply.
+**Outputs.** The second request to the model server.
+**Errors.** As for any request; failures are handled as S-7.25 says.
+**Related.** S-5, S-6, S-7.23, S-7.25, S-8.
+
+### S-7.25 Which reply the app gets, and counting both tries
+
+**Status:** built, tested with the fake server only
+**What it does.**
+- **The second reply is used** when the model server answered it 200 with JSON and it is usable: chat: it has `tool_calls` and every one names an offered tool, or it has none and its `content` repairs into a call to an offered tool; Messages: the same with `tool_use` blocks and the text blocks. Otherwise the first reply is used.
+- **Counting both tries**, when both replies have a `usage` object (otherwise the chosen reply's own numbers stay). Chat: `usage` is the second reply's, with `completion_tokens` the two added, `completion_tokens_details` entries added, `prompt_tokens` the second's (when 0 or missing: the first's, with the first's `prompt_tokens_details`), `total_tokens` prompt plus completion, and `context_tokens` removed; when either reply has `timings`: the second's, with `predicted_ms` and `predicted_n` added up, `predicted_per_token_ms` = ms / n (0 when n is 0) and `predicted_per_second` = n / (ms / 1000) (0 when ms is 0). Messages: `usage` is the second reply's, with `output_tokens` added up and `input_tokens` the second's (the first's when 0 or missing).
+- **When the second try fails:** answered with another status: the first reply, with its own numbers only. Not sent, or its reply not JSON: the first reply unchanged, and the Gateway's log says `tool-call retry failed; keeping original: <reason>`.
+- Then the usual steps run on the chosen reply: repair (S-7.10, S-7.13), and for chat the thinking split, empty text beside calls and one call at a time (S-6.16, S-7.20, S-7.21).
+**Inputs.** Both replies.
+**Outputs.** One reply.
+**Errors.** None of its own.
+**Related.** S-6.16, S-7.10, S-7.13, S-7.20, S-7.21, S-7.23, S-7.24.
