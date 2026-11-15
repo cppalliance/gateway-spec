@@ -392,7 +392,7 @@ These are the Gateway's own behavior as SPEC.md describes it. They are not bugs 
 
 - **Related:** S-20.9, S-20.17, S-20.40
 - **What it is:** the badge (size × 1.2 against free card memory) is rough; better "fits on this computer" marks are planned. Speech models are not in the library route, so they appear on Profiles only, not on the Local tab.
-- **Rewrite:** Kept as specified (owner question 7).
+- **Rewrite:** Kept as specified until the marks of S-20.40 are built; they then replace the badge (the owner's decision).
 
 ### K-60 Other engines can't run on the owner's laptop
 
