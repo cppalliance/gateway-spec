@@ -1929,7 +1929,7 @@ Repair never makes a call to a tool the request did not offer (S-7.4), and never
 
 ### S-7.2 Tool calls written as text: the formats recognized
 
-**Status:** built, tested with the fake server only
+**Status:** planned, not yet built
 **What it does.** The reply's answer text is searched for calls in the order of this table; text already taken by an earlier kind is not read again. A tag without its closing tag runs to the end of the text (except as a kind says otherwise). Calls are returned in the order they appear in the text; the **text left** is the text with every call's span removed, trimmed.
 
 | Kind | Written as | Rules | Source |
@@ -1939,10 +1939,8 @@ Repair never makes a call to a tool the request did not offer (S-7.4), and never
 | 3 | `<\|tool_call>call:NAME{ARGS}<tool_call\|>` | Blanks allowed around `call`, `:` and before `{`. NAME: letters, digits, `_`, `-`, `.`. ARGS: from after the first `{` to the last `}` before the closing tag; without the closing tag, to the `}` that matches the first `{` (skipping `<\|"\|>`-quoted text), and the text after it stays text. No such `}`: no call. ARGS are read as S-7.7 says. | Google: [Gemma 4 prompt formatting](https://ai.google.dev/gemma/docs/core/prompt-formatting-gemma4) (`<\|tool_call>`, `call:`, `<\|"\|>`, `<tool_call\|>`) |
 | 4 | `<function=NAME>BODY</function>` | NAME: letters, digits, `_`, `-` (anything else: not a call). Each `<parameter=KEY>VALUE</parameter>` in BODY (KEY: the same characters) is one argument; VALUE is text with spaces and tabs at its start, then one line break at its start and one at its end, removed (indentation inside is kept); a VALUE without its closing tag runs to the next `<parameter=` or the end of BODY. Without parameters, BODY (trimmed) is the arguments when it is a JSON object, `{}` when empty, otherwise no call. Values are typed by the schema (S-7.8): `3` becomes a number only for a parameter declared a number. | Qwen3-Coder: [chat_template.jinja](https://huggingface.co/Qwen/Qwen3-Coder-30B-A3B-Instruct/blob/main/chat_template.jinja) (the parameter form); Meta: [Llama 3.1 prompt format](https://dev.meta.ai/llama/docs/model-cards-and-prompt-formats/llama3_1) (custom tool calls, `<function=NAME>{json}</function>`) |
 | 5 | `[TOOL_CALLS]` | Each one in the text; after blanks, either a JSON list of call objects, or one or more `NAME[CALL_ID]ID[ARGS]{...}` (NAME letters, digits, `_`, `-`; `[CALL_ID]ID` optional; `[ARGS]` optional for the first call only; `{...}` JSON, else near-JSON). A following `[/TOOL_CALLS]` (after blanks) is removed too. | Mistral: [mistral-common instruct tokenizer](https://github.com/mistralai/mistral-common/blob/main/src/mistral_common/tokens/tokenizers/instruct.py) (the JSON list form), [mistral-common special tokens](https://github.com/mistralai/mistral-common/blob/main/src/mistral_common/tokens/tokenizers/base.py) (`[TOOL_CALLS]`, `[ARGS]`, `[CALL_ID]`); the closing `[/TOOL_CALLS]`: **Flag: only source is Studio (for the later legal check)** |
-| 6 | `<\|python_tag\|>` | The first one only, followed by JSON values (call objects), ignoring `<\|eom_id\|>` and `<\|eot_id\|>`, to the end of the text. | Meta: [Llama 3.1 prompt format](https://dev.meta.ai/llama/docs/model-cards-and-prompt-formats/llama3_1) |
-| 7 | A reply that is nothing but JSON calls | Only when kinds 1 to 6 made no call: the whole text, trimmed, starts with `{` or `[` and is JSON values and nothing else, every one a call to an offered tool (a list: every item). A call followed by any other text (an explanation, for example) stays text; `{"answer": 42}` stays text. | Meta: [Llama 3.1 prompt format](https://dev.meta.ai/llama/docs/model-cards-and-prompt-formats/llama3_1) (JSON tool calls `{"name": ..., "parameters": ...}`) |
 
-Look-alike text (`<tool_cabinet>`, `<b>`) is left alone. JSON cut off part-way is never a call. Calls inside code: S-7.3. Cut-off replies: S-7.9.
+Llama 3's `<|python_tag|>` form and a reply that is nothing but JSON calls are not repaired: they stay text (the owner's decision, matching the program this was modeled on, which does not repair them for local models). Repairing either is on the "later" list. Look-alike text (`<tool_cabinet>`, `<b>`) is left alone. JSON cut off part-way is never a call. Calls inside code: S-7.3. Cut-off replies: S-7.9.
 **Inputs.** The answer text; the offered tools (S-7.1).
 **Outputs.** The calls found and the text left, or "no repair".
 **Errors.** None.
@@ -1951,7 +1949,7 @@ Look-alike text (`<tool_cabinet>`, `<b>`) is left alone. JSON cut off part-way i
 ### S-7.3 Calls written inside code stay text
 
 **Status:** built, tested with the fake server only
-**What it does.** A call of kinds 1 to 6 (S-7.2) whose start lies inside code is not made, and its text stays as written: inside a fenced block (from ```` ``` ```` to the next ```` ``` ````, or to the end of the text) or an inline code span (from one `` ` `` to the next on the same line). So a model that shows a call as an example ("the agent would send ...") does not have it run.
+**What it does.** A call of kinds 1 to 5 (S-7.2) whose start lies inside code is not made, and its text stays as written: inside a fenced block (from ```` ``` ```` to the next ```` ``` ````, or to the end of the text) or an inline code span (from one `` ` `` to the next on the same line). So a model that shows a call as an example ("the agent would send ...") does not have it run.
 **Inputs.** The answer text.
 **Outputs.** Fewer calls; the code kept as text.
 **Errors.** None.
@@ -1960,7 +1958,7 @@ Look-alike text (`<tool_cabinet>`, `<b>`) is left alone. JSON cut off part-way i
 ### S-7.4 Call objects and offered tools
 
 **Status:** built, tested with the fake server only
-**What it does.** A JSON call object (kinds 1, 2, 5, 6 and 7 of S-7.2) has its name in `name`, else `function.name`, and its arguments in the first present, non-`null` of `arguments`, `parameters`, `args`, `function.arguments` (none: `{}`). A call naming a tool the request did not offer (after S-7.1's narrowing) is not made: its text stays in the reply byte for byte. The key `args`: **Flag: only source is Studio (for the later legal check)**; `name` with `arguments` or `parameters` follows the sources of S-7.2, and `function.name`/`function.arguments` is OpenAI's own call shape.
+**What it does.** A JSON call object (kinds 1, 2 and 5 of S-7.2) has its name in `name`, else `function.name`, and its arguments in the first present, non-`null` of `arguments`, `parameters`, `args`, `function.arguments` (none: `{}`). A call naming a tool the request did not offer (after S-7.1's narrowing) is not made: its text stays in the reply byte for byte. The key `args`: **Flag: only source is Studio (for the later legal check)**; `name` with `arguments` or `parameters` follows the sources of S-7.2, and `function.name`/`function.arguments` is OpenAI's own call shape.
 **Inputs.** The call objects; the offered tools.
 **Outputs.** A name and arguments for each call made.
 **Errors.** None.
@@ -2040,9 +2038,9 @@ The changed body is sent without the model server's `Content-Length` (the new le
 
 ### S-7.11 Repair of a streamed chat reply
 
-**Status:** built, tested with the fake server only
+**Status:** planned, not yet built
 **What it does.** For a streamed `POST /v1/chat/completions` reply (C-4.2), answer text passes on as it arrives until something that may start a call appears; from there the answer is held and sent at the end, as calls or as the text it was.
-- **Where holding starts:** at `<tool_call>`, `<function=`, `[TOOL_CALLS]`, `<|python_tag|>`, `<|tool_call>` or `<|content_invoke_tool_json|>` (S-7.2), however the marker is split across chunks: a piece ending in what may be the start of a marker (`<`, `<tool`, `[TOOL`, ...) is held until the next piece settles it. Or at a possible whole-reply JSON call (S-7.12).
+- **Where holding starts:** at `<tool_call>`, `<function=`, `[TOOL_CALLS]`, `<|tool_call>` or `<|content_invoke_tool_json|>` (S-7.2), however the marker is split across chunks: a piece ending in what may be the start of a marker (`<`, `<tool`, `[TOOL`, ...) is held until the next piece settles it. A reply that starts with `{` or `[` is not held for that reason (S-7.12).
 - **Before that point:** text is sent at once.
 - **From that point:** that text and all later answer text are held. Held text over 64 KiB (65,536 bytes) goes on as text, and holding starts again only at a later marker. Other delta fields in those chunks (`reasoning_content`, for example) still pass; a chunk whose delta is empty once held text is taken out is dropped; a `content` with nothing to send is removed from its delta (so a first chunk `{"role": "assistant", "content": ""}` goes out as `{"role": "assistant"}`). Chunks whose delta was already empty and that carry no finish reason pass.
 - **Finish reason:** any `finish_reason` from the model server is recorded and taken out of its chunk; the chunk is dropped when its delta is then empty.
@@ -2054,14 +2052,14 @@ The changed body is sent without the model server's `Content-Length` (the new le
 **Inputs.** The model server's stream; S-7.1 to S-7.9.
 **Outputs.** The stream, with held text sent as calls or as text.
 **Errors.** None of its own.
-**Related.** C-4.2, C-4.3, S-6.17, S-7.1 to S-7.9, S-7.12, S-7.21, S-8.
+**Related.** C-4.2, C-4.3, S-6.17, S-7.1 to S-7.9, S-7.21, S-8.
 
 ### S-7.12 A streamed reply that may be a whole-reply JSON call
 
-**Status:** built, tested with the fake server only
-**What it does.** In a streamed chat reply, answer text that, ignoring blanks, is the first answer text of the reply and begins with `{` or `[` is held as a possible whole-reply call (kind 7 of S-7.2), however many empty or blank chunks came before it. It is held only while it can still be one: after each chunk the held text (trimmed) is read as JSON values; as soon as a complete value is not a call to an offered tool (a list: when any item is not), or something that is not JSON follows, the held text goes on at once as text (still searched for marked calls, kinds 1 to 6, like any other text). So a `[1]` citation, a markdown link or a JSON answer flows as it is written. Blanks at the start of a reply are held until other text arrives: then they go out with it, unless that text starts a possible call, in which case they stay with the held call as text around it (dropped from the repaired reply when blank). Blanks still held at the end of the stream are sent as text.
-**Inputs.** The start of the streamed answer.
-**Outputs.** Held or passed text.
+**Status:** planned, not yet built
+**What it does.** On the "later" list (the owner's decision, S-7.2): holding the start of a streamed reply that begins with `{` or `[` as a possible whole-reply JSON call is not part of the first release, since such replies are not repaired. Until it is built, that text passes on as it arrives, like any answer text before a marker (S-7.11).
+**Inputs.** None.
+**Outputs.** None.
 **Errors.** None.
 **Related.** S-7.2, S-7.11.
 
@@ -2077,7 +2075,7 @@ The changed body is sent without the model server's `Content-Length` (the new le
 ### S-7.14 Repair of a streamed Anthropic Messages reply
 
 **Status:** built, tested with the fake server only
-**What it does.** In a streamed `POST /v1/messages` reply, each text block's `text_delta` text goes through the same holding as chat (S-7.11, S-7.12). At the block's `content_block_stop`, when the held text holds a call, that event and every later one are held until `message_delta`. Then the client gets: the text left as a `text_delta`; the block's `content_block_stop`; for each call, `content_block_start` (`index` the next one, `content_block` `{"type": "tool_use", "id", "name", "input": {}}`), one `content_block_delta` (`{"type": "input_json_delta", "partial_json": <the whole arguments>}`) and `content_block_stop`; then the held events, each `index` raised by the number of blocks added; `message_delta`'s `stop_reason` becomes `"tool_use"`. When several text blocks hold calls, every block's calls go out before `message_delta`. When `message_delta` says `max_tokens`, no calls are made and the held text goes on as text. Held text that holds no call goes on at once. A stream that ends without `message_delta` gets its calls at the end.
+**What it does.** In a streamed `POST /v1/messages` reply, each text block's `text_delta` text goes through the same holding as chat (S-7.11). At the block's `content_block_stop`, when the held text holds a call, that event and every later one are held until `message_delta`. Then the client gets: the text left as a `text_delta`; the block's `content_block_stop`; for each call, `content_block_start` (`index` the next one, `content_block` `{"type": "tool_use", "id", "name", "input": {}}`), one `content_block_delta` (`{"type": "input_json_delta", "partial_json": <the whole arguments>}`) and `content_block_stop`; then the held events, each `index` raised by the number of blocks added; `message_delta`'s `stop_reason` becomes `"tool_use"`. When several text blocks hold calls, every block's calls go out before `message_delta`. When `message_delta` says `max_tokens`, no calls are made and the held text goes on as text. Held text that holds no call goes on at once. A stream that ends without `message_delta` gets its calls at the end.
 **Inputs.** The model server's Anthropic event stream; S-7.1 to S-7.9.
 **Outputs.** The stream with `tool_use` blocks.
 **Errors.** None of its own.
@@ -2095,7 +2093,7 @@ The changed body is sent without the model server's `Content-Length` (the new le
 ### S-7.16 Repair of a streamed Responses reply
 
 **Status:** built, tested with the fake server only
-**What it does.** In a streamed `POST /v1/responses` reply, `response.output_text.delta` text goes through the same holding as chat (S-7.11, S-7.12). At `response.output_text.done`, when the held text holds a call, that event and every event up to `response.completed` are held. Then the client gets: the text left as a `response.output_text.delta`; the held events, with the message's final text (all text sent) in `response.output_text.done`'s `text`, `response.content_part.done`'s `part.text` and the message's `response.output_item.done` (its `output_text` parts); right after the message's `response.output_item.done`, for each call (its `output_index` counting on from the highest seen): `response.output_item.added` (the item as in S-7.15 with `status` `"in_progress"` and `arguments` `""`), `response.function_call_arguments.delta` (`item_id`, `output_index`, `delta`: the whole arguments), `response.function_call_arguments.done` (`arguments`) and `response.output_item.done` (the item, `"completed"`); and in `response.completed`, the message's text set and the call items placed after the message. The message item stays, with empty text if none is left (it was already announced).
+**What it does.** In a streamed `POST /v1/responses` reply, `response.output_text.delta` text goes through the same holding as chat (S-7.11). At `response.output_text.done`, when the held text holds a call, that event and every event up to `response.completed` are held. Then the client gets: the text left as a `response.output_text.delta`; the held events, with the message's final text (all text sent) in `response.output_text.done`'s `text`, `response.content_part.done`'s `part.text` and the message's `response.output_item.done` (its `output_text` parts); right after the message's `response.output_item.done`, for each call (its `output_index` counting on from the highest seen): `response.output_item.added` (the item as in S-7.15 with `status` `"in_progress"` and `arguments` `""`), `response.function_call_arguments.delta` (`item_id`, `output_index`, `delta`: the whole arguments), `response.function_call_arguments.done` (`arguments`) and `response.output_item.done` (the item, `"completed"`); and in `response.completed`, the message's text set and the call items placed after the message. The message item stays, with empty text if none is left (it was already announced).
 **Inputs.** The model server's Responses event stream; S-7.1 to S-7.9.
 **Outputs.** The stream with `function_call` items.
 **Errors.** None of its own.

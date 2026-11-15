@@ -220,10 +220,10 @@ These are the Gateway's own behavior as SPEC.md describes it. They are not bugs 
 - **What it is:** in a plain reply, repair runs before the thinking split, so a call written inside `<think>` text may be repaired; in a stream the split comes first and it is not. Real llama-server usually splits thinking itself.
 - **Rewrite:** Kept as specified.
 
-### K-31 Tool-call repair: ids, Gemma 4 values, bare JSON, typing
+### K-31 Tool-call repair: ids, Gemma 4 values, typing
 
 - **Related:** S-7.2, S-7.7, S-7.8, S-7.10, S-5.24
-- **What it is:** repaired chat call ids (`call_repaired_0`, `_1`, ...) repeat from reply to reply. In Gemma 4's bare values, a value containing `, key:` is split there (`{query:find a, b:c}` gives two arguments). Calls written as a whole-reply bare JSON value have no marker, so control-word disarming cannot stop text copied from a web page or file from being turned into a call; only tools the app offered can be called (owner question 18). Schema typing turns the text `no` into `false` for a boolean (meant) and leaves numbers that can't be kept exactly as text.
+- **What it is:** repaired chat call ids (`call_repaired_0`, `_1`, ...) repeat from reply to reply. In Gemma 4's bare values, a value containing `, key:` is split there (`{query:find a, b:c}` gives two arguments). Whole-reply bare JSON calls are not repaired (the owner's decision, S-7.2), so text copied from a web page or file cannot become a call that way. Schema typing turns the text `no` into `false` for a boolean (meant) and leaves numbers that can't be kept exactly as text.
 - **Rewrite:** Kept as specified.
 
 ### K-32 One call at a time, Anthropic and Responses
