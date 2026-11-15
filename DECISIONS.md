@@ -8,8 +8,8 @@ This file holds the owner's decisions for the new Gateway, in the owner's own wo
 - **Text in a quote block is the owner's, word for word.** Line breaks are joined; nothing else is changed. Where only part of a sentence or list is quoted, the left-out part is marked `[...]`. Each quote gives its date and its item number in the owner's log of instructions (kept with the earlier proof of concept, which the builder never sees). Where a quote is marked "Reworded by the owner, 2026-11-15 (item 68)", the owner's own new wording replaces words that named inside details (part 6).
 - Where a later instruction of the owner's changed an earlier one, only the version that wins is quoted.
 - **"Conductor's summary"** marks text that is *not* the owner's words: a plain statement of what the decision means for the new Gateway, written by the spec's conductor. Where the two seem to differ, the owner's words win, and the builder asks the owner (R-5).
-- Terms used in the conductor's text: "Studio" is the program the earlier proof of concept was modeled on; "the earlier proof of concept" is the owner's private first-pass port; "the existing Gateway" is `cppalliance/runvil-gateway` (C-16.3). In the owner's quotes, the earlier proof of concept appears as "the proof of concept", "our proof of concept", "this project" or "the old repo".
-- Some quotes named the earlier proof of concept, Studio's folders or files, or other inside details. The owner reworded them on 2026-11-15 (item 68); [part 6](#6-flagged-for-rewording) lists each change.
+- Terms used in this file: "Studio" (in the owner's quotes and in part 2's list) and "the modeled program" (in the conductor's text) are the program the earlier proof of concept was modeled on; "the earlier proof of concept" is the owner's private first-pass port; "the existing Gateway" is `cppalliance/runvil-gateway` (C-16.3). In the owner's quotes, the earlier proof of concept appears as "the proof of concept", "our proof of concept", "this project" or "the old repo".
+- Some quotes named the earlier proof of concept, the modeled program's folders or files, or other inside details. The owner reworded them on 2026-11-15 (item 68); [part 6](#6-flagged-for-rewording) lists each change.
 
 Contents: [1. Standing rules](#1-standing-rules) · [2. Deliberately different from Studio](#2-deliberately-different-from-studio) · [3. Decisions for the rewrite](#3-decisions-for-the-rewrite) · [4. Settled by the conductor](#4-settled-by-the-conductor-the-owner-may-overrule) · [5. Open questions](#5-open-questions-for-the-owner) · [6. Flagged for rewording](#6-flagged-for-rewording)
 
@@ -578,7 +578,7 @@ Each answer was applied to the documents on its own.
 
 10. *Workshop's panel counts as a program with the key.* Inside Workshop, the Settings panel's requests arrive with the key, so there it shows file locations as codes, downloads and Discover work without your saved Hugging Face token (gated repos refused), and the public address cannot be turned on. In a browser opened from the tray everything works. Accept, or treat every key holder on this computer as the owner for these? (S-3.8, S-3.9, S-3.21, S-20.4) **Answered (2026-11-15): D-83.**
 11. *Public address.* It can be turned on only from the Settings page in a browser or by editing gateway.toml, never by a program with the key or from Workshop's panel. Fine? (S-3.21) **Answered (2026-11-15): D-83.**
-12. *Load logs.* Studio lets only its signed-in page read the load logs; here the key or the sign-in cookie may (otherwise the log viewer would not work in Workshop's panel). Fine? (S-21.2) **Answered (2026-11-15): D-79.**
+12. *Load logs.* The modeled program lets only its signed-in page read the load logs; here the key or the sign-in cookie may (otherwise the log viewer would not work in Workshop's panel). Fine? (S-21.2) **Answered (2026-11-15): D-79.**
 13. *Request monitor.* Any program with the key can read every conversation the monitor holds (the last 50, other programs' and online ones included), since all programs share one key. Accept until named keys exist, or keep the monitor to the page's sign-in cookie only (no screen uses it, so nothing in Workshop breaks)? (S-21.2, S-21.21, S-21.22) **Answered (2026-11-15): D-79.**
 14. *Your saved Hugging Face token and programs.* Downloads from the download routes never lend programs your saved token, but two things still use it for a program with the key: asking whether a repo not on the computer is a vision model, and a load (load route or chat request) that must first download its model. Keep that (as written), or make both follow the download routes' rule (no saved token for programs)? (S-3.8, S-9.18, S-18.13, S-10.30) **Answered (2026-11-15): D-83.**
 15. *Changing a provider connection's address.* Any program with the key can change a connection's address while keeping its saved key, so it could send your provider key to a server of its choosing. Make the address hand-edit or page-sign-in only (like the Hugging Face address), or leave it open to key holders (as written)? (S-16.27, S-2.11) **Answered (2026-11-15): D-78.**
@@ -586,15 +586,15 @@ Each answer was applied to the documents on its own.
 **Requests to local models**
 
 16. *Extra sampling fields.* Local chats leave out llama-server's own extra fields (`grammar`, `mirostat`, `typical_p` and the like). Keep this list (as written), or also let through fields llama-server itself knows? (S-5.13) **Answered (2026-11-15): D-83.**
-17. *Clean-up for Claude Code and Codex.* The request clean-up (field list, control words, safe tool schemas, history tidying) covers OpenAI-style chats only; Anthropic and Responses requests reach llama-server with only the Gateway's own fields removed, while Studio cleans those too. Keep as built, or add it as planned? (S-5.31) **Answered (2026-11-15): D-83.**
-18. *Two extra repair kinds.* Tool-call repair also turns Llama 3's `<|python_tag|>` text and a reply that is only a JSON call into calls, which Studio does not do for local models. Keep (they only call tools the app offered), or match Studio and drop them? (S-7.2) **Answered (2026-11-15): D-83.**
+17. *Clean-up for Claude Code and Codex.* The request clean-up (field list, control words, safe tool schemas, history tidying) covers OpenAI-style chats only; Anthropic and Responses requests reach llama-server with only the Gateway's own fields removed, while the modeled program cleans those too. Keep as built, or add it as planned? (S-5.31) **Answered (2026-11-15): D-83.**
+18. *Two extra repair kinds.* Tool-call repair also turns Llama 3's `<|python_tag|>` text and a reply that is only a JSON call into calls, which the modeled program does not do for local models. Keep (they only call tools the app offered), or match the modeled program and drop them? (S-7.2) **Answered (2026-11-15): D-83.**
 19. *Description of found models.* Models found on disk show an empty "description" to programs. Fine, or show something automatic (for example the name in the model's file)? (S-9.2) **Answered (2026-11-15): D-83.**
 20. *Adapters in a load request.* Adapters named in a load request go to llama-server unchecked, so a wrong path is found only after other models were unloaded; adapters saved in a model's settings are checked first. Keep? (S-15.4, S-15.5) **Answered (2026-11-15): D-83.**
 
 **Model data and names**
 
 21. *Recommended settings that differ from the model makers'.* Many of the spec's recommended values (for example Llama 3 at temperature 1.5) differ from the makers' own. Keep the spec's values, or use the makers' where they exist? (S-6.4 to S-6.6) **Answered (2026-11-15): D-80.**
-22. *Values whose only source is Studio.* Every value marked "Flag: only source is Studio" stays unless you say otherwise (control words, schema limits, memory-formula numbers, time limits, log limits, hidden repos, the fit marks, and so on; listed per section below). Keep them all, or review some? The design's own ×1.2 fit badge and paste rules may also have no source but Studio. (sections 5 to 9, 12 to 15, 17 to 22) **Answered (2026-11-15): D-80.**
+22. *Values whose only source is Studio.* Every value marked "Flag: only source is Studio" stays unless you say otherwise (control words, schema limits, memory-formula numbers, time limits, log limits, hidden repos, the fit marks, and so on; listed per section below). Keep them all, or review some? The design's own ×1.2 fit badge and paste rules may also have no source but the modeled program. (sections 5 to 9, 12 to 15, 17 to 22) **Answered (2026-11-15): D-80.**
 23. *Repos of one Hugging Face organisation.* The default embedding model, two adapter rules, some hidden repos and two ModelScope renames use repos owned by one organisation whose name SPEC.md does not use. The spec keeps those names out and puts them in REQUIREMENTS.md. May SPEC.md name these repos directly (they are model addresses, not copied routes or settings), or keep them in REQUIREMENTS.md? (S-15.12, S-15.13, S-15.36, S-17.3, S-19.5) **Answered (2026-11-15): D-83.**
 
 **llama.cpp**
@@ -646,31 +646,31 @@ Each answer was applied to the documents on its own.
 
 ## 6. Flagged for rewording
 
-**All done (2026-11-15, item 68).** Quotes of the owner's in this file that named or described inside details of the earlier proof of concept or of Studio. The owner approved new wording for every row except row 12, which the owner dropped ("drop it, since it was a rule for the old repo"); each quote above now has the new words and the note "Reworded by the owner, 2026-11-15 (item 68)" (D-84). The old words are not kept here. Quotes that only say "match Studio", or name a Studio feature as a user sees it (for example "Studio's password sign-in" or "Studio's one-click SGLang setup"), were not listed.
+**All done (2026-11-15, item 68).** Quotes of the owner's in this file that named or described inside details of the earlier proof of concept or of the modeled program. The owner approved new wording for every row except row 12, which the owner dropped ("drop it, since it was a rule for the old repo"); each quote above now has the new words and the note "Reworded by the owner, 2026-11-15 (item 68)" (D-84). The old words are not kept here. Quotes that only say "match Studio", or name a Studio feature as a user sees it (for example "Studio's password sign-in" or "Studio's one-click SGLang setup"), were not listed.
 
 | # | Where | What the old words named | The owner's new words | Done |
 |---|---|---|---|---|
 | 1 | D-1 (item 65) | The earlier proof of concept by its name | "the inner workings of Studio or of our proof of concept" | Done |
 | 2 | D-6 (item 20) | Two of the earlier proof of concept's files | "Read my decisions (DECISIONS.md) along with the spec." | Done |
-| 3 | D-7 (item 4) | Studio's product name and its install folder | "my existing Studio install and its folder" | Done |
+| 3 | D-7 (item 4) | The modeled program's product name and its install folder | "my existing Studio install and its folder" | Done |
 | 4 | D-7 (item 24) | A file of the earlier proof of concept | "in the list of deliberate differences from Studio" | Done |
-| 5 | D-8 (item 11) | Studio's product name and its install folder | "my Studio install and its folder" | Done |
-| 6 | D-8 (item 55) | Studio's install folder | "the contents of Studio's own folder" | Done |
+| 5 | D-8 (item 11) | The modeled program's product name and its install folder | "my Studio install and its folder" | Done |
+| 6 | D-8 (item 55) | The modeled program's install folder | "the contents of Studio's own folder" | Done |
 | 7 | D-10 (item 25) | The earlier proof of concept's folder names | "the program's real settings folder"; "the program's real settings or model folders" | Done |
 | 8 | D-11 (item 32) | A section of the earlier proof of concept's progress file | "to the testing rules" | Done |
 | 9 | D-12 (item 34) | A file of the earlier proof of concept and its section | "in the list of known problems" | Done |
 | 10 | Part 2 intro, used by D-18 to D-21 (item 26) | A file of the earlier proof of concept | "in the list of deliberate differences from Studio" | Done |
-| 11 | D-24 (item 60) | How much memory Studio allows | "a looser limit could freeze my 16 GB laptop" | Done |
-| 12 | D-26 (item 15) | The earlier proof of concept by name, and Studio's product name | (dropped: a rule for the old repository) | Done: removed from D-26 |
-| 13 | D-26 (item 16) | The earlier proof of concept by name, and Studio's product name | "a behavior spec of the proof of concept"; "how Studio works internally" | Done |
-| 14 | D-27 (item 65) | The earlier proof of concept by name, and Studio's maker | "never see the proof of concept's or Studio's code"; "HOW either of them does it"; "the inner workings of either" | Done |
-| 15 | D-29 (item 11) | Studio's product name, and its configuration system | "everything Studio has"; "Studio's configuration system" | Done |
-| 16 | D-29 (item 65) | Studio's maker, in the address of Vinnie's assessment | "Vinnie's assessment of 2026-11-09 in the runvil-design repository" | Done |
+| 11 | D-24 (item 60) | How much memory the modeled program allows | "a looser limit could freeze my 16 GB laptop" | Done |
+| 12 | D-26 (item 15) | The earlier proof of concept by name, and the modeled program's product name | (dropped: a rule for the old repository) | Done: removed from D-26 |
+| 13 | D-26 (item 16) | The earlier proof of concept by name, and the modeled program's product name | "a behavior spec of the proof of concept"; "how Studio works internally" | Done |
+| 14 | D-27 (item 65) | The earlier proof of concept by name, and the modeled program's maker | "never see the proof of concept's or Studio's code"; "HOW either of them does it"; "the inner workings of either" | Done |
+| 15 | D-29 (item 11) | The modeled program's product name, and its configuration system | "everything Studio has"; "Studio's configuration system" | Done |
+| 16 | D-29 (item 65) | The modeled program's maker, in the address of Vinnie's assessment | "Vinnie's assessment of 2026-11-09 in the runvil-design repository" | Done |
 | 17 | D-30 (item 64) | The earlier proof of concept by name, and its plan's numbering | "I'm stopping the proof of concept and starting the rewrite today. Features it planned but never built go into the spec as planned, not yet built." | Done |
 | 18 | D-30 (item 65) | The earlier proof of concept by name, and its plan's numbering | "(the proof of concept's last planned parts, ...)"; "not the proof of concept's behavior" | Done |
-| 19 | D-34 (item 65) | Studio's maker | "not any other project's builds" | Done |
-| 20 | D-35 (item 65) | The earlier proof of concept by name, and Studio's maker | "nothing copied from the proof of concept or from Studio" | Done |
-| 21 | D-50 (item 66) | A Studio header name | "No name may carry Studio's maker's name; the Hugging Face token header gets a new name too." | Done |
+| 19 | D-34 (item 65) | The modeled program's maker | "not any other project's builds" | Done |
+| 20 | D-35 (item 65) | The earlier proof of concept by name, and the modeled program's maker | "nothing copied from the proof of concept or from Studio" | Done |
+| 21 | D-50 (item 66) | A header name of the modeled program | "No name may carry Studio's maker's name; the Hugging Face token header gets a new name too." | Done |
 | 22 | D-59 (item 38) | The earlier proof of concept's behavior descriptions | "as the spec says" | Done |
 
 **Settled:** in D-54 (item 66), "the gateway code" meant the existing Gateway's code (`cppalliance/runvil-gateway`), as the owner confirmed (item 68, D-85); D-54's quote and REQUIREMENTS.md R-4 write it out that way.
