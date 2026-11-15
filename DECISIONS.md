@@ -568,6 +568,7 @@ Each answer was applied to the documents on its own.
 - **D-93** The `HF_TOKEN` environment variable wins over the Hugging Face token saved on the Settings page, as environment variables do for other settings (E-1.23); while it decides, a new token cannot be saved, and the page shows that the variable decides, so a saved token is never ignored silently (S-2.2, S-2.7, S-17.8, S-20.23).
 - **D-94** The NPU engine stays planned but is built only after the later legal check of its terms passes (the owner's answer to question 35, D-83). Until then it is left out: the engine list does not show it and its routes answer 404 (S-22.18, S-22.19, R-14).
 - **D-95** The early-cancel store keeps at most 1,024 values, each at most 256 characters; when full, the oldest is dropped (the simplest stated limits) (S-8.20, K-6).
+- **D-96** The home-network port stays the same across restarts, as configured: `[server] lan_port` has the fixed default 8090 instead of following the main listener's port, which changes at every start with the default `bind` (S-2.28).
 
 ---
 
