@@ -70,8 +70,9 @@ A request that would start a model server while step 6 is still running waits un
 **What it does.** A profile is the set of models loaded at start-up. Once the Gateway is serving, the start-up clean-up is done and any automatic llama.cpp install has ended (S-1.1, S-13.41), each local model named in the chosen profile's `models` list (`[[profile]]`) is loaded, one at a time, in the list's order, by the same steps as any other load (S-10); a model whose `source` is a Hugging Face model is downloaded first (S-18). Online models need no load, and speech models start as the contract says (C-2.3, S-23.5). While a start-up model is downloading or starting, a request naming it is answered as C-11.3 says, `/admin/status` lists it in `loading_models`, and the progress summary (C-7.4) is busy. Once it is ready it appears in `/v1/models` (C-5.1). Models can still be loaded and unloaded while the Gateway runs (S-10). With no profile chosen, no model loads at start.
 **Inputs.** The profile selection (`--profile`, `RUNVIL_PROFILE`, `gateway.state.toml`; C-12.2); the profile's `models` list; the `[[local_model]]` entries it names.
 **Outputs.** Loaded models; their states in `/admin/status`.
-**Errors.** A profile that names more local models than `[local] max_loaded_models` (when that is not 0) makes the configuration invalid, so start-up stops at step 4 of S-1.1 with the reason in the log. A start-up model that fails to load: S-1.3.
-**Related.** C-2.3, C-5.1, C-7.2, C-7.4, C-11.3, C-12.2, S-1.3, S-10, S-18.
+Every local model the profile names is loaded, even when they are more than `[local] max_loaded_models` (S-10.32).
+**Errors.** A start-up model that fails to load: S-1.3.
+**Related.** C-2.3, C-5.1, C-7.2, C-7.4, C-11.3, C-12.2, S-1.3, S-10, S-10.32, S-18, S-23.5.
 
 ### S-1.3 A start-up model that fails to load
 
@@ -341,7 +342,6 @@ For secret settings (S-2.12): the value in `gateway.toml` (a literal or a `${VAR
 **What it does.** The whole configuration is checked at start-up, when an edit is staged (S-2.7) and again when it is applied (S-2.9). Every problem found is reported, not only the first. The checks:
 - `[timeouts] load_stall_seconds`, `load_max_seconds`, `stream_stall_seconds` and `keepalive_seconds` must be at least 1: `timeouts.<key> must be at least 1` (`first_token_seconds` and `queue_wait_seconds` take 0 for "no limit").
 - A model name used more than once among `[[model]]`, `[[local_model]]` and `[[stt_model]]` entries (S-23.3): `model name "<name>" is used more than once`.
-- A profile that names more local models than `[local] max_loaded_models` (when that is not 0): `profile "<name>" names <n> local models but local.max_loaded_models is <m>`. Every profile is checked, not only the chosen one, so switching profiles never leads to a configuration that cannot start.
 - A value of the wrong kind (text for a number, a negative count, a fraction for a whole number, and the like): `<section>.<key>: <what was expected>`.
 - The allowed values and ranges given with each setting in S-2.21 to S-2.31, with the messages given there.
 - Paths: S-2.18 (other computers and devices), S-2.19 (other apps' private folders), S-2.20 (the program's own folders and the Hugging Face cache).
@@ -2688,7 +2688,7 @@ No two entries share an `id` (exact text), because a repeated `id` makes the Har
 ### S-9.5 Keeping the list small
 
 **Status:** planned, not yet built
-**What it does.** The list's body stays well under the 64 KiB the discovery proof reads (C-2.2, C-5.2): it holds only models that can answer now (at most `[local] max_loaded_models` local models, plus helper models, online models, live-transcription models and their aliases) and no text from model files. If the body would still be over 48 KiB, the fields beyond the contract's (`created`, `owned_by`, `quant`, `native_context`, `max_context`, `alias_for`) are left out of every entry in that answer. If it is then over 64 KiB, it is sent as it is and a warning is written to the log, once per start: `the model list is <n> bytes; Workshop's discovery reads at most 65536 bytes of it, so remove some online models or aliases`.
+**What it does.** The list's body stays well under the 64 KiB the discovery proof reads (C-2.2, C-5.2): it holds only models that can answer now (at most `[local] max_loaded_models` local models, or the start-up profile's when it names more (S-10.32), plus helper models, online models, live-transcription models and their aliases) and no text from model files. If the body would still be over 48 KiB, the fields beyond the contract's (`created`, `owned_by`, `quant`, `native_context`, `max_context`, `alias_for`) are left out of every entry in that answer. If it is then over 64 KiB, it is sent as it is and a warning is written to the log, once per start: `the model list is <n> bytes; Workshop's discovery reads at most 65536 bytes of it, so remove some online models or aliases`.
 **Inputs.** The list.
 **Outputs.** The list, with or without the extra fields; the warning.
 **Errors.** None of its own.
@@ -3053,11 +3053,11 @@ With `load_on_request` true, a model `loading` or `downloading` because of a loa
 ### S-10.11 Making room: `[local] max_loaded_models`
 
 **Status:** built and tested with a real model
-**What it does.** Before any load (by a request, a load route or the start-up profile), the Gateway decides whether there is room, one decision at a time across all models. The models that occupy room are the other local models whose state is `ready`, `loading` or `downloading`; a `failed` model, one whose model server died (S-1.18) and the default embedding model (S-10.13) do not. While `[local] max_loaded_models` is above 0 and that many models occupy room, the least recently used candidate (S-10.10) is unloaded (as an unload without `force`) and the count is taken again. Candidates are the other local models that are `ready`, have no request in progress, are not in their own load or unload at that moment, and are not the default embedding model. When no candidate is left, the load is refused and the model's state goes back to `unloaded`. `max_loaded_models = 0` means no limit; with the default of 1, loading a model replaces the one loaded before. Then S-10.12 applies. The models unloaded are listed in the load route's `evicted` (S-10.5); `POST /admin/validate-model` works out the same steps without doing them (S-9.21).
+**What it does.** Before any load (by a request, a load route or the start-up profile), the Gateway decides whether there is room, one decision at a time across all models. The models that occupy room are the other local models whose state is `ready`, `loading` or `downloading`; a `failed` model, one whose model server died (S-1.18) and the default embedding model (S-10.13) do not. While `[local] max_loaded_models` is above 0 and that many models occupy room, the least recently used candidate (S-10.10) is unloaded (as an unload without `force`) and the count is taken again. Candidates are the other local models that are `ready`, have no request in progress, are not in their own load or unload at that moment, and are not the default embedding model. When no candidate is left, the load is refused and the model's state goes back to `unloaded`. `max_loaded_models = 0` means no limit; with the default of 1, loading a model replaces the one loaded before. Then S-10.12 applies. Loads of the start-up profile are the exception: S-10.32. The models unloaded are listed in the load route's `evicted` (S-10.5); `POST /admin/validate-model` works out the same steps without doing them (S-9.21).
 **Inputs.** `[local] max_loaded_models` (a whole number, default 1, 0 = no limit; takes effect from the next load; S-2.23); the models' states, requests in progress and last-used times.
 **Outputs.** Models unloaded to make room.
 **Errors.** No candidate: 503 `model_busy` with `Retry-After: 5`, ``cannot load `<name>`: <max> model(s) may be loaded at once and all are busy; try again shortly`` (S-10.28).
-**Related.** S-1.18, S-2.23, S-9.21, S-10.5, S-10.10, S-10.12, S-10.13, S-10.28.
+**Related.** S-1.18, S-2.23, S-9.21, S-10.5, S-10.10, S-10.12, S-10.13, S-10.28, S-10.32.
 
 ### S-10.12 Several models side by side: `[local] co_residency`
 
@@ -3317,6 +3317,15 @@ The messages are those of the entries named. On the Anthropic routes these come 
 **Outputs.** None.
 **Errors.** None.
 **Related.** S-10.18, S-10.19.
+
+### S-10.32 The start-up profile is not limited by `max_loaded_models`
+
+**Status:** planned, not yet built
+**What it does.** An existing profile keeps working (C-12.3, DECISIONS.md D-89): every local model the profile chosen at start names is loaded at start (S-1.2), even when they are more than `[local] max_loaded_models`. A profile naming more local models than the limit is therefore allowed, also in a staged edit. While the start-up profile loads, S-10.11's count is not made and S-10.12 unloads and refuses nothing, so no start-up model is unloaded or refused to make room for another; each is fitted as S-12 says. The limit applies to every load after that (a request, a load route, a load after a profile switch): while that many local models or more are loaded, the least recently used candidates are unloaded as S-10.11 says until there is room, and the load is refused when none is left.
+**Inputs.** The profile chosen at start; `[local] max_loaded_models`.
+**Outputs.** The start-up profile's models loaded.
+**Errors.** None of its own; a start-up model that fails to load: S-1.3.
+**Related.** C-12.3, S-1.2, S-1.3, S-2.4, S-10.11, S-10.12, S-12.
 
 ## 11. Load settings and model server options
 

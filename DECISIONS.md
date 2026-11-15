@@ -552,7 +552,7 @@ Each answer was applied to the documents on its own.
 - **D-70** A folder given with `--scan-dir` counts for that run only and is never written to gateway.toml (S-1.5, S-19.15).
 - **D-71** The model server program is looked for only in the configured path, `RUNVIL_LLAMA_SERVER`, the program's own llama.cpp folder and `PATH`, never in another app's install folder (S-13.1).
 - **D-72** The Settings page's stop button shows only when the page is opened in a browser, not in Workshop's panel (Workshop has its own Quit) (S-1.26, S-20.28).
-- **D-73** A profile naming more local models than `max_loaded_models` makes the configuration invalid (S-1.2, S-2.4).
+- **D-73** *(Amended by the conductor after the gap check, 2026-11-15: see D-89.)* ~~A profile naming more local models than `max_loaded_models` makes the configuration invalid (S-1.2, S-2.4).~~ A profile naming more local models than `max_loaded_models` is allowed; its local models all load at start (S-1.2, S-10.32).
 - **D-74** Files the program writes for itself go under `~/.runvil` (`run/gateway.children.json`, `runtime/`, `logs/llama-<name>-<port>.log`) (S-1.12, S-1.14, S-2.16).
 - **D-75** Speed lines for SGLang and vLLM models go on the "later" list (owner's standing rule: no extras) (S-22.23).
 - **D-76** The existing Gateway's `GET /admin/model-info?path=` form goes on the "later" list (S-9.17).
@@ -561,6 +561,7 @@ Each answer was applied to the documents on its own.
 
 - **D-87** Live transcription and web search work as the existing Gateway's do, because Workshop and the Harness client depend on them (compatibility first): SPEC.md section 23 describes the speech engine (whisper.cpp, from the builds the existing Gateway uses), where its files come from, the `[stt]`, `[[stt_model]]` and `[tools.web_search]` settings, the recommended speech models of the first-run file, and `speech` in `/admin/status`. The builder may read the existing Gateway's code but not copy it (R-4) (S-23).
 - **D-88** An existing gateway.toml must load: every key of the existing format is accepted, each with its effect or "accepted, no effect" for keys of features on the "later" list, such as dominions (S-2.5, S-2.32).
+- **D-89** An existing profile must keep working: the chosen profile's local models always load at start, even when they are more than `max_loaded_models`; the limit applies to loads after start. This amends D-73 (an existing file has no `max_loaded_models`, so it gets 1, and a profile with two local models would otherwise stop the Gateway from starting) (S-1.2, S-2.4, S-10.11, S-10.32).
 
 ---
 
