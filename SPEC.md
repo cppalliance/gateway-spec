@@ -2860,3 +2860,368 @@ The pooling types and file types are llama.cpp's ([`include/llama.h`](https://gi
 **Outputs.** Their names in the lists.
 **Errors.** None of its own.
 **Related.** S-9.4, S-9.9, S-9.10, S-9.13, S-9.14, S-19.
+
+## 10. Loading and unloading models
+
+This section covers how local models are loaded and unloaded while the Gateway runs: the states a model goes through, the load and unload routes (which take effect at once and are not settings), loading the model a request names, how many models may be loaded and which one gives way, several models side by side, idle unload with its saved conversations, load progress, and the contract's status route with the fields beside it. The start-up models of a profile load as S-1.2 and S-1.3 say, by the same steps as any load here; starting, watching and stopping the model server itself is section 1's. Load settings and model server options are section 11's, memory estimates and fitting 12's, and downloads 18's.
+
+### S-10.1 A local model's states
+
+**Status:** built and tested with a real model
+**What it does.** Each local model is in one state at a time:
+
+| State | Meaning |
+|---|---|
+| `unloaded` | The starting state; also after an unload, after being unloaded to make room or for idleness, after a cancelled or abandoned load (S-1.19), and after a load refused for lack of room |
+| `downloading` | A model whose `source` is a Hugging Face model, while its files are fetched (S-18) |
+| `loading` | Its load has begun: from the moment room is being made, through the model server's start, until it is ready |
+| `ready` | Its model server answered its health check (S-1.10) and any saved conversations were restored (S-10.19) |
+| `failed` | Its last load failed (`error` holds the message, S-1.10, S-1.11), or its model server died while ready (S-1.18) |
+
+A new load clears `failed`. Only `ready` models are listed in `/v1/models` (S-9.1). These states are the ones shown by `GET /admin/status` (S-10.25), `GET /admin/library` (S-9.7), `/health` (S-4.15) and `GET /models` (S-4.13).
+**Inputs.** None.
+**Outputs.** The model's state.
+**Errors.** None of its own.
+**Related.** S-1.10, S-1.11, S-1.18, S-1.19, S-4.13, S-4.15, S-9.1, S-9.7, S-10.25, S-18.
+
+### S-10.2 Loading the model a request names: `[local] load_on_request`
+
+**Status:** built and tested with a real model
+**What it does.** With `[local] load_on_request = true`, a request on a model route (section 4; embeddings, section 15) that names a local model that is not `ready` loads it first and is then served; it waits meanwhile (a streamed request gets S-8.2's early stream with keep-alives). The first request pays the load time, which counts against its first-word limit (S-8.5). The load uses the model's load settings in effect (S-10.6) and counts as asking to keep the other models (`keep_loaded: true`, `allow_partial_fit: false`, S-10.12). A request whose checks fail (S-5.1) loads nothing. A model whose load the start-up profile started and that is still loading is answered as S-10.3 says. The default is `false`, so a request never loads a model by itself unless the owner turns this on; the load routes (S-10.5) and the start-up profile (S-1.2) load models whatever this setting says. A model that was `ready` and whose model server died is started again by the next request either way (S-1.17).
+**Inputs.** `[local] load_on_request` (`true` or `false`, default `false`; takes effect from the next request, S-2.23); the request's model (S-4.1, S-9.10).
+**Outputs.** The request's normal answer, after the load.
+**Errors.** As any load (S-10.28). With the setting off: S-10.3.
+**Related.** S-1.2, S-1.17, S-2.23, S-4.1, S-5.1, S-8.2, S-8.5, S-9.10, S-10.3, S-10.4, S-10.6, S-10.12, S-10.28.
+
+### S-10.3 A request naming a known model that is not ready
+
+**Status:** planned, not yet built
+**What it does.** A request on a model route naming a local model the Gateway knows (S-9.10) that is not `ready` is answered at once, before any stream starts, without loading, unloading or starting anything, in these cases:
+- the model is `loading` or `downloading` in a load the start-up profile started (S-1.2), whatever `load_on_request` says: 503 `model_loading` (or `model_provisioning` while it downloads, S-18), as the contract says for a configured model still starting (C-2.3, C-11.3);
+- `[local] load_on_request` is `false` and the model is `loading` because of a load route: 503 `model_loading`; `downloading`: `model_provisioning` (S-18);
+- `[local] load_on_request` is `false` and the model is `unloaded` or `failed` (other than a ready model whose server died, which S-1.17 starts again): 503 `model_not_loaded`.
+With `load_on_request` true, a model `loading` or `downloading` because of a load route or another request is waited for (S-10.4). The Harness client reads 503 as "overloaded" and may try again later (C-4.4). An unknown name is still 404 `model_not_found` (S-9.15).
+**Inputs.** The request's model; its state; `[local] load_on_request`; what started its load.
+**Outputs.** The refusal.
+**Errors.** `model_loading`: 503, type `server_error`, `Retry-After: 5`, `model is loading: <name>`. `model_not_loaded`: 503, type `server_error`, `Retry-After: 5`, ``The model `<name>` is not loaded, and loading the model a request names is turned off ([local] load_on_request). Load it first with POST /admin/load-model, or turn load_on_request on.``, where `<name>` is the name the request used. `model_provisioning`: S-18.
+**Related.** C-2.3, C-4.4, C-11.2, C-11.3, S-1.2, S-1.17, S-4.19, S-9.10, S-9.15, S-10.2, S-10.4, S-10.28, S-18.
+
+### S-10.4 Loads of one model never overlap
+
+**Status:** built, tested with the fake server only
+**What it does.** At most one load of a model runs at a time. Requests that need a model whose load is already running wait for that load and then use its result; a load route call for the same model also waits for it, and an unload cancels it (S-10.9). If that load fails, each waiting request in turn tries a fresh load of its own. Requests waiting for a load count as requests in progress on that model (S-10.10). When the request that drove a load goes away, S-1.19 applies.
+**Inputs.** Concurrent requests and calls naming one model.
+**Outputs.** One shared load.
+**Errors.** Each waiting request gets the shared load's error or, after a fresh load of its own, that load's error.
+**Related.** S-1.19, S-10.2, S-10.5, S-10.9, S-10.10.
+
+### S-10.5 The load route: `POST /admin/load-model`
+
+**Status:** built and tested with a real model
+**What it does.** Loads a local model now. In order: the body is checked; the model is found (names as S-9.11 says); its load settings are checked (S-11), as are a chat template given as text (S-11) and the graphics cards asked for (S-12), so a refused load leaves every running model untouched; the call waits for a load of the same model in progress (S-10.4); if the model is already `ready`, it is left as it is unless it must be started again (S-10.7); otherwise room is made (S-10.11, S-10.12), its files are downloaded if needed (S-18), its model server is started (S-1.7) and waited for (S-1.10, S-1.11), and any saved conversations are restored (S-10.19). A model whose model server died is started again (S-1.17). Only key and sign-in cookie holders may call it (S-3.6); it is reachable from other computers with the key (S-3.4). `POST /models/load` does the same with its own answer shape (S-4.13).
+**Inputs.** A JSON object: `model` (required, a string); the load settings of S-11 for this load; `reload`, `keep_loaded` and `allow_partial_fit` (each `true` or `false`, default `false`; S-10.7, S-10.12). Other fields are ignored.
+**Outputs.** 200 `{"status": "loaded", "model": "<name>", "evicted": [<name>, ...], "recommended_sampling": {...}, ...}`: `model` is the model's name (a location shown to key holders as its location code, S-3.9); `evicted` lists the models unloaded to make room for it, by the names `would_unload` gives (S-9.21), `[]` when none or when the model was already loaded; `recommended_sampling` is as S-6.11 says; and the rest is the load report of S-10.25 (`context`, `max_context` and the fields sections 11 to 13 and 15 add).
+**Errors.** Body not JSON or not an object, or `model` missing or not a string: 400 `malformed_request`, ``expected {"model": "<name>"}: <detail>``. `reload`, `keep_loaded` or `allow_partial_fit` not `true` or `false`: 400 `malformed_request`, `` `<field>` must be true or false``. No such model: 404 `model_not_found`. An online model: 400 `model_not_local`, `` `<name>` is an online model; there is nothing to load or unload``. The load's own failures: S-10.28. A keyless request: 401 (S-3.2).
+**Related.** S-1.7, S-1.10, S-1.11, S-1.17, S-3.2, S-3.4, S-3.6, S-3.9, S-4.13, S-6.11, S-9.11, S-9.21, S-10.4, S-10.6, S-10.7, S-10.11, S-10.12, S-10.19, S-10.25, S-10.28, S-11, S-12, S-18.
+
+### S-10.6 Load settings a load route call leaves behind
+
+**Status:** built, tested with the fake server only
+**What it does.** A model's load settings come, later winning, from its `[[local_model]]` entry (S-2.26, S-11) and then from the last load route call that gave any load settings for it. A call that gives any of them replaces all of the last call's (settings it leaves out are no longer set by a call). Only a call that succeeded counts: when a call fails or is refused for any reason (refused settings or template, the model answering, no room, a failed start, a cancelled load), the model's remembered settings go back to what they were before that call. A failure after the running model was stopped (to start it again with the new settings, or to make room) leaves it stopped; the next load, by a request or a call, starts it with the earlier settings. Remembered settings are forgotten when the Gateway stops and are never written to `gateway.toml` (S-2.1). Loads started by requests and by the start-up profile use the settings in effect and remember nothing new.
+**Inputs.** The entry; load route calls.
+**Outputs.** The settings each load uses; `load_settings` in the model's details (S-9.17).
+**Errors.** None of its own.
+**Related.** S-2.1, S-2.26, S-9.17, S-10.5, S-10.7, S-11.
+
+### S-10.7 Starting a loaded model again, and `reload_required`
+
+**Status:** built, tested with the fake server only
+**What it does.** A model is loaded with the settings in effect at that moment. `reload_required` is true while its model server runs with load settings (S-11), cards (S-12) or a chat template other than those it would start with now (because its entry was changed by an apply, S-2.9, or by S-10.6); it is shown in `GET /admin/status` (S-10.25) and `GET /admin/library` (S-9.7), and is false for a model that is not running. A running model keeps its settings until it is loaded again. On the load route, a `ready` model whose settings for this call differ from those it runs with is unloaded (as an unload without `force`, S-10.8) and loaded again with them; with `reload: true` it is started again even when they are the same; otherwise it is left running and the call answers at once. A model answering a request is never stopped this way.
+**Inputs.** The settings in effect; the running model's settings; `reload`.
+**Outputs.** `reload_required`; a fresh model server when needed.
+**Errors.** The model is answering: 409 `model_busy` (S-10.28), and nothing is stopped or remembered (S-10.6).
+**Related.** S-2.9, S-9.7, S-10.5, S-10.6, S-10.8, S-10.25, S-10.28, S-11, S-12.
+
+### S-10.8 The unload route: `POST /admin/unload-model`
+
+**Status:** built, tested with the fake server only
+**What it does.** Unloads a local model, or cancels its load in progress (S-10.9). Without `force`, it is refused while the model has any request in progress (S-10.10). Otherwise its model server is stopped (S-1.20, S-1.21) and its state becomes `unloaded`. With `force`, replies in progress are cut off: a streamed reply gets S-8.7's `model_unloaded` event and ends, a plain reply's body ends early, and requests waiting in its line or for its load are stopped with S-8.21's answer. Unloading a model that is not loaded succeeds. Every unload through this route or `POST /models/unload`, whether or not the model was running, deletes the kept saved conversations (S-10.20). Only key and sign-in cookie holders may call it (S-3.6); it is reachable from other computers with the key (S-3.4). `POST /models/unload` does the same with its own answer shape (S-4.13). The default embedding model can also be unloaded through its own route (S-15).
+**Inputs.** A JSON object: `model` (required, a string, named as S-9.11 says); `force` (`true` or `false`, default `false`).
+**Outputs.** 200 `{"status": "unloaded", "model": "<name>", "was_loaded": <true when a running model server was stopped>}`; `model` as in S-10.5.
+**Errors.** The model has requests in progress and no `force`: 409 `model_busy`, `` `<name>` is answering <n> request(s); wait, or unload with force``. Body, name and online-model errors as S-10.5. A keyless request: 401 (S-3.2).
+**Related.** S-1.20, S-1.21, S-3.2, S-3.4, S-3.6, S-4.13, S-8.7, S-8.21, S-9.11, S-10.5, S-10.9, S-10.10, S-10.20, S-10.28, S-15.
+
+### S-10.9 An unload cancels a load in progress
+
+**Status:** built, tested with the fake server only
+**What it does.** An unload (the route, `POST /models/unload`, or an apply that removes the model's entry, S-10.27) of a model whose load is running asks that load to stop and waits for it to end; loads watch for this, so it ends promptly, whether the model is downloading (S-18) or its model server is starting (the half-started model server is stopped). The model's state becomes `unloaded`. The request or call that was driving the cancelled load gets `load_cancelled` (S-10.28); requests waiting on that load (S-10.4) start a fresh one, by the usual rules. A download cancelled this way keeps its partial file for the next time (S-18).
+**Inputs.** An unload during a load.
+**Outputs.** The load stopped; the model `unloaded`.
+**Errors.** The driver of the load: 503 `load_cancelled`, `model "<name>": loading was cancelled`.
+**Related.** S-1.19, S-10.4, S-10.8, S-10.27, S-10.28, S-18.
+
+### S-10.10 What counts as a request in progress
+
+**Status:** built, tested with the fake server only
+**What it does.** A model with a request in progress is never unloaded for idleness (S-10.14), never chosen to make room (S-10.11, S-10.12), never unloaded by an unload without `force` (S-10.8), and never started again with other settings (S-10.7). A request counts as in progress on its model from the moment its model is chosen (before it waits for a load) until its reply's last byte has been sent or dropped. This covers: requests waiting for the model's load (S-10.4); requests waiting in its line or holding a slot (S-8.11, S-8.12); the routes that take no slot (token counting, `/tokenize`, `/detokenize`, `/props`; S-4.2, S-4.5); an embeddings request from its first answer to its last shortened retry (S-15); and a request asking for several answers, which counts once from its first answer until its combined reply is built (S-5.30). The count is shown as `in_progress` in `GET /admin/status` (S-10.25). A model's last-used time, which idle unload and making room read, is updated when a request for it starts, when it ends, and when a load of it completes.
+**Inputs.** Requests.
+**Outputs.** The in-progress count; the last-used time.
+**Errors.** None of its own.
+**Related.** S-4.2, S-4.5, S-5.30, S-8.11, S-8.12, S-10.4, S-10.7, S-10.8, S-10.11, S-10.12, S-10.14, S-10.25, S-15.
+
+### S-10.11 Making room: `[local] max_loaded_models`
+
+**Status:** built and tested with a real model
+**What it does.** Before any load (by a request, a load route or the start-up profile), the Gateway decides whether there is room, one decision at a time across all models. The models that occupy room are the other local models whose state is `ready`, `loading` or `downloading`; a `failed` model, one whose model server died (S-1.18) and the default embedding model (S-10.13) do not. While `[local] max_loaded_models` is above 0 and that many models occupy room, the least recently used candidate (S-10.10) is unloaded (as an unload without `force`) and the count is taken again. Candidates are the other local models that are `ready`, have no request in progress, are not in their own load or unload at that moment, and are not the default embedding model. When no candidate is left, the load is refused and the model's state goes back to `unloaded`. `max_loaded_models = 0` means no limit; with the default of 1, loading a model replaces the one loaded before. Then S-10.12 applies. The models unloaded are listed in the load route's `evicted` (S-10.5); `POST /admin/validate-model` works out the same steps without doing them (S-9.21).
+**Inputs.** `[local] max_loaded_models` (a whole number, default 1, 0 = no limit; takes effect from the next load; S-2.23); the models' states, requests in progress and last-used times.
+**Outputs.** Models unloaded to make room.
+**Errors.** No candidate: 503 `model_busy` with `Retry-After: 5`, ``cannot load `<name>`: <max> model(s) may be loaded at once and all are busy; try again shortly`` (S-10.28).
+**Related.** S-1.18, S-2.23, S-9.21, S-10.5, S-10.10, S-10.12, S-10.13, S-10.28.
+
+### S-10.12 Several models side by side: `[local] co_residency`
+
+**Status:** built and tested with a real model
+**What it does.** After S-10.11's count, `[local] co_residency` decides whether a load keeps the other loaded models, and how graphics memory limits that:
+1. `off`: nothing more; `max_loaded_models` alone decides.
+2. `fit` or `always`, and the load does not ask to keep the others (`keep_loaded` false): every candidate (S-10.11) is unloaded, least recently used first. Done.
+3. `allow_partial_fit` true: done.
+4. The shortfall: what the new model needs on the graphics card at its smallest planned size (its set context, else the smaller of 8,192 and its own context, with its slots and memory settings), against the memory free next to the models already loaded, both as S-12 works them out. When that cannot be measured (layers set by hand, no card found, a model not on disk yet, an unreadable header), or the need fits: done.
+5. `always`: the load is refused, nothing is unloaded, and the model's state goes back to `unloaded`.
+6. `fit`: candidates are unloaded, least recently used first, each adding the card memory it had planned to hold (0 when unknown) to what is free, until the need fits; when no candidate is left, the load goes ahead and is fitted as S-12 says (usually spread between the card and the computer's memory).
+Loads started by a request or by the start-up profile count as `keep_loaded: true`, `allow_partial_fit: false`, so in `fit` and `always` asking for a second model does not throw out the first. A model answering a request is never unloaded. `max_loaded_models` still applies first in every mode; with 0, memory is the only limit.
+**Inputs.** `[local] co_residency` (`off`, `fit` or `always`, default `off`; takes effect from the next load; S-2.23); the load's `keep_loaded` and `allow_partial_fit` (S-10.5); S-12's estimate and free memory.
+**Outputs.** Models kept or unloaded; those unloaded listed in `evicted` (S-10.5).
+**Errors.** `always` and no room: `co_residency_refused` (409 on the load route and on validate, S-9.20; 503 with `Retry-After: 5` on a request that loads; S-10.28), ``This model needs about <N> GB of graphics memory and <M> GB is free next to the models already loaded. Unload one of them, lower the context length, set local.co_residency to fit or off, or load it with allow_partial_fit.`` (GB = 10⁹ bytes, one decimal).
+**Related.** S-2.23, S-9.20, S-9.21, S-10.5, S-10.11, S-10.28, S-12.
+
+### S-10.13 The default embedding model does not push other models out
+
+**Status:** built, tested with the fake server only
+**What it does.** The default embedding model, which the Gateway adds when embeddings are first needed (S-15), is a helper beside the other models, never in their place: it does not count toward `max_loaded_models`, so loading it never unloads another model in any `co_residency` mode and it is never refused for lack of room; loading another model never unloads it to make room, and `POST /admin/validate-model` never names it in `would_unload` (S-9.21). It is still unloaded for idleness (S-10.14), by its own unload route (S-15), by the unload route (S-10.8), and at shutdown (S-1.24). It always runs with fixed layers (S-15), so the planning of other models does not count it among the models holding card memory; its memory is seen only through the card's live free-memory reading (S-12). Requests arriving together on its first use all get the same helper. A configured `[[local_model]]` that answers embeddings is an ordinary model.
+**Inputs.** The embedding model setting (S-15).
+**Outputs.** The helper beside the loaded models.
+**Errors.** A request still holding a helper that a setting change has just replaced, and that would need to start it again: 503 `model_busy`, `` `<name>` was just removed or replaced; try again``.
+**Related.** S-1.24, S-9.21, S-10.8, S-10.11, S-10.12, S-10.14, S-12, S-15.
+
+### S-10.14 Idle unload
+
+**Status:** built and tested with a real model
+**What it does.** The Gateway checks at least every 15 seconds (every half of the idle time, when that is shorter) and unloads every local model that is `ready`, has no request in progress (S-10.10), and has not been used for at least the idle time that applies (S-10.15), unless S-10.16 or S-10.17 spares it. The unload is an ordinary one without `force`, so it never cuts off a reply or a waiting request. Before it, conversations are saved as S-10.18 says. The log says `unloaded after <N> s idle` with the model's name. The default embedding model is unloaded the same way. While the idle time that applies is 0, nothing is unloaded for idleness and the check reads the settings again every second.
+**Inputs.** The idle time that applies; each model's state, requests in progress and last-used time.
+**Outputs.** Idle models unloaded.
+**Errors.** None.
+**Related.** S-10.10, S-10.15 to S-10.18.
+
+### S-10.15 When idle unload applies, and its limits
+
+**Status:** built, tested with the fake server only
+**What it does.** The idle time that applies is 0 (no idle unload) while `[local] pin_in_memory` is true or `[local] load_on_request` is false; otherwise it is `[local] idle_unload_seconds`. So idle unload, with its saved conversations, goes with loading the model a request names: with the defaults, nothing is unloaded for idleness. A changed value takes effect at apply (S-2.9), from the next check.
+**Inputs.** `[local] idle_unload_seconds` (whole seconds, default 0 = never; S-2.23), `[local] load_on_request`, `[local] pin_in_memory`.
+**Outputs.** The idle time that applies.
+**Errors.** `idle_unload_seconds` not a whole number of 0 or more, or from 1 to 59: `local.idle_unload_seconds must be 0 (off) or at least 60`, a problem of S-2.4 (start-up stops, or the staged edit is refused).
+**Related.** S-2.4, S-2.9, S-2.23, S-10.14, S-10.17.
+
+### S-10.16 Idle unload only for models a request loaded: `[local] idle_unload_requested_only`
+
+**Status:** built, tested with the fake server only
+**What it does.** With `[local] idle_unload_requested_only = true`, idle unload leaves alone the models the owner loaded: by `POST /admin/load-model`, `POST /models/load` or the start-up profile. Only models a request loaded (S-10.2) are unloaded for idleness. Which kind of load loaded a model is set at each load; a model started again after its model server died (S-1.17) counts as loaded by whatever started it again.
+**Inputs.** `[local] idle_unload_requested_only` (`true` or `false`, default `false`; takes effect at apply; S-2.23); what loaded each model.
+**Outputs.** Owner-loaded models kept.
+**Errors.** None.
+**Related.** S-1.2, S-1.17, S-2.23, S-10.2, S-10.5, S-10.14.
+
+### S-10.17 `[local] pin_in_memory`: never unloaded for idleness
+
+**Status:** built, tested with the fake server only
+**What it does.** With `[local] pin_in_memory = true`, no model is unloaded for idleness (the idle time that applies is 0, S-10.15). Pinned models are still unloaded to make room for another model (S-10.11, S-10.12) and by the unload routes. How the setting asks the model server to keep a model in the computer's memory is section 11's. Turning it on deletes no kept saved conversations (S-10.20).
+**Inputs.** `[local] pin_in_memory` (`true` or `false`, default `false`; takes effect from the next load, S-2.23).
+**Outputs.** No idle unload.
+**Errors.** None.
+**Related.** S-2.23, S-10.11, S-10.12, S-10.15, S-10.20, S-11.
+
+### S-10.18 Saving conversations before an idle unload
+
+**Status:** built and tested with a real model
+**What it does.** With `[local] idle_unload_save_slots = true` (the default), a model about to be unloaded for idleness first saves its conversations, so that its next load can pick them up without reading each conversation again (S-10.19).
+- **Not saved** when its model server was started without a save folder (S-11), when its prompt cache is off (`--no-cache-prompt` after any `--cache-prompt` in its command line), when its model file's header has a sliding-window size and `--swa-full` is not in its command line, or when S-10.21's checks fail. The model is then unloaded without saving.
+- **Saving:** the slots its model server lists at `GET /slots` (slot 0 if that fails), in that order, each with `POST /slots/<id>?action=save` and `{"filename": "resume-<8 random hexadecimal digits>-slot<id>.bin"}`, with the model server's key and a 30-second limit. Before each slot, if a request for the model has arrived or the model has been used since the check, saving stops. A slot answering 200 with a JSON object whose `n_saved` is above 0 is kept and its file's size counted; once the total passes the limit (S-10.21), saving stops. Any other answer (another status, a body that is not a JSON object, `n_saved` 0) deletes that slot's file and goes on to the next slot. No answer (the connection lost, or 30 seconds) deletes that slot's file and stops saving. If the total is over the limit, every file of this save is deleted and nothing is kept.
+- **After saving:** the model is unloaded only if no request for it is in progress, it is still idle for the idle time, idle unload still applies (S-10.15), and S-10.16 does not spare it now; otherwise the save is deleted and the model stays loaded. If keeping was turned off meanwhile, the save is deleted and the model is unloaded.
+- **Kept with the save:** the model file's path, size and modification time; the model server program's path and modification time; and its command line with the port left out.
+The files are in `<home>/.runvil/runtime/llama-slots`, the folder the model server is told to save into (S-11). They hold the conversation itself. Leftover `resume-*.bin` files there are deleted at start-up (step 6 of S-1.1): saved conversations do not survive a restart.
+**Inputs.** `[local] idle_unload_save_slots` (`true` or `false`, default `true`; takes effect at apply; S-2.23); the model server's slots and command line.
+**Outputs.** One kept save (S-10.20).
+**Errors.** None reported to callers; a failed save leaves no files behind and is logged.
+**Related.** S-1.1, S-2.23, S-10.14 to S-10.16, S-10.19 to S-10.21, S-11.
+
+### S-10.19 Restoring saved conversations at the next load
+
+**Status:** built and tested with a real model
+**What it does.** At every load of a model (by a request, a load route, the start-up profile, or a restart after its model server died), once its model server is ready and before the model is marked `ready` (so before any request reaches it), the kept save (S-10.20) is taken. When it belongs to this model and the model file (path, size, modification time), the program (path, modification time), the command line (the port aside) and the save folder are all unchanged, each saved slot is restored with `POST /slots/<id>?action=restore` and `{"filename": "<its file>"}` (failures are only logged). Restored or not, its files are then deleted. A save that belongs to another model is deleted too. The default embedding model's load takes only a save of its own.
+**Inputs.** The kept save; the model being loaded.
+**Outputs.** Conversations restored; the save's files deleted.
+**Errors.** None reported to callers.
+**Related.** S-1.17, S-10.18, S-10.20.
+
+### S-10.20 One kept save, and when it is deleted
+
+**Status:** built, tested with the fake server only
+**What it does.** The Gateway keeps at most one saved set of conversations at a time: a save kept at an idle unload replaces (and deletes) any earlier one, whichever model it belongs to. The kept save is deleted:
+- at any model's load (S-10.19);
+- by every unload through the unload routes (S-10.8), whether or not the model was running and whichever model the save belongs to, so a deliberate unload is not undone by the next request;
+- after an apply (S-2.9) that changes `[local] idle_unload_save_slots`, `idle_unload_seconds` or `load_on_request`, when afterwards keeping is off, `idle_unload_seconds` is 0 or `load_on_request` is false. `pin_in_memory` does not count here and deletes nothing.
+There is no age limit, and a model whose entry is removed keeps its save until the next load or unload deletes it.
+**Inputs.** Loads, unloads, applies.
+**Outputs.** The kept save, or none.
+**Errors.** None.
+**Related.** S-2.9, S-10.8, S-10.17 to S-10.19, S-10.27.
+
+### S-10.21 Size and disk checks before saving
+
+**Status:** built, tested with the fake server only
+**What it does.** Before any slot is saved (S-10.18), the size of the model's conversation memory is estimated from its model file's header, by S-12's estimate, for the context its model server was started with (its `-c`, else the context it reports), the number of slots it lists, its memory formats, flash attention, micro-batch size and whether its slots share one pool. Nothing is saved, and the model is unloaded as usual, when the estimate is above the limit, or when the drive holding the save folder has less free space than the estimate plus 1 GiB (the limit plus 1 GiB when the estimate is unknown). When the free space cannot be read, the save goes ahead. The limit is 10 GiB (10,737,418,240 bytes), or the value of the environment variable `RUNVIL_SLOT_SAVE_MAX_BYTES` when it is a positive whole number; it also bounds the files actually written (S-10.18).
+**Inputs.** The model's header and its model server's settings; free disk space; `RUNVIL_SLOT_SAVE_MAX_BYTES`.
+**Outputs.** Saving allowed or not; a log line when not.
+**Errors.** None reported to callers.
+**Related.** S-10.18, S-12.
+
+### S-10.22 Load progress: `GET /admin/load-progress`
+
+**Status:** built, tested with the fake server only
+**What it does.** Reports one local model's load progress, for a page that polls it.
+- At the start of each load, `bytes_loaded` is set to 0 and `bytes_total` to the model file's size (for a split model named `<prefix>-00001-of-<NNNNN>.gguf`, the sum of all its parts in the same folder), plus its vision part's size; files that cannot be read count as 0.
+- While the model server starts, `bytes_loaded` is its highest resident memory seen so far (S-1.11); it can exceed `bytes_total`. When the model becomes `ready`, `bytes_loaded` is set to `bytes_total`. While the model downloads, both numbers are the download's (S-18).
+- The numbers are not reset by an unload (only by an abandoned load, S-1.19), so a model that was once loaded shows `fraction` 1.0 after it is unloaded.
+Only key and sign-in cookie holders may call it (S-3.6).
+**Inputs.** Query parameter `model`, named as for `GET /admin/status?model=` (S-9.11). It may be left out when exactly one local model is known, or exactly one model of any kind.
+**Outputs.** 200 `{"model": "<name>", "phase": "<state, S-10.1>", "bytes_loaded": <n>, "bytes_total": <n>, "fraction": <number or null>, "error": <the last failure's message or null>}`. `fraction` is 1.0 when `ready`; otherwise the smaller of `bytes_loaded ÷ bytes_total` and 1.0 when `bytes_total` is above 0, else `null`. `model` and `error` hide paths from key holders as S-3.9 and S-3.10 say.
+**Errors.** `model` left out with several models known: 400 `malformed_request`, `` `model` is required when more than one model is configured``. No such model: 404 `model_not_found`. An online model: 400 `model_not_local`, `` `<name>` is an online model; this route is only for local models``. A keyless request: 401 (S-3.2).
+**Related.** S-1.11, S-1.19, S-3.2, S-3.6, S-3.9, S-3.10, S-9.11, S-10.1, S-18.
+
+### S-10.23 Loads in the progress stream
+
+**Status:** planned, not yet built
+**What it does.** Loads feed the contract's progress summary (`{busy, text}`, C-7.4), which `GET /admin/status` (`progress`), `GET /admin/progress`, Workshop's status bar and the tray's status line show (C-3.9). While a local model is `loading`, the summary is busy with the text `Starting <name>`, or `Starting <name> <p>%` while its load fraction (S-10.22) is known and below 1, where `<name>` is its public name (S-9.9) and `<p>` the whole percent, rounded down; the text changes when `<p>` does. When several things run at once (loads, downloads with their own text, S-18, and applying settings, S-2.9), the text is that of the one that started last; when the last one ends, `busy` is false and `text` is `""`. The start-up profile's loads show the same way (S-1.2). The text never holds a path or a key.
+**Inputs.** Loads in progress and their fractions.
+**Outputs.** Progress events (C-7.4).
+**Errors.** None.
+**Related.** C-3.9, C-7.2, C-7.4, S-1.2, S-2.9, S-9.9, S-10.22, S-18.
+
+### S-10.24 Status: `GET /admin/status`
+
+**Status:** planned, not yet built
+**What it does.** Answers the contract's status object (C-7.2) with the existing Gateway's fields, and fields beside them for the Settings page (callers ignore fields they do not know, C-16.2). Reachable from any admitted peer with the key or the sign-in cookie (C-7.2, S-3.6). With `?model=<name>` (named as S-9.11 says; a location code is taken back, S-3.11) it answers that local model's entry alone (S-10.25), whatever its state.
+**Inputs.** Optional query parameter `model`.
+**Outputs.** 200 with:
+- `profile`: the running profile's name, or `null` (C-7.2, C-12.2);
+- `progress`: the progress summary `{busy, text}` (C-7.4, S-10.23);
+- `models`: the `id`s `GET /v1/models` lists now, in its order (S-9.1);
+- `loading_models`: the public names (S-9.9) of the local models whose state is `loading` or `downloading`, whatever started the load;
+- `config_generation`: a text that changes at every start of the Gateway;
+- `supervised`: `false` (the Gateway is restarted only by the owner, S-2.9);
+- `model_allowlist`: the running profile's `models` list, or `null` with no profile; it does not limit which models may be loaded (S-10.26);
+- `local_children`: how many model servers are running now, helpers included;
+- `vram_gb`: the graphics-card memory planned by the running local models (S-12), in GB (10⁹ bytes), 0 when none;
+- `queue`: the command queue's running and waiting commands (`active` with `name` and `started_at`, `pending` with `name` and `queued_at`; S-18);
+- `endpoints`: one entry per capability route, `{"path", "name", "ready", "provisioning"}`, for `/v1/chat/completions` (`Chat completions`), `/v1/embeddings` (`Embeddings`) and `/v1/rerank` (`Rerank`), plus live transcription when it is built in (C-9): `ready` is whether `GET /v1/models` lists a model of that kind now, `provisioning` whether a model of that kind is downloading or loading;
+- `speech`: the state of live transcription, in the existing Gateway's shape (C-9);
+- `version`: S-4.14;
+- `local_models`: the entries of S-10.25, for each `[[local_model]]` entry in the file's order, then for each other local model whose state is not `unloaded`;
+- `loaded`: the names of the local models whose state is `ready`;
+- `max_loaded_models` and `co_residency`: the values in effect (S-10.11, S-10.12).
+Names that are locations are shown to key holders as location codes, and paths in error texts are replaced (S-3.9, S-3.10).
+**Errors.** With `model`: no such model: 404 `model_not_found`; an online model: 400 `model_not_local`, `` `<name>` is an online model; there is nothing to load or unload``. A keyless request: 401 (S-3.2).
+**Related.** C-3.9, C-7.2, C-7.4, C-9, C-12.2, C-16.2, S-2.9, S-3.2, S-3.6, S-3.9 to S-3.11, S-4.14, S-9.1, S-9.9, S-9.11, S-10.11, S-10.12, S-10.23, S-10.25, S-10.26, S-12, S-18.
+
+### S-10.25 Each local model's entry in `/admin/status`
+
+**Status:** built, tested with the fake server only
+**What it does.** Each entry in `local_models` (S-10.24), and the answer to `GET /admin/status?model=`, describes one local model.
+**Inputs.** None.
+**Outputs.** An object with:
+
+| Field | Value |
+|---|---|
+| `name` | The model's name (S-9.8; a location shown to key holders as its code, S-3.9) |
+| `state` | S-10.1 |
+| `error` | The last failure's message, or `null` |
+| `loaded` | Its model server is running and it is `ready` |
+| `pid` | Its model server's process id, or `null` |
+| `in_progress` | Requests in progress on it (S-10.10) |
+| `idle_seconds` | Whole seconds since it was last used (S-10.10) |
+| `restarts` | How many times its model server was started again after dying (S-1.17) |
+| `bytes_loaded`, `bytes_total` | S-10.22 |
+| `slots`, `running`, `waiting` | S-8.16 |
+| `reload_required` | S-10.7 |
+| `recommended_sampling` | S-6.11 |
+| `context` | The context size its model server runs with, as it reported at load, else the size passed at its start; `null` when not running |
+| `max_context` | The largest context that fits on the graphics card, from the load's plan (S-12); `null` without a plan |
+
+and the further load report fields that sections 11 to 13 and 15 define (how the load was fitted and any warning, the cards used, experts kept in the computer's memory, helper-model decoding, the processor fallback), each `null` (or empty) while the model is not running. The load route's answer carries the same load report (S-10.5), and so does the model's row in `GET /admin/library` while it is loaded (S-9.7). A model server's port is never shown: model servers are known only to the Gateway (S-1.7).
+**Errors.** None of its own.
+**Related.** S-1.7, S-1.17, S-3.9, S-6.11, S-8.16, S-9.7, S-9.8, S-10.1, S-10.5, S-10.7, S-10.10, S-10.22, S-10.24, S-11 to S-13, S-15.
+
+### S-10.26 Profiles and switching them while models run
+
+**Status:** planned, not yet built
+**What it does.** A profile is the set of models loaded at start-up (S-1.2); it does not limit what runs afterwards. While the Gateway runs, any local model may be loaded or unloaded (S-10.2, S-10.5, S-10.8), whether or not the running profile names it, and doing so changes neither the profile, the saved selection nor `gateway.toml`. Switching profiles (`POST /admin/switch-profile`, C-7.3) saves the selection and answers `restart_required` as the contract says, and loads or unloads nothing at once: the running models stay as they are until the Gateway is restarted, and the new start loads only the chosen profile's models (S-1.2). Changes to the running profile's `models` list take effect at the next start (S-2.9).
+**Inputs.** `POST /admin/switch-profile`; the profile selection (C-12.2).
+**Outputs.** As C-7.3; no load or unload.
+**Errors.** As C-7.3.
+**Related.** C-7.1, C-7.3, C-12.2, S-1.2, S-2.9, S-10.2, S-10.5, S-10.8, S-10.24.
+
+### S-10.27 A model whose entry is removed by an apply
+
+**Status:** planned, not yet built
+**What it does.** When an applied edit (S-2.9) removes a `[[local_model]]` entry, the model it named can no longer be loaded under that name (a model found on disk keeps its own name, S-9.8). If it is loaded, it is unloaded as soon as it has no request in progress, as an unload without `force`, so replies in progress finish. If it is loading, its load is cancelled (S-10.9). Its remembered load settings (S-10.6) are forgotten. A changed entry instead shows `reload_required` until its next load (S-10.7).
+**Inputs.** An applied edit.
+**Outputs.** The model unloaded once idle.
+**Errors.** None reported to the apply.
+**Related.** S-2.9, S-9.8, S-10.6, S-10.7, S-10.9, S-10.20.
+
+### S-10.28 Statuses and codes of loads and unloads
+
+**Status:** planned, not yet built
+**What it does.** Every load failure and refusal uses the contract's envelope (C-11.1) with a code, and a status by S-4.19's rule (the contract's row where it has one; otherwise one the Harness client reads the same way as the condition, C-4.4), on the load and unload routes, `POST /models/load` and `POST /models/unload`, and every request that loads a model. After the failures marked "yes", the model's state is `failed`, with the message as its `error`; the others leave its earlier state, or `unloaded` when room was being made for it.
+
+| Condition | Status | `type` | `code` | `failed` |
+|---|---|---|---|---|
+| Body not JSON or not an object, `model` missing or not a string, a flag not `true` or `false` | 400 | `invalid_request_error` | `malformed_request` | no |
+| An online model | 400 | `invalid_request_error` | `model_not_local` | no |
+| No such model | 404 | `invalid_request_error` | `model_not_found` | no |
+| Load settings refused (S-11) | 400 | `invalid_request_error` | `invalid_load_settings` | no |
+| A chat template given as text refused (S-11) | 400 | `invalid_request_error` | `invalid_chat_template` | no |
+| Graphics cards refused (S-12) | 400 | `invalid_request_error` | `invalid_gpus` | no |
+| The model's file is missing (S-1.7) | 400 | `invalid_request_error` | `model_file_missing` | yes |
+| The model is answering: an unload without `force`, or starting it again with other settings (S-10.7, S-10.8) | 409 | `invalid_request_error` | `model_busy` | no |
+| `co_residency = "always"` and no room (S-10.12), on the load and validate routes | 409 | `invalid_request_error` | `co_residency_refused` | no |
+| The same, on a request that loads | 503, `Retry-After: 5` | `server_error` | `co_residency_refused` | no |
+| No room: every model occupying room is busy (S-10.11) | 503, `Retry-After: 5` | `server_error` | `model_busy` | no |
+| Not loaded, and loading on request is off (S-10.3) | 503, `Retry-After: 5` | `server_error` | `model_not_loaded` | no |
+| Still loading, in a load the request does not wait for (S-10.3) | 503, `Retry-After: 5` | `server_error` | `model_loading` | no |
+| Still downloading (S-10.3, S-18) | as S-18 says | `server_error` | `model_provisioning` | no |
+| The load was cancelled by an unload (S-10.9) | 503 | `server_error` | `load_cancelled` | no |
+| The model server exited during the load, made no progress, was too slow, could not be started, no model server program was found, the download failed, or another error while loading (S-1.4, S-1.7, S-1.10, S-1.11, S-18) | 502 | `server_error` | `model_load_failed` | yes |
+
+The messages are those of the entries named. On the Anthropic routes these come in Anthropic's shape (S-4.8); a streamed request whose early stream has already opened gets the error as S-8.2's event.
+**Inputs.** None.
+**Outputs.** None of its own.
+**Errors.** As the table says.
+**Related.** C-4.4, C-11.1, C-11.2, C-11.3, S-1.4, S-1.7, S-1.10, S-1.11, S-4.8, S-4.19, S-8.2, S-10.3, S-10.5, S-10.7 to S-10.12, S-11, S-12, S-18.
+
+### S-10.29 Leaving every layer to llama.cpp: `gpu_layers = -1`
+
+**Status:** planned, not yet built
+**What it does.** A load (from its `[[local_model]]` entry or the load route) with `gpu_layers` set to -1 asks llama.cpp to place the model itself, with no help from the Gateway: the context set for the model is never shortened, the Gateway chooses no graphics card and makes no plan, and llama.cpp's own fitting decides what goes on the card. The load report then shows no plan (`max_context` and S-12's fitting fields are `null`). The other values of `gpu_layers` are section 11's.
+**Inputs.** `gpu_layers = -1`.
+**Outputs.** A model placed by llama.cpp alone.
+**Errors.** As any load (S-10.28).
+**Related.** S-10.25, S-10.28, S-11, S-12.
+
+### S-10.30 A caller's own Hugging Face token on the load route
+
+**Status:** planned, not yet built
+**What it does.** When a call to `POST /admin/load-model` (or `POST /models/load`) must first download the model's files (S-18), the Hugging Face token sent in its `X-Runvil-HF-Token` header (surrounding spaces removed; when not empty) is used for that download in place of the token the Gateway would otherwise use (S-3.8, S-18). The header is never stored, logged or passed to a model server. A load whose files are already on the computer is not a download and ignores it.
+**Inputs.** The `X-Runvil-HF-Token` header.
+**Outputs.** The download made with that token.
+**Errors.** A token Hugging Face refuses: as S-18 says.
+**Related.** S-3.8, S-10.5, S-18.
