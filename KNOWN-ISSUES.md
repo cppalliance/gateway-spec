@@ -481,7 +481,7 @@ These are the Gateway's own behavior as SPEC.md describes it. They are not bugs 
 
 - **Related:** S-16.8, S-16.21, C-4.1
 - **What the limit is:** fields pass to providers unchanged (owner's decision), so a provider that refuses unknown fields can fail a request. The Harness client sends `chat_template_kwargs` to models marked `switchable`; an online model marked `switchable` whose provider refuses unknown fields would fail every Harness round.
-- **Rewrite:** Live with (owner question 28).
+- **Rewrite:** Live with. The owner's decision: the Gateway does not fix or drop fields a provider refuses (that would break "pass through unchanged", S-16.8).
 
 ### K-74 Hard links on Windows keep disk space
 
