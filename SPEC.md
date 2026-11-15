@@ -681,7 +681,7 @@ The new keys for planned features are in S-2.28 to S-2.31.
 ### S-2.30 Favourite models
 
 **Status:** planned, not yet built
-**What it does.** `[ui] favorite_models` (a list of model names; default empty) puts those models first, marked as favourites and in the list's order, in the Settings page's model lists and pickers (S-20). A name that matches no model is kept and skipped; a name given twice counts once. Marking a favourite on the page stages the change like any setting; it shows once applied. The order of `/v1/models` is not affected.
+**What it does.** `[ui] favorite_models` (a list of model names; default empty) puts those models first, marked as favourites and in the list's order, in the Settings page's model lists and pickers (S-20). A name that matches no model is kept and skipped; a name given twice counts once. Marking a favourite on the page stages the change like any setting; it shows once applied (the owner's decision: a favourite is a setting, so it follows stage, review, then apply, not the at-once rule for loading models). The order of `/v1/models` is not affected.
 **Inputs.** `[ui] favorite_models`.
 **Outputs.** The page's ordering.
 **Errors.** Not a list of text: `ui.favorite_models must be a list of model names`, a problem of S-2.4.
@@ -7823,7 +7823,7 @@ The format box shows GGUF, with MLX, ONNX and Safetensors shown but not choosabl
 ### S-20.35 Favourite models on the page
 
 **Status:** planned, not yet built
-**What it does.** A star on a model's row and panel marks it as a favourite; favourites come first, in their order, in the page's model lists (S-2.30). Starring stages `[ui] favorite_models` (S-20.21) and shows once applied.
+**What it does.** A star on a model's row and panel marks it as a favourite; favourites come first, in their order, in the page's model lists (S-2.30). Starring stages `[ui] favorite_models` (S-20.21) and shows once applied (the owner's decision, S-2.30).
 **Inputs.** Clicks.
 **Outputs.** A staged edit; the order.
 **Errors.** As S-20.21.
