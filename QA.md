@@ -221,7 +221,7 @@ Any computer with the internet and 10 to 20 GB free; a free Hugging Face account
   - *Steps:* for such a version (check its file history on huggingface.co), read its row in the versions list; download it again; watch which files are fetched; read the row again. If possible, do it while the model is loaded.
   - *Expected:* `has_update` true, then false; only changed files fetched, replaced only in the models folder; the Hugging Face cache untouched; a loaded model handled as S-18.30 says.
 
-- [ ] **Q-22. A model downloaded because a request named it** — covers S-18.13, S-18.31 to S-18.33; planned S-10.30 — priority **medium**
+- [ ] **Q-22. A model downloaded because a request named it** — covers S-18.31 to S-18.33; planned S-10.30, S-18.13 — priority **medium**
   - *Status:* real with a small model and a script; apps, streaming, gated, big repos and two at once never tried.
   - *Needs:* an app where you type a model name (Open WebUI, Continue, Claude Code); a Hugging Face account.
   - *Steps:*

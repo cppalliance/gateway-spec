@@ -777,7 +777,7 @@ Every other route is reachable from any peer the listener admits, with the key: 
 ### S-3.8 The Hugging Face token is never lent to programs holding the key
 
 **Status:** built, tested with the fake server only
-**What it does.** A program holding the key acts with its own Hugging Face token, never the owner's. For a download (from the download routes, into the models folder or a chosen folder, S-18), the token used is: the caller's `X-Runvil-HF-Token` header (surrounding spaces removed) when it sends a non-empty one; else, for a request with the sign-in cookie (the owner's page), the Gateway's own token (`[hf] token`, `HF_TOKEN`, or the one saved from the page; S-2.2); else (the key) none. The same rule holds for the Hugging Face relay, the token check, the search and model routes, the version list and the progress routes (S-17.5, S-18.13). A token Hugging Face refuses is dropped for the rest of that download (S-18.14). Loading an already downloaded model is not a download and is unaffected (S-10). The download a load makes, and a question about a Hugging Face repo not on the computer, follow their own rules (S-18.13, S-9.18).
+**What it does.** A program holding the key acts with its own Hugging Face token, never the owner's. For a download (from the download routes, into the models folder or a chosen folder, S-18), the token used is: the caller's `X-Runvil-HF-Token` header (surrounding spaces removed) when it sends a non-empty one; else, for a request with the sign-in cookie (the owner's page), the Gateway's own token (`[hf] token`, `HF_TOKEN`, or the one saved from the page; S-2.2); else (the key) none. The same rule holds for the Hugging Face relay, the token check, the search and model routes, the version list and the progress routes (S-17.5, S-18.13). A token Hugging Face refuses is dropped for the rest of that download (S-18.14). Loading an already downloaded model is not a download and is unaffected (S-10). The owner's decision extends this rule, as a deliberate difference from the program this was modeled on, to the download a load started by a program makes (S-18.13) and to a question about a Hugging Face repo not on the computer (S-9.18): neither uses the owner's saved token for a program holding the key.
 **Inputs.** `X-Runvil-HF-Token`; the request's credentials; the Gateway's token.
 **Outputs.** The token sent to Hugging Face, or none.
 **Errors.** A header value that is not text or is longer than S-17 allows: 400, type `invalid_request_error`, code `malformed_request`, naming `X-Runvil-HF-Token`, before anything starts.
@@ -2815,9 +2815,9 @@ The existing Gateway's other form of this route, `GET /admin/model-info?path=` (
 
 ### S-9.18 Asking about a Hugging Face repo not on the computer
 
-**Status:** built and tested with a real model
-**What it does.** On `GET /admin/model-info`, a `model` that names no local model (S-9.11) but has the shape `org/repo` or `org/repo:QUANT` (each part letters, digits, `-`, `_` and `.`, and not `.` or `..`) is looked up without downloading anything: the repo's file list from the download source in use (S-17) gives `gguf` (any `.gguf` file) and `vision` (any `.gguf` file whose path holds `mmproj`, in any letter case); Hugging Face's public model API, `GET <[hf] base_url>/api/models/<org>/<repo>` with the Gateway's Hugging Face token (S-2.25) and a 15-second limit, gives `embedding`: a tag `sentence-transformers` or `feature-extraction`, or `pipeline_tag` `sentence-similarity` or `feature-extraction`. Any failure (not found, no network) reads as `false`.
-**Inputs.** The repo's name.
+**Status:** planned, not yet built
+**What it does.** On `GET /admin/model-info`, a `model` that names no local model (S-9.11) but has the shape `org/repo` or `org/repo:QUANT` (each part letters, digits, `-`, `_` and `.`, and not `.` or `..`) is looked up without downloading anything: the repo's file list from the download source in use (S-17) gives `gguf` (any `.gguf` file) and `vision` (any `.gguf` file whose path holds `mmproj`, in any letter case); Hugging Face's public model API, `GET <[hf] base_url>/api/models/<org>/<repo>` with a 15-second limit, gives `embedding`: a tag `sentence-transformers` or `feature-extraction`, or `pipeline_tag` `sentence-similarity` or `feature-extraction`. Any failure (not found, no network) reads as `false`. Both lookups use S-17.5's token rule: the caller's `X-Runvil-HF-Token` header when it sends a non-empty one; else, with the sign-in cookie, the Gateway's own token (S-2.25); else, for a program holding the key, none (the owner's decision, S-3.8).
+**Inputs.** The repo's name; `X-Runvil-HF-Token`; the request's credentials.
 **Outputs.** 200 with S-9.17's fields: `name` `null`; `quant` the `QUANT` part or `null`; `recommended_sampling` for `org/repo` (S-6.3); `load_settings`, `native_context` and `size_bytes` `null`; `downloaded` and `loaded` `false`.
 **Errors.** None of its own: lookups that fail read as `false`.
 **Related.** S-2.25, S-6.3, S-9.17, S-17.
@@ -3229,7 +3229,7 @@ The messages are those of the entries named. On the Anthropic routes these come 
 ### S-10.30 A caller's own Hugging Face token on the load route
 
 **Status:** planned, not yet built
-**What it does.** When a call to `POST /admin/load-model` (or `POST /models/load`) must first download the model's files (S-18), the Hugging Face token sent in its `X-Runvil-HF-Token` header (surrounding spaces removed; when not empty) is used for that download in place of the token the Gateway would otherwise use (S-3.8, S-18.13). The header is never stored, logged or passed to a model server. A load whose files are already on the computer is not a download and ignores it.
+**What it does.** When a call to `POST /admin/load-model` (or `POST /models/load`) must first download the model's files (S-18), the Hugging Face token sent in its `X-Runvil-HF-Token` header (surrounding spaces removed; when not empty) is used for that download in place of the token it would otherwise get (the Gateway's own with the sign-in cookie, none with the key; S-3.8, S-18.13). The header is never stored, logged or passed to a model server. A load whose files are already on the computer is not a download and ignores it.
 **Inputs.** The `X-Runvil-HF-Token` header.
 **Outputs.** The download made with that token.
 **Errors.** A token Hugging Face refuses: as S-18 says.
@@ -6101,7 +6101,7 @@ Every request sends `User-Agent: runvil-gateway/<version>`.
 ### S-17.5 Which Hugging Face token a request uses
 
 **Status:** built, tested with the fake server only
-**What it does.** S-3.8's rule holds for every route of this section that asks Hugging Face: the relay (S-17.11), the token check (S-17.9), the search and model routes (S-17.13, S-17.14) and the version list (S-17.17). The token is the caller's `X-Runvil-HF-Token` header (surrounding spaces removed) when it sends a non-empty one; else, for a request with the sign-in cookie (the owner's page), the Gateway's own token (`[hf] token`, `HF_TOKEN` or the one saved from the page, S-2.2); else, for a request with the key, none. Requests without the key or the cookie reach none of these routes (S-3.2, S-3.6). The header is never stored, never logged (S-3.15) and never sent anywhere but the Hugging Face address (S-17.4). Asking about a repo not on the computer is S-9.18's.
+**What it does.** S-3.8's rule holds for every route of this section that asks Hugging Face: the relay (S-17.11), the token check (S-17.9), the search and model routes (S-17.13, S-17.14) and the version list (S-17.17). The token is the caller's `X-Runvil-HF-Token` header (surrounding spaces removed) when it sends a non-empty one; else, for a request with the sign-in cookie (the owner's page), the Gateway's own token (`[hf] token`, `HF_TOKEN` or the one saved from the page, S-2.2); else, for a request with the key, none. Requests without the key or the cookie reach none of these routes (S-3.2, S-3.6). The header is never stored, never logged (S-3.15) and never sent anywhere but the Hugging Face address (S-17.4). Asking about a repo not on the computer (S-9.18) follows the same rule (the owner's decision).
 **Inputs.** `X-Runvil-HF-Token`, at most 512 characters as sent; the request's credentials; the Gateway's token.
 **Outputs.** The token sent, or none.
 **Errors.** A header that is not text or is longer than 512 characters: 400, type `invalid_request_error`, code `malformed_request`, `The X-Runvil-HF-Token header must be text of at most 512 characters.`, before anything is sent.
@@ -6546,11 +6546,11 @@ Bytes written count toward the progress. Any failure deletes the `.xet.part` fil
 
 ### S-18.13 Which Hugging Face token a download uses
 
-**Status:** built, tested with the fake server only
+**Status:** planned, not yet built
 **What it does.** Programs holding the key never download with the owner's saved token:
 - **The download routes** (S-18.15, into the models folder or a chosen folder): S-3.8's rule: the caller's `X-Runvil-HF-Token` header when it sends a non-empty one; else, for a request with the sign-in cookie, the Gateway's own token (`[hf] token`, `HF_TOKEN` or the one saved from the page, S-2.2); else none.
 - **A download started by a request** (S-18.31): only the request's own `X-Runvil-HF-Token`; without it, none, also for a request with the sign-in cookie. The Gateway's own token is never used for these downloads.
-- **A load's download** (S-18.2): the `X-Runvil-HF-Token` header of the request or load route call that started the load, when it sends a non-empty one (S-10.30 for the load route); otherwise, for every load (start-up, load route, a request, the default embedding model), the Gateway's own token.
+- **A load's download** (S-18.2): the `X-Runvil-HF-Token` header of the request or load route call that started the load, when it sends a non-empty one (S-10.30 for the load route); otherwise the Gateway's own token for a load started with the sign-in cookie or by the Gateway itself (the start-up profile, the default embedding model), and none for a load started by any other request or load route call (the owner's decision: the saved token is never used for a program holding the key, a deliberate difference from the program this was modeled on).
 - **The progress route and the version list:** S-17.5.
 The header is checked as S-17.5 says (text of at most 512 characters, surrounding spaces removed), never stored or logged, never passed to a model server, and sent only as S-17.4 allows. No token goes to ModelScope.
 **Inputs.** `X-Runvil-HF-Token`; the request's credentials; the Gateway's token.

@@ -164,7 +164,7 @@ These are the Gateway's own behavior as SPEC.md describes it. They are not bugs 
 
 - **Related:** S-9.18, S-17.5, S-18.13, S-10.30, S-3.8
 - **What it is:** asking about a Hugging Face repo not on the computer, and a load that must first download its model when the request sends no token, use the owner's saved token even for a program holding the key. The gated-repo refusal's wording ("automatic download never uses this server's Hugging Face identity") is true of the download, not of the load that follows.
-- **Rewrite:** Kept as specified (owner question 14).
+- **Rewrite:** Avoid (the owner's decision): neither uses the saved token for a program holding the key any more (S-9.18, S-18.13, planned).
 
 ### K-22 `/health` lists model names to everyone
 
