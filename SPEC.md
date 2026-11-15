@@ -91,7 +91,7 @@ A request that would start a model server while step 6 is still running waits un
 
 ### S-1.5 Command-line option `--scan-dir`
 
-**Status:** planned, not yet built (a folder given here used to be saved; it now counts for this run only)
+**Status:** planned, not yet built
 **What it does.** Beside the contract's options (C-3.6), `--scan-dir <folder>` adds folders to look for models in at start-up. It may be given several times, and each value may hold several folders joined by the system's path separator (`;` on Windows, `:` elsewhere); empty parts are ignored. Each folder gets the same checks as a folder added from the Settings page (S-19.15) and is added to the scan folders for this run only: it is never written to `gateway.toml` (S-2.2, S-19.15); a folder already there is not added twice.
 **Inputs.** `--scan-dir <folder>`, repeatable.
 **Outputs.** More scan folders, so their models are listed (S-19).
