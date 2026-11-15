@@ -430,7 +430,7 @@ While an apply runs, the progress summary is busy with the text `applying settin
 ### S-2.11 Settings changed only by editing `gateway.toml`
 
 **Status:** planned, not yet built
-**What it does.** Six settings can be changed only by editing the file by hand: `[server] bind`, `[server] api_key`, `[server] trust_loopback`, `[local] cache_dir` (which places the program's llama.cpp folder), `[local] llama_server_path` and `[hf] base_url`. A model's `env` table is also hand-edit only (S-11.24), since it can set the model server's own address and key. The models folder, `[local] model_storage_dir`, is not one of them: it is staged and applied like any other setting (S-2.23). Every program holding the key may stage edits, so otherwise any of them could open access without a key, make the Gateway run another program (a model server placed in a new folder), or send the Hugging Face token to another address. These settings show `changeable: false` (S-2.6); a staged edit that leaves them as they are on disk is accepted. Hand edits take effect at the next start. A provider connection's address (`[[endpoint]] base_url`) is not one of them: it can be staged, but changing it clears that connection's key, which must be entered again (S-2.7, S-16.27), so a program holding the Gateway's key cannot send a saved provider key to an address of its choosing.
+**What it does.** Six settings can be changed only by editing the file by hand: `[server] bind`, `[server] api_key`, `[server] trust_loopback`, `[local] cache_dir` (which places the program's llama.cpp folder), `[local] llama_server_path` and `[hf] base_url`. A model's `env` table is also hand-edit only (S-11.24), since it can set the model server's own address and key. The models folder, `[local] model_storage_dir`, is not one of them: it is staged and applied like any other setting (S-2.23). Every program holding the key may stage edits, so otherwise any of them could open access without a key, make the Gateway run another program (a model server placed in a new folder), or send the Hugging Face token to another address. These settings show `changeable: false` (S-2.6); a staged edit that leaves them as they are on disk is accepted. Hand edits take effect at the next start. A provider connection's address (`[[endpoint]] base_url`) is not one of them: it can be staged, but changing it clears that connection's key, which must be entered again (S-2.7, S-16.27), so a program holding the Gateway's key cannot send a saved provider key to an address of its choosing. A connection's address on this computer or the home network (a local server such as Ollama) can only be written by hand (S-16.24).
 **Inputs.** `gateway.toml`.
 **Outputs.** None of its own.
 **Errors.** A staged edit that changes one: 422 `config_write_rejected` (S-2.7).
@@ -5763,11 +5763,11 @@ For the provider's own error answer, `message` is the provider's `error.message`
 
 ### S-16.24 The address check
 
-**Status:** built, tested with the fake server only
-**What it does.** Every endpoint address, in `gateway.toml` and from the endpoint routes (S-16.27), is checked: it must be a URL, start with `http://` or `https://`, and have a host, and the host must not be a cloud metadata service, which hands out the machine's own credentials: the names `metadata.google.internal`, `metadata.goog` and `metadata` (letter case and a trailing `.` ignored), any IPv4 link-local address (`169.254.0.0/16`, which holds `169.254.169.254`), `100.100.100.200`, any IPv6 link-local address (`fe80::/10`) and `fd00:ec2::254`. Addresses on this computer and the home network are allowed, for Ollama and LM Studio (`http://localhost:11434/v1`, `http://192.168.1.10:1234/v1`). (Looking the name up and pinning it: S-16.42.)
-**Inputs.** `base_url`.
+**Status:** planned, not yet built
+**What it does.** Every endpoint address, in `gateway.toml` and from the endpoint routes (S-16.27), is checked: it must be a URL, start with `http://` or `https://`, and have a host, and the host must not be a cloud metadata service, which hands out the machine's own credentials: the names `metadata.google.internal`, `metadata.goog` and `metadata` (letter case and a trailing `.` ignored), any IPv4 link-local address (`169.254.0.0/16`, which holds `169.254.169.254`), `100.100.100.200`, any IPv6 link-local address (`fe80::/10`) and `fd00:ec2::254`. Addresses on this computer and the home network (local servers such as Ollama and LM Studio: `http://localhost:11434/v1`, `http://192.168.1.10:1234/v1`) are allowed only when written in `gateway.toml` by hand (the owner's decision). An address from a route or a staged edit (S-2.7, S-16.26 to S-16.28, S-16.36) that is on this computer or the home network is refused, unless it is the connection's address already in the file, left unchanged. (Looking the name up and pinning it: S-16.42.)
+**Inputs.** `base_url`; where it came from (the file, or a route or staged edit).
 **Outputs.** The address accepted, or refused.
-**Errors.** `endpoint "<id>".base_url: <value> is not a URL`; `... must start with http:// or https://`; `... has no host`; `... points at a cloud metadata address, which is not allowed`. In `gateway.toml` these are problems of S-2.4; from a route, 400 `malformed_request` with the same reason.
+**Errors.** `endpoint "<id>".base_url: <value> is not a URL`; `... must start with http:// or https://`; `... has no host`; `... points at a cloud metadata address, which is not allowed`; from a route or staged edit only, `... is on this computer or the home network: such an address can only be written in gateway.toml by hand`. In `gateway.toml` the first four are problems of S-2.4; from a route, 400 `malformed_request` with the same reason; in a staged edit through the configuration routes, 422 `config_write_rejected` (S-2.7).
 **Related.** S-2.4, S-16.1, S-16.27, S-16.42.
 
 ### S-16.25 The built-in list of providers
@@ -5953,10 +5953,10 @@ The same filling is used for models named on `POST /admin/endpoints/{id}` (S-16.
 ### S-16.42 Address safety
 
 **Status:** planned, not yet built
-**What it does.** A provider address cannot be used to reach this computer or the home network behind it: the Gateway looks the address's name up once, checks that what it finds is a public address, and then connects only to that checked address, so the name cannot be pointed somewhere else after the check.
-**Inputs.** `base_url`.
+**What it does.** A provider address that came from a route or a staged edit cannot be used to reach this computer or the home network behind it: the Gateway looks the address's name up once, checks that what it finds is a public address, and then connects only to that checked address, so the name cannot be pointed somewhere else after the check. Local servers written in `gateway.toml` by hand stay allowed (the owner's decision, S-16.24): for those, the name is still looked up once and only that address is used, but it may be on this computer or the home network.
+**Inputs.** `base_url`; where it came from.
 **Outputs.** Connections only to the checked address.
-**Errors.** An address that is not public: refused, with the reason.
+**Errors.** An address from a route or staged edit that is not public: refused, with the reason.
 **Related.** S-16.24.
 
 ### S-16.43 Readable provider errors
