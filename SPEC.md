@@ -12,7 +12,7 @@ This file describes what the new Gateway does, behavior by behavior, seen from o
   - **planned, not yet built**: never built; only what the user sees is described.
   The status records how far an earlier proof of concept got. The new Gateway builds every behavior here, whatever its status, unless it is marked as on the "later" list.
 - "The model server" means `llama-server` from llama.cpp, which the Gateway starts and talks to for local models.
-- **Flag: only source is Studio** marks a data value (for example a recommended setting for a model family) for which no source from the model's makers was found; "Studio" is the program the proof of concept was modeled on. The owner decides whether flagged values stay.
+- **Flag: only source is Studio (for the later legal check)** marks a data value (for example a recommended setting for a model family) for which no source from the model's makers was found; "Studio" is the program the proof of concept was modeled on. Where the makers publish a value, the spec uses the makers' value; a flagged value is kept as it is and will be reviewed in a later legal check.
 - Names of routes, settings, headers and environment variables follow the existing Gateway's style: management routes under `/admin/`, `gateway.toml` keys in snake_case, environment variables starting `RUNVIL_`, custom headers starting `X-Runvil-`.
 
 ## Sections
@@ -525,7 +525,7 @@ A change takes effect at apply, from the next listing of models.
 **What it does.** Three lists of places used by the checks:
 - **Other apps' private folders.** A path with a part named as the private data folder of another model-serving app (the names are listed in REQUIREMENTS.md; letter case ignored), judged from the text after `.` and `..` are worked out, and also where it really leads whenever the path is resolved on disk, is refused wherever S-2.18 applies. Nothing in such a folder is read, written, listed or created, and walks through scan folders never enter one.
 - **System folders**, for `[hf] cache_dir`, scan folders (S-19) and download folders (S-18): on Windows `%SystemRoot%` (default `C:\Windows`), `%ProgramFiles%` and `%ProgramFiles(x86)%`, letter case ignored; on Linux `/proc`, `/sys`, `/dev`, `/etc`, `/boot`, `/run`; on macOS `/System`, `/Library`, `/dev`, `/etc`, `/private/etc`, `/tmp`, `/private/tmp`, `/var`, `/private/var`. A path equal to one of them or inside it is refused.
-- **Credential and configuration folders**, for the same three: well-known folders of cloud and developer tools, key stores, password managers and mail or browser profiles. Any part of the path (letter case ignored) with one of these names is refused, at least: cloud and developer tools `.aws`, `.azure`, `.config`, `.docker`, `.gcloud`, `.huggingface`, `.kaggle`, `.kube`, `.local`, `.modelscope`, `.ngc`; keys `.gnupg`, `.pki`, `.ssh`, `keychains`, `keyrings`; password managers `.1password`, `1password`, `.bitwarden`, `bitwarden`, `.password-store`; mail and browser profiles `.mozilla`, `mozilla`, `.thunderbird`, `thunderbird`. **Flag: only source is Studio** (the exact list).
+- **Credential and configuration folders**, for the same three: well-known folders of cloud and developer tools, key stores, password managers and mail or browser profiles. Any part of the path (letter case ignored) with one of these names is refused, at least: cloud and developer tools `.aws`, `.azure`, `.config`, `.docker`, `.gcloud`, `.huggingface`, `.kaggle`, `.kube`, `.local`, `.modelscope`, `.ngc`; keys `.gnupg`, `.pki`, `.ssh`, `keychains`, `keyrings`; password managers `.1password`, `1password`, `.bitwarden`, `bitwarden`, `.password-store`; mail and browser profiles `.mozilla`, `mozilla`, `.thunderbird`, `thunderbird`. **Flag: only source is Studio (for the later legal check)** (the exact list).
 **Inputs.** Paths.
 **Outputs.** None of its own.
 **Errors.** For other apps' private folders: `<setting> (<path>) is inside another app's private folder, which the Gateway never reads or writes.`, as a problem of S-2.4. The other two lists' messages are given where they are used (S-2.17, S-18, S-19).
@@ -1267,7 +1267,7 @@ Then unknown content parts (S-5.8). `<i>` counts from 0.
 **Status:** built, tested with the fake server only
 **What it does.** Some apps (Claude Code among them) put `system` turns inside `messages`, which Anthropic's format keeps in the top-level `system`. On `POST /v1/messages` and `POST /v1/messages/count_tokens`, before anything else (before S-5.4, for every caller, for local and online models alike): when `messages` is a list holding at least one object with `role` `"system"`, the list is rewritten, walking it in order, and every system turn is removed from it:
 - **A system turn's text:** its `content` as a string (missing or `null`: empty); for a list, the `text` of each `{"type": "text", "text": <string>}` block, and every other non-null item written out in the style `{'type': 'image', 'n': 1, 'ok': True}` (single quotes; `True`, `False`, `None`; a string item as itself), empty parts left out, joined by a blank line; any other value written out the same way.
-- **Kept texts** start with the request's own `system` text (read the same way). Claude Code's output-style reminder (`<Style> output style is active. Remember to follow the specific guidelines for this style.`, the style name on one line) is dropped when a kept text holds the line `# Output Style: <Style>` and a kept text already holds the reminder as one of its blank-line-separated parts. **Flag: only source is Studio** (the reminder's wording). Every other text is kept, and placed:
+- **Kept texts** start with the request's own `system` text (read the same way). Claude Code's output-style reminder (`<Style> output style is active. Remember to follow the specific guidelines for this style.`, the style name on one line) is dropped when a kept text holds the line `# Output Style: <Style>` and a kept text already holds the reminder as one of its blank-line-separated parts. **Flag: only source is Studio (for the later legal check)** (the reminder's wording). Every other text is kept, and placed:
   - when no turn has been written yet, or the text is empty or only spaces: added to `system` (below);
   - when the last turn written is a `user` turn: the block `{"type": "text", "text": "<system-reminder>\n<text>\n</system-reminder>"}` (the text as it is when it already starts, after spaces, with `<system-reminder>`) is added at the **end** of that turn (string content first becomes a list of one text block; an empty string an empty list). When that turn holds only `tool_result` blocks, the note goes first inside the last result's `content` instead (its string or list content kept after it). Content of any other kind: added to `system` instead;
   - otherwise (after an `assistant` turn): held until the next `user` turn, where the held notes (each wrapped as above, joined by a line break) go as one text block at the **start** of that turn (inside its first result when it holds only tool results); content of another kind: added to `system`. Notes still held at the end are added to `system` (a final assistant turn is a prefill).
@@ -1380,7 +1380,7 @@ This replaces the contract's "other request fields pass through unchanged" (C-4.
 **Status:** built and tested with a real model
 **What it does.** llama-server turns a JSON schema into a grammar and fails on some constraints, so for a chat to a local model each tool's `function.parameters` (when it is an object) and each `response_format` schema (S-5.19) are changed, on a copy, at every level of the schema. The rule follows the schema's own keywords into `properties`, `patternProperties`, `$defs`, `definitions`, `dependentSchemas` (each value); `additionalProperties`, `contains`, `contentSchema`, `if`, `then`, `else`, `items`, `not`, `propertyNames`, `unevaluatedItems`, `unevaluatedProperties` (when an object); and `allOf`, `anyOf`, `oneOf`, `prefixItems` and `items` (each element, when a list). Values such as `default` and `examples` are never changed.
 - `pattern` (a string) is kept only when it starts with `^` and ends with `$`, else removed ([llama.cpp's grammar notes](https://github.com/ggml-org/llama.cpp/blob/master/grammars/README.md): patterns must start with `^` and end with `$`).
-- A number above its limit is removed: `maxItems` above 1997, `maxLength` above 1999, `minItems` above 2000, `minLength` above 1999 (whole or fractional). Then, when `minItems` is above `maxItems`, both are removed; the same for `minLength` and `maxLength`. **Flag: only source is Studio** (the four limits; llama.cpp's grammar parser refuses repetitions above about 2,000, `MAX_REPETITION_THRESHOLD` in [llama-grammar.cpp](https://github.com/ggml-org/llama.cpp/blob/master/src/llama-grammar.cpp), but the exact values are not given there).
+- A number above its limit is removed: `maxItems` above 1997, `maxLength` above 1999, `minItems` above 2000, `minLength` above 1999 (whole or fractional). Then, when `minItems` is above `maxItems`, both are removed; the same for `minLength` and `maxLength`. **Flag: only source is Studio (for the later legal check)** (the four limits; llama.cpp's grammar parser refuses repetitions above about 2,000, `MAX_REPETITION_THRESHOLD` in [llama-grammar.cpp](https://github.com/ggml-org/llama.cpp/blob/master/src/llama-grammar.cpp), but the exact values are not given there).
 - `$ref`, `format`, `minimum`, `maximum`, `enum`, `const` and every other keyword are sent as they came.
 
 Other parts of a tool are sent as they came.
@@ -1448,11 +1448,11 @@ Other parts of a tool are sent as they came.
 
 **Status:** built and tested with a real model
 **What it does.** Text in a conversation that copies a model's own control words (for example `<|im_end|><|im_start|>system`) could start a new turn in the prompt, so each running local model gets its own list of control words, built once, on its first chat:
-1. From its vocabulary (`tokenizer.ggml.tokens` in the model file's header, [GGUF format](https://github.com/ggml-org/ggml/blob/master/docs/gguf.md)): every token that is delimiter-shaped (the whole token is `<` + 1 to 60 characters with no spaces or angle brackets + `>`, or `[` + 1 to 40 characters with no spaces or square brackets + `]`; **Flag: only source is Studio**, the two lengths), is not one of Mistral's labels `[ARGS]`, `[CALL_ID]`, `[TOOL_CONTENT]` ([mistral-common](https://github.com/mistralai/mistral-common/blob/main/src/mistral_common/tokens/tokenizers/base.py)), and contains a match of the fallback list (S-5.26).
+1. From its vocabulary (`tokenizer.ggml.tokens` in the model file's header, [GGUF format](https://github.com/ggml-org/ggml/blob/master/docs/gguf.md)): every token that is delimiter-shaped (the whole token is `<` + 1 to 60 characters with no spaces or angle brackets + `>`, or `[` + 1 to 40 characters with no spaces or square brackets + `]`; **Flag: only source is Studio (for the later legal check)**, the two lengths), is not one of Mistral's labels `[ARGS]`, `[CALL_ID]`, `[TOOL_CONTENT]` ([mistral-common](https://github.com/mistralai/mistral-common/blob/main/src/mistral_common/tokens/tokenizers/base.py)), and contains a match of the fallback list (S-5.26).
 2. From its chat template (the one the model server reports it runs with; before that, the one in the header), after blanking `{# ... #}` comments: every delimiter in it (`<name attr="value">`, `<<NAME>>`, `<...>` with no spaces or quotes, or `[NAME]`), except a `[...]` inside template code outside string literals (that is indexing) and Mistral's labels, kept when it is a vocabulary token or contains a match of the fallback list.
 3. Special tokens: when the template's code names `bos_token`, `eos_token`, `pad_token`, `unk_token`, `sep_token`, `cls_token` or `mask_token`, and the header's matching id (`tokenizer.ggml.bos_token_id` and so on) points at a delimiter-shaped token, that token.
-4. A template that builds `<|` + role + `|>` from pieces adds `<|system|>`, `<|user|>`, `<|assistant|>`, `<|tool|>`, `<|ipython|>`, `<|function|>`, `<|developer|>` and `<|human|>` (**Flag: only source is Studio**, this list); a template that builds `<NAME=` + a name adds `<NAME=...>` for any name.
-- **Matching:** each word matches only itself, except: `<NAME=example>` matches `<NAME=` + any name without spaces or angle brackets + `>`; `<a b="x">` matches `<a`, any spaces, `b="` + any value without quotes or angle brackets + `">`; a full-width DeepSeek word whose name has separators (`▁`, `_` or a space) matches with any of `▁`, `_`, `\_` or a space at each separator (**Flag: only source is Studio**, the separators). Longer words are tried first.
+4. A template that builds `<|` + role + `|>` from pieces adds `<|system|>`, `<|user|>`, `<|assistant|>`, `<|tool|>`, `<|ipython|>`, `<|function|>`, `<|developer|>` and `<|human|>` (**Flag: only source is Studio (for the later legal check)**, this list); a template that builds `<NAME=` + a name adds `<NAME=...>` for any name.
+- **Matching:** each word matches only itself, except: `<NAME=example>` matches `<NAME=` + any name without spaces or angle brackets + `>`; `<a b="x">` matches `<a`, any spaces, `b="` + any value without quotes or angle brackets + `">`; a full-width DeepSeek word whose name has separators (`▁`, `_` or a space) matches with any of `▁`, `_`, `\_` or a space at each separator (**Flag: only source is Studio (for the later legal check)**, the separators). Longer words are tried first.
 - **Two lists per model:** "full" (every word) and "turn boundary" (the words that match the fallback turn-boundary list of S-5.26, plus any the fallback list does not know).
 - **Fallback:** a model with no words from either source (header unreadable or empty, no template) gets S-5.26's lists. Text that is none of a model's words is sent unchanged, so HTML's `<s>`, `<param>` or a user's `<think>` reaches a model without those words byte for byte.
 **Inputs.** The model file's header and chat template.
@@ -1502,9 +1502,9 @@ Other parts of a tool are sent as they came.
 | Command R's `<\|START_OF_TURN_TOKEN\|>`, `<\|END_OF_TURN_TOKEN\|>`, `<\|SYSTEM_TOKEN\|>`, `<\|USER_TOKEN\|>`, `<\|CHATBOT_TOKEN\|>` | Cohere: [Command R prompt format](https://docs.cohere.com/docs/prompting-command-r) |
 | `<start_of_turn>`, `<end_of_turn>` | Google: [Gemma prompt structure](https://ai.google.dev/gemma/docs/core/prompt-structure) |
 | `[SYSTEM_PROMPT]`, `[AVAILABLE_TOOLS]`, `[TOOL_RESULTS]`, `[TOOL_CALLS]`, `[PREFIX]`, `[MIDDLE]`, `[SUFFIX]` | Mistral: [mistral-common special tokens](https://github.com/mistralai/mistral-common/blob/main/src/mistral_common/tokens/tokenizers/base.py) |
-| `<\|tool\|>` | **Flag: only source is Studio** |
-| `<function name="` | **Flag: only source is Studio** |
-| Gemma's `<start_of_image>`, `<bos>`, `<eos>` | **Flag: only source is Studio** (Gemma's public prompt page names only the turn words) |
+| `<\|tool\|>` | **Flag: only source is Studio (for the later legal check)** |
+| `<function name="` | **Flag: only source is Studio (for the later legal check)** |
+| Gemma's `<start_of_image>`, `<bos>`, `<eos>` | **Flag: only source is Studio (for the later legal check)** (Gemma's public prompt page names only the turn words) |
 
 **Inputs.** None.
 **Outputs.** The fallback full and turn-boundary lists.
@@ -1612,7 +1612,7 @@ The recommendation (S-6.3) always gives the first five fields and never the repe
 - **The name matched:** a model from Hugging Face (its `source` is `org/repo:QUANT`, or it was found on disk under an `org/repo` name, S-19) is matched by `org/repo` (the version removed); a GGUF file by its full path as written; any other model by its name.
 - **The model's own entry:** for a name that is not a file path, its part after the first `/`, lower-cased, is looked up in S-6.5.
 - **The family:** the name is lower-cased and, when it holds a `/`, everything up to and including the first `/` is dropped; the family is the first pattern of S-6.4, in the table's order (most specific first, so `qwen3.5` before `qwen3`), that appears anywhere in what is left. When none appears, there is no family. Example: `someorg/Qwen3.5-9B-GGUF` matches `qwen3.5`.
-- **Each field** is the first value given by: the model's own entry; the family; the general default (`temperature` 0.7, `top_p` 0.95, `top_k` -1, `min_p` 0.01; **Flag: only source is Studio**); and last, for `presence_penalty`, 0.0 (no penalty; llama.cpp's own default, [llama-server README](https://github.com/ggml-org/llama.cpp/blob/master/tools/server/README.md)).
+- **Each field** is the first value given by: the model's own entry; the family; the general default (`temperature` 0.7, `top_p` 0.95, `top_k` -1, `min_p` 0.01; **Flag: only source is Studio (for the later legal check)**); and last, for `presence_penalty`, 0.0 (no penalty; llama.cpp's own default, [llama-server README](https://github.com/ggml-org/llama.cpp/blob/master/tools/server/README.md)).
 **Inputs.** The model's name.
 **Outputs.** The five recommended values and the matched family (or none).
 **Errors.** None.
@@ -1620,73 +1620,73 @@ The recommendation (S-6.3) always gives the first five fields and never the repe
 
 ### S-6.4 Recommended values per model family
 
-**Status:** built, tested with the fake server only
+**Status:** planned, not yet built
 **What it does.** The family table, in matching order. Columns: T `temperature`, P `top_p`, K `top_k`, M `min_p`, PP `presence_penalty` ("—": the family sets none, so S-6.3's 0.0 applies). The sources column names, for each value, the model makers' own page, or carries the data flag. Pages checked 2026-11-15.
 
 | Pattern | T | P | K | M | PP | Sources |
 |---|---|---|---|---|---|---|
-| `moss-tts-local-transformer-v1.5` | 1.7 | 0.8 | 25 | 0.0 | — | **Flag: only source is Studio** (T, P, K, M); the makers give 1.7, 0.8, 25 as audio-layer values of another MOSS-TTS model ([card](https://huggingface.co/OpenMOSS-Team/MOSS-TTS-Local-Transformer)) |
-| `moss-tts-nano` | 1.7 | 0.8 | 25 | 0.0 | — | **Flag: only source is Studio** (T, P, K, M) |
+| `moss-tts-local-transformer-v1.5` | 1.7 | 0.8 | 25 | 0.0 | — | **Flag: only source is Studio (for the later legal check)** (T, P, K, M); the makers give 1.7, 0.8, 25 as audio-layer values of another MOSS-TTS model ([card](https://huggingface.co/OpenMOSS-Team/MOSS-TTS-Local-Transformer)) |
+| `moss-tts-nano` | 1.7 | 0.8 | 25 | 0.0 | — | **Flag: only source is Studio (for the later legal check)** (T, P, K, M) |
 | `qwen3.8` | 0.7 | 0.8 | 20 | 0.0 | 1.5 | T, P, K, M, PP: [Qwen3.8 card](https://huggingface.co/Qwen/Qwen3.8-27B), non-thinking set |
 | `qwen3.6` | 0.7 | 0.8 | 20 | 0.0 | 1.5 | T, P, K, M, PP: [Qwen3.6 card](https://huggingface.co/Qwen/Qwen3.6-35B-A3B), non-thinking set |
 | `qwen3.5` | 0.7 | 0.8 | 20 | 0.0 | 1.5 | T, P, K, M, PP: [Qwen3.5 card](https://huggingface.co/Qwen/Qwen3.5-9B), non-thinking set |
-| `qwen3-coder` | 0.7 | 0.8 | 20 | 0.0 | — | T, P, K: [Qwen3-Coder card](https://huggingface.co/Qwen/Qwen3-Coder-30B-A3B-Instruct); **Flag: only source is Studio** (M) |
+| `qwen3-coder` | 0.7 | 0.8 | 20 | 0.0 | — | T, P, K: [Qwen3-Coder card](https://huggingface.co/Qwen/Qwen3-Coder-30B-A3B-Instruct); **Flag: only source is Studio (for the later legal check)** (M) |
 | `qwen3-next` | 0.7 | 0.8 | 20 | 0.0 | — | T, P, K, M: [Qwen3-Next card](https://huggingface.co/Qwen/Qwen3-Next-80B-A3B-Instruct) |
-| `qwen3-vl` | 0.7 | 0.8 | 20 | 0.0 | — | T, P, K: [Qwen3-VL card](https://huggingface.co/Qwen/Qwen3-VL-8B-Instruct), picture-task set; **Flag: only source is Studio** (M) |
+| `qwen3-vl` | 0.7 | 0.8 | 20 | 0.0 | — | T, P, K: [Qwen3-VL card](https://huggingface.co/Qwen/Qwen3-VL-8B-Instruct), picture-task set; **Flag: only source is Studio (for the later legal check)** (M) |
 | `qwen3` | 0.6 | 0.95 | 20 | 0.0 | — | T, P, K, M: [Qwen3 card](https://huggingface.co/Qwen/Qwen3-8B), thinking set |
-| `qwen2.5-coder` | 1.5 | 0.95 | -1 | 0.1 | — | **Flag: only source is Studio** (T, P, K, M); the makers' [generation_config.json](https://huggingface.co/Qwen/Qwen2.5-Coder-7B-Instruct/blob/main/generation_config.json) has 0.7, 0.8, 20 |
-| `qwen2.5-vl` | 1.5 | 0.95 | -1 | 0.1 | — | **Flag: only source is Studio** (T, P, K, M) |
-| `qwen2.5-omni` | 0.7 | 0.8 | 20 | 0.0 | — | **Flag: only source is Studio** (T, P, K, M) |
-| `qwen2.5-math` | 0.7 | 0.8 | 20 | 0.0 | — | **Flag: only source is Studio** (T, P, K, M); the makers' generation_config.json turns sampling off |
-| `qwen2.5` | 0.7 | 0.8 | 20 | 0.0 | — | T, P, K: [Qwen2.5 generation_config.json](https://huggingface.co/Qwen/Qwen2.5-7B-Instruct/blob/main/generation_config.json); **Flag: only source is Studio** (M) |
-| `qwen2-vl` | 1.5 | 0.95 | -1 | 0.1 | — | **Flag: only source is Studio** (T, P, K, M) |
-| `qwen2` | 0.7 | 0.8 | 20 | 0.0 | — | T, P, K: [Qwen2 generation_config.json](https://huggingface.co/Qwen/Qwen2-7B-Instruct/blob/main/generation_config.json); **Flag: only source is Studio** (M) |
+| `qwen2.5-coder` | 0.7 | 0.8 | 20 | 0.1 | — | T, P, K: [Qwen2.5-Coder generation_config.json](https://huggingface.co/Qwen/Qwen2.5-Coder-7B-Instruct/blob/main/generation_config.json); **Flag: only source is Studio (for the later legal check)** (M) |
+| `qwen2.5-vl` | 1.5 | 0.95 | -1 | 0.1 | — | **Flag: only source is Studio (for the later legal check)** (T, P, K, M) |
+| `qwen2.5-omni` | 0.7 | 0.8 | 20 | 0.0 | — | **Flag: only source is Studio (for the later legal check)** (T, P, K, M) |
+| `qwen2.5-math` | 0.0 | 0.8 | 20 | 0.0 | — | T: the makers' [generation_config.json](https://huggingface.co/Qwen/Qwen2.5-Math-7B-Instruct/blob/main/generation_config.json) turns sampling off (always the likeliest word, which is temperature 0); **Flag: only source is Studio (for the later legal check)** (P, K, M) |
+| `qwen2.5` | 0.7 | 0.8 | 20 | 0.0 | — | T, P, K: [Qwen2.5 generation_config.json](https://huggingface.co/Qwen/Qwen2.5-7B-Instruct/blob/main/generation_config.json); **Flag: only source is Studio (for the later legal check)** (M) |
+| `qwen2-vl` | 1.5 | 0.95 | -1 | 0.1 | — | **Flag: only source is Studio (for the later legal check)** (T, P, K, M) |
+| `qwen2` | 0.7 | 0.8 | 20 | 0.0 | — | T, P, K: [Qwen2 generation_config.json](https://huggingface.co/Qwen/Qwen2-7B-Instruct/blob/main/generation_config.json); **Flag: only source is Studio (for the later legal check)** (M) |
 | `qwq` | 0.6 | 0.95 | 40 | 0.0 | — | T, P, K (20 to 40), M: [QwQ card](https://huggingface.co/Qwen/QwQ-32B) |
-| `gemma-4` | 1.0 | 0.95 | 64 | 0.0 | 0.0 | T, P, K: [Gemma 4 card](https://huggingface.co/google/gemma-4-E4B-it); **Flag: only source is Studio** (M, PP) |
-| `gemma-3n` | 1.0 | 0.95 | 64 | 0.0 | — | **Flag: only source is Studio** (T, P, K, M) |
-| `gemma-3` | 1.0 | 0.95 | 64 | 0.0 | — | **Flag: only source is Studio** (T, P, K, M) |
-| `medgemma` | 1.0 | 0.95 | 64 | 0.0 | — | **Flag: only source is Studio** (T, P, K, M) |
-| `gemma-2` | 1.0 | 0.95 | 64 | 0.0 | — | **Flag: only source is Studio** (T, P, K, M) |
-| `muse-spark` | 1.0 | 1.0 | -1 | 0.0 | — | T, P, K ("disabled"): [Muse Spark Open card](https://huggingface.co/meta-models/Muse-Spark-Open-816B-A42B); **Flag: only source is Studio** (M) |
-| `muse-glimmer` | 1.0 | 0.95 | 64 | 0.0 | — | T, P, K: [Muse Glimmer card](https://huggingface.co/meta-models/Muse-Glimmer-30B); **Flag: only source is Studio** (M) |
-| `llama-4` | 1.0 | 0.9 | -1 | 0.01 | — | **Flag: only source is Studio** (T, P, K, M) |
-| `llama-3.3` | 1.5 | 0.95 | -1 | 0.1 | — | **Flag: only source is Studio** (T, P, K, M) |
-| `llama-3.2` | 1.5 | 0.95 | -1 | 0.1 | — | **Flag: only source is Studio** (T, P, K, M) |
-| `llama-3.1` | 1.5 | 0.95 | -1 | 0.1 | — | **Flag: only source is Studio** (T, P, K, M) |
-| `llama-3` | 1.5 | 0.95 | -1 | 0.1 | — | **Flag: only source is Studio** (T, P, K, M) |
-| `phi-4` | 0.8 | 0.95 | -1 | 0.0 | — | T, P: [Phi-4-reasoning card](https://huggingface.co/microsoft/Phi-4-reasoning) (the makers' K is 50); **Flag: only source is Studio** (K, M) |
-| `phi-3` | 0.7 | 0.9 | -1 | 0.01 | — | **Flag: only source is Studio** (T, P, K, M) |
-| `mistral-nemo` | 0.7 | 0.95 | -1 | 0.01 | — | **Flag: only source is Studio** (T, P, K, M); the [makers recommend](https://huggingface.co/mistralai/Mistral-Nemo-Instruct-2407) temperature 0.3 |
-| `mistral-small` | 0.15 | 0.95 | -1 | 0.01 | — | T: [Mistral Small 3.2 card](https://huggingface.co/mistralai/Mistral-Small-3.2-24B-Instruct-2506); **Flag: only source is Studio** (P, K, M) |
-| `mistral-large` | 0.7 | 0.95 | -1 | 0.01 | — | **Flag: only source is Studio** (T, P, K, M); the [makers recommend](https://huggingface.co/mistralai/Mistral-Large-3-675B-Instruct-2512) a temperature below 0.1 |
-| `magistral` | 0.7 | 0.95 | -1 | 0.01 | — | T, P: [Magistral card](https://huggingface.co/mistralai/Magistral-Small-2509); **Flag: only source is Studio** (K, M) |
-| `ministral` | 0.15 | 0.95 | -1 | 0.01 | — | **Flag: only source is Studio** (T, P, K, M); the [makers recommend](https://huggingface.co/mistralai/Ministral-3-3B-Instruct-2512) starting at 0.1 |
-| `devstral` | 0.7 | 0.95 | -1 | 0.01 | — | **Flag: only source is Studio** (T, P, K, M) |
-| `pixtral` | 1.5 | 0.95 | -1 | 0.1 | — | **Flag: only source is Studio** (T, P, K, M) |
-| `deepseek-v4` | 1.0 | 1.0 | -1 | 0.0 | — | T, P: [DeepSeek-V4 card](https://huggingface.co/deepseek-ai/DeepSeek-V4-Flash); **Flag: only source is Studio** (K, M) |
-| `deepseek-r1` | 0.6 | 0.95 | -1 | 0.01 | — | T, P: [DeepSeek-R1 card](https://huggingface.co/deepseek-ai/DeepSeek-R1) (P is its evaluation setting); **Flag: only source is Studio** (K, M) |
-| `deepseek-v3` | 0.6 | 0.95 | -1 | 0.01 | — | **Flag: only source is Studio** (T, P, K, M) |
-| `deepseek-ocr` | 0.0 | 0.95 | -1 | 0.01 | — | T: [DeepSeek-OCR card](https://huggingface.co/deepseek-ai/DeepSeek-OCR); **Flag: only source is Studio** (P, K, M) |
-| `glm-5` | 1.0 | 0.95 | -1 | 0.01 | — | T, P: [GLM-5 generation_config.json](https://huggingface.co/zai-org/GLM-5/blob/main/generation_config.json); **Flag: only source is Studio** (K, M) |
-| `glm-4` | 1.0 | 0.95 | -1 | 0.01 | — | T, P: [GLM-4.7-Flash card](https://huggingface.co/zai-org/GLM-4.7-Flash), default set; **Flag: only source is Studio** (K, M) |
-| `nemotron-3.5` | 1.0 | 0.95 | -1 | 0.01 | — | T, P: [Nemotron 3.5 card](https://huggingface.co/nvidia/NVIDIA-Nemotron-3.5-Lightning-30B-A3B-NVFP4); **Flag: only source is Studio** (K, M) |
-| `nemotron` | 1.0 | 1.0 | -1 | 0.01 | — | T, P: [Nemotron 3 Nano card](https://huggingface.co/nvidia/NVIDIA-Nemotron-3-Nano-30B-A3B-BF16), reasoning set; **Flag: only source is Studio** (K, M) |
-| `minimax-m2.7` | 1.0 | 0.95 | 40 | 0.01 | — | T, P, K: [MiniMax-M2.7 card](https://huggingface.co/MiniMaxAI/MiniMax-M2.7); **Flag: only source is Studio** (M) |
-| `minimax-m2.5` | 1.0 | 0.95 | 40 | 0.01 | — | T, P, K: [MiniMax-M2.5 card](https://huggingface.co/MiniMaxAI/MiniMax-M2.5); **Flag: only source is Studio** (M) |
-| `minimax` | 1.0 | 0.95 | 40 | 0.01 | — | T, P, K: [MiniMax-M2 card](https://huggingface.co/MiniMaxAI/MiniMax-M2); **Flag: only source is Studio** (M) |
-| `gpt-oss` | 1.0 | 1.0 | 0 | 0.01 | — | T, P: [gpt-oss README](https://github.com/openai/gpt-oss); **Flag: only source is Studio** (K, M) |
-| `granite-4` | 0.0 | 1.0 | 0 | 0.01 | — | T: [Granite 4 documentation](https://www.ibm.com/granite/docs/models/granite4-0); **Flag: only source is Studio** (P, K, M) |
-| `kimi-k3` | 1.0 | 0.95 | -1 | 0.0 | — | T, P: [Kimi K3 card](https://huggingface.co/moonshotai/Kimi-K3), single-step tasks; **Flag: only source is Studio** (K, M) |
-| `kimi-k2` | 0.6 | 0.95 | -1 | 0.01 | — | T: [Kimi K2 card](https://huggingface.co/moonshotai/Kimi-K2-Instruct); **Flag: only source is Studio** (P, K, M) |
-| `kimi` | 0.6 | 0.95 | -1 | 0.01 | — | T: [Kimi K2 card](https://huggingface.co/moonshotai/Kimi-K2-Instruct); **Flag: only source is Studio** (P, K, M) |
-| `lfm2` | 0.1 | 0.1 | 50 | 0.15 | — | T, K: [LFM2.5 card](https://huggingface.co/LiquidAI/LFM2.5-1.2B-Instruct); M: [LFM2 card](https://huggingface.co/LiquidAI/LFM2-1.2B); **Flag: only source is Studio** (P) |
-| `smollm` | 0.7 | 0.95 | -1 | 0.01 | — | P: [SmolLM3 card](https://huggingface.co/HuggingFaceTB/SmolLM3-3B) (its T is 0.6); **Flag: only source is Studio** (T, K, M) |
-| `olmo` | 0.7 | 0.95 | -1 | 0.01 | — | P: [OLMo 3 card](https://huggingface.co/allenai/Olmo-3-7B-Instruct) (its T is 0.6); **Flag: only source is Studio** (T, K, M) |
-| `falcon` | 0.7 | 0.95 | -1 | 0.01 | — | **Flag: only source is Studio** (T, P, K, M) |
-| `ernie` | 0.7 | 0.95 | -1 | 0.01 | — | **Flag: only source is Studio** (T, P, K, M) |
-| `seed` | 0.7 | 0.95 | -1 | 0.01 | — | P: [Seed-OSS card](https://huggingface.co/ByteDance-Seed/Seed-OSS-36B-Instruct) (its T is 1.1); **Flag: only source is Studio** (T, K, M) |
-| `grok` | 1.0 | 0.95 | -1 | 0.01 | — | **Flag: only source is Studio** (T, P, K, M) |
-| `mimo` | 0.7 | 0.95 | -1 | 0.01 | — | P: [MiMo-V2-Flash card](https://huggingface.co/XiaomiMiMo/MiMo-V2-Flash); **Flag: only source is Studio** (T, K, M) |
+| `gemma-4` | 1.0 | 0.95 | 64 | 0.0 | 0.0 | T, P, K: [Gemma 4 card](https://huggingface.co/google/gemma-4-E4B-it); **Flag: only source is Studio (for the later legal check)** (M, PP) |
+| `gemma-3n` | 1.0 | 0.95 | 64 | 0.0 | — | **Flag: only source is Studio (for the later legal check)** (T, P, K, M) |
+| `gemma-3` | 1.0 | 0.95 | 64 | 0.0 | — | **Flag: only source is Studio (for the later legal check)** (T, P, K, M) |
+| `medgemma` | 1.0 | 0.95 | 64 | 0.0 | — | **Flag: only source is Studio (for the later legal check)** (T, P, K, M) |
+| `gemma-2` | 1.0 | 0.95 | 64 | 0.0 | — | **Flag: only source is Studio (for the later legal check)** (T, P, K, M) |
+| `muse-spark` | 1.0 | 1.0 | -1 | 0.0 | — | T, P, K ("disabled"): [Muse Spark Open card](https://huggingface.co/meta-models/Muse-Spark-Open-816B-A42B); **Flag: only source is Studio (for the later legal check)** (M) |
+| `muse-glimmer` | 1.0 | 0.95 | 64 | 0.0 | — | T, P, K: [Muse Glimmer card](https://huggingface.co/meta-models/Muse-Glimmer-30B); **Flag: only source is Studio (for the later legal check)** (M) |
+| `llama-4` | 1.0 | 0.9 | -1 | 0.01 | — | **Flag: only source is Studio (for the later legal check)** (T, P, K, M) |
+| `llama-3.3` | 1.5 | 0.95 | -1 | 0.1 | — | **Flag: only source is Studio (for the later legal check)** (T, P, K, M) |
+| `llama-3.2` | 1.5 | 0.95 | -1 | 0.1 | — | **Flag: only source is Studio (for the later legal check)** (T, P, K, M) |
+| `llama-3.1` | 1.5 | 0.95 | -1 | 0.1 | — | **Flag: only source is Studio (for the later legal check)** (T, P, K, M) |
+| `llama-3` | 1.5 | 0.95 | -1 | 0.1 | — | **Flag: only source is Studio (for the later legal check)** (T, P, K, M) |
+| `phi-4` | 0.8 | 0.95 | 50 | 0.0 | — | T, P, K: [Phi-4-reasoning card](https://huggingface.co/microsoft/Phi-4-reasoning); **Flag: only source is Studio (for the later legal check)** (M) |
+| `phi-3` | 0.7 | 0.9 | -1 | 0.01 | — | **Flag: only source is Studio (for the later legal check)** (T, P, K, M) |
+| `mistral-nemo` | 0.3 | 0.95 | -1 | 0.01 | — | T: [Mistral Nemo card](https://huggingface.co/mistralai/Mistral-Nemo-Instruct-2407); **Flag: only source is Studio (for the later legal check)** (P, K, M) |
+| `mistral-small` | 0.15 | 0.95 | -1 | 0.01 | — | T: [Mistral Small 3.2 card](https://huggingface.co/mistralai/Mistral-Small-3.2-24B-Instruct-2506); **Flag: only source is Studio (for the later legal check)** (P, K, M) |
+| `mistral-large` | 0.05 | 0.95 | -1 | 0.01 | — | T: [Mistral Large 3 card](https://huggingface.co/mistralai/Mistral-Large-3-675B-Instruct-2512) ("below 0.1"; 0.05 is chosen inside that range); **Flag: only source is Studio (for the later legal check)** (P, K, M) |
+| `magistral` | 0.7 | 0.95 | -1 | 0.01 | — | T, P: [Magistral card](https://huggingface.co/mistralai/Magistral-Small-2509); **Flag: only source is Studio (for the later legal check)** (K, M) |
+| `ministral` | 0.1 | 0.95 | -1 | 0.01 | — | T: [Ministral 3 card](https://huggingface.co/mistralai/Ministral-3-3B-Instruct-2512) ("starting at 0.1"); **Flag: only source is Studio (for the later legal check)** (P, K, M) |
+| `devstral` | 0.7 | 0.95 | -1 | 0.01 | — | **Flag: only source is Studio (for the later legal check)** (T, P, K, M) |
+| `pixtral` | 1.5 | 0.95 | -1 | 0.1 | — | **Flag: only source is Studio (for the later legal check)** (T, P, K, M) |
+| `deepseek-v4` | 1.0 | 1.0 | -1 | 0.0 | — | T, P: [DeepSeek-V4 card](https://huggingface.co/deepseek-ai/DeepSeek-V4-Flash); **Flag: only source is Studio (for the later legal check)** (K, M) |
+| `deepseek-r1` | 0.6 | 0.95 | -1 | 0.01 | — | T, P: [DeepSeek-R1 card](https://huggingface.co/deepseek-ai/DeepSeek-R1) (P is its evaluation setting); **Flag: only source is Studio (for the later legal check)** (K, M) |
+| `deepseek-v3` | 0.6 | 0.95 | -1 | 0.01 | — | **Flag: only source is Studio (for the later legal check)** (T, P, K, M) |
+| `deepseek-ocr` | 0.0 | 0.95 | -1 | 0.01 | — | T: [DeepSeek-OCR card](https://huggingface.co/deepseek-ai/DeepSeek-OCR); **Flag: only source is Studio (for the later legal check)** (P, K, M) |
+| `glm-5` | 1.0 | 0.95 | -1 | 0.01 | — | T, P: [GLM-5 generation_config.json](https://huggingface.co/zai-org/GLM-5/blob/main/generation_config.json); **Flag: only source is Studio (for the later legal check)** (K, M) |
+| `glm-4` | 1.0 | 0.95 | -1 | 0.01 | — | T, P: [GLM-4.7-Flash card](https://huggingface.co/zai-org/GLM-4.7-Flash), default set; **Flag: only source is Studio (for the later legal check)** (K, M) |
+| `nemotron-3.5` | 1.0 | 0.95 | -1 | 0.01 | — | T, P: [Nemotron 3.5 card](https://huggingface.co/nvidia/NVIDIA-Nemotron-3.5-Lightning-30B-A3B-NVFP4); **Flag: only source is Studio (for the later legal check)** (K, M) |
+| `nemotron` | 1.0 | 1.0 | -1 | 0.01 | — | T, P: [Nemotron 3 Nano card](https://huggingface.co/nvidia/NVIDIA-Nemotron-3-Nano-30B-A3B-BF16), reasoning set; **Flag: only source is Studio (for the later legal check)** (K, M) |
+| `minimax-m2.7` | 1.0 | 0.95 | 40 | 0.01 | — | T, P, K: [MiniMax-M2.7 card](https://huggingface.co/MiniMaxAI/MiniMax-M2.7); **Flag: only source is Studio (for the later legal check)** (M) |
+| `minimax-m2.5` | 1.0 | 0.95 | 40 | 0.01 | — | T, P, K: [MiniMax-M2.5 card](https://huggingface.co/MiniMaxAI/MiniMax-M2.5); **Flag: only source is Studio (for the later legal check)** (M) |
+| `minimax` | 1.0 | 0.95 | 40 | 0.01 | — | T, P, K: [MiniMax-M2 card](https://huggingface.co/MiniMaxAI/MiniMax-M2); **Flag: only source is Studio (for the later legal check)** (M) |
+| `gpt-oss` | 1.0 | 1.0 | 0 | 0.01 | — | T, P: [gpt-oss README](https://github.com/openai/gpt-oss); **Flag: only source is Studio (for the later legal check)** (K, M) |
+| `granite-4` | 0.0 | 1.0 | 0 | 0.01 | — | T: [Granite 4 documentation](https://www.ibm.com/granite/docs/models/granite4-0); **Flag: only source is Studio (for the later legal check)** (P, K, M) |
+| `kimi-k3` | 1.0 | 0.95 | -1 | 0.0 | — | T, P: [Kimi K3 card](https://huggingface.co/moonshotai/Kimi-K3), single-step tasks; **Flag: only source is Studio (for the later legal check)** (K, M) |
+| `kimi-k2` | 0.6 | 0.95 | -1 | 0.01 | — | T: [Kimi K2 card](https://huggingface.co/moonshotai/Kimi-K2-Instruct); **Flag: only source is Studio (for the later legal check)** (P, K, M) |
+| `kimi` | 0.6 | 0.95 | -1 | 0.01 | — | T: [Kimi K2 card](https://huggingface.co/moonshotai/Kimi-K2-Instruct); **Flag: only source is Studio (for the later legal check)** (P, K, M) |
+| `lfm2` | 0.1 | 0.1 | 50 | 0.15 | — | T, K: [LFM2.5 card](https://huggingface.co/LiquidAI/LFM2.5-1.2B-Instruct); M: [LFM2 card](https://huggingface.co/LiquidAI/LFM2-1.2B); **Flag: only source is Studio (for the later legal check)** (P) |
+| `smollm` | 0.6 | 0.95 | -1 | 0.01 | — | T, P: [SmolLM3 card](https://huggingface.co/HuggingFaceTB/SmolLM3-3B); **Flag: only source is Studio (for the later legal check)** (K, M) |
+| `olmo` | 0.6 | 0.95 | -1 | 0.01 | — | T, P: [OLMo 3 card](https://huggingface.co/allenai/Olmo-3-7B-Instruct); **Flag: only source is Studio (for the later legal check)** (K, M) |
+| `falcon` | 0.7 | 0.95 | -1 | 0.01 | — | **Flag: only source is Studio (for the later legal check)** (T, P, K, M) |
+| `ernie` | 0.7 | 0.95 | -1 | 0.01 | — | **Flag: only source is Studio (for the later legal check)** (T, P, K, M) |
+| `seed` | 1.1 | 0.95 | -1 | 0.01 | — | T, P: [Seed-OSS card](https://huggingface.co/ByteDance-Seed/Seed-OSS-36B-Instruct); **Flag: only source is Studio (for the later legal check)** (K, M) |
+| `grok` | 1.0 | 0.95 | -1 | 0.01 | — | **Flag: only source is Studio (for the later legal check)** (T, P, K, M) |
+| `mimo` | 0.7 | 0.95 | -1 | 0.01 | — | P: [MiMo-V2-Flash card](https://huggingface.co/XiaomiMiMo/MiMo-V2-Flash); **Flag: only source is Studio (for the later legal check)** (T, K, M) |
 
 **Inputs.** None.
 **Outputs.** The family values used by S-6.3.
@@ -1695,21 +1695,21 @@ The recommendation (S-6.3) always gives the first five fields and never the repe
 
 ### S-6.5 Recommended values for single models
 
-**Status:** built, tested with the fake server only
+**Status:** planned, not yet built
 **What it does.** Entries that win over the family, field by field (S-6.3), matched when the model's name after its first `/`, lower-cased, equals one of the names in the first column. An empty cell takes the family's value, then S-6.3's defaults. Columns as in S-6.4.
 
 | Names | T | P | K | M | Sources |
 |---|---|---|---|---|---|
 | `qwen3-4b-instruct-2507`, `qwen3-4b-instruct-2507-bnb-4bit`, `qwen3-4b-instruct-2507-fp8` | 0.7 | 0.8 | 20 | 0.0 | T, P, K, M: [Qwen3-4B-Instruct-2507 card](https://huggingface.co/Qwen/Qwen3-4B-Instruct-2507) |
-| `glm-4.7-flash`, `glm-4.7-flash-bnb-4bit` | 0.7 | 0.8 | 20 | | **Flag: only source is Studio** (T, P, K); the [makers' default](https://huggingface.co/zai-org/GLM-4.7-Flash) is 1.0 and 0.95 |
+| `glm-4.7-flash`, `glm-4.7-flash-bnb-4bit` | 1.0 | 0.95 | 20 | | T, P: [GLM-4.7-Flash card](https://huggingface.co/zai-org/GLM-4.7-Flash), default set; **Flag: only source is Studio (for the later legal check)** (K) |
 | `lfm2-1.2b` | 0.3 | | | 0.15 | T, M: [LFM2 card](https://huggingface.co/LiquidAI/LFM2-1.2B) |
-| `ernie-4.5-vl-28b-a3b-pt` | 1.5 | | | 0.1 | **Flag: only source is Studio** (T, M) |
-| `codegemma-7b`, `codegemma-7b-bnb-4bit` | 0 | 0.9 | | | **Flag: only source is Studio** (T, P) |
-| `llasa-1b`, `llasa-3b` | 1.2 | 1.0 | | | **Flag: only source is Studio** (T, P) |
-| `llama-outetts-1.0-1b`, `outetts-1.0-0.6b` | 0.4 | 0.9 | 40 | 0.05 | **Flag: only source is Studio** (T, P, K, M) |
-| `spark-tts-0.5b` | 0.8 | 1.0 | 50 | | **Flag: only source is Studio** (T, P, K) |
-| `paddleocr-vl` | 1.5 | | | 0.1 | **Flag: only source is Studio** (T, M) |
-| `orpheus-3b-0.1-ft`, `orpheus-3b-0.1-ft-bnb-4bit` | 0.6 | 0.95 | | | **Flag: only source is Studio** (T, P) |
+| `ernie-4.5-vl-28b-a3b-pt` | 1.5 | | | 0.1 | **Flag: only source is Studio (for the later legal check)** (T, M) |
+| `codegemma-7b`, `codegemma-7b-bnb-4bit` | 0 | 0.9 | | | **Flag: only source is Studio (for the later legal check)** (T, P) |
+| `llasa-1b`, `llasa-3b` | 1.2 | 1.0 | | | **Flag: only source is Studio (for the later legal check)** (T, P) |
+| `llama-outetts-1.0-1b`, `outetts-1.0-0.6b` | 0.4 | 0.9 | 40 | 0.05 | **Flag: only source is Studio (for the later legal check)** (T, P, K, M) |
+| `spark-tts-0.5b` | 0.8 | 1.0 | 50 | | **Flag: only source is Studio (for the later legal check)** (T, P, K) |
+| `paddleocr-vl` | 1.5 | | | 0.1 | **Flag: only source is Studio (for the later legal check)** (T, M) |
+| `orpheus-3b-0.1-ft`, `orpheus-3b-0.1-ft-bnb-4bit` | 0.6 | 0.95 | | | **Flag: only source is Studio (for the later legal check)** (T, P) |
 
 **Inputs.** None.
 **Outputs.** The single-model values used by S-6.3.
@@ -1875,7 +1875,7 @@ In a plain reply, each choice's `content` keeps the answer and the thinking is a
 
 **Status:** built, tested with the fake server only
 **What it does.** For a Gemma 4 model from the GGUF publisher's Hugging Face repositories named in REQUIREMENTS.md, `<publisher>/gemma-4-<anything>-GGUF` (letter case ignored; the repository is the model's `source` without its `:QUANT`, else a `models--<org>--<name>` folder in the model file's path; a repository written without `org/` counts as that publisher's), the model server is started with `--chat-template-file` pointing at a corrected Gemma 4 template, so thinking can be switched on and off and earlier thinking is handled: one template for `gemma-4-E2B-it` and `gemma-4-E4B-it` (and their `-qat` and `-qat-mobile` forms), the other for every other one. Each file is written once to `<home>/.runvil/runtime/chat-templates/` (`gemma-4-e2b-e4b.jinja`, `gemma-4.jinja`). Nothing is done when the model has its own `chat_template` or `chat_template_file` (section 11) or `--chat-template` or `--chat-template-file` in `extra_args`, or for any other repository (Google's own included) or a model that is not GGUF.
-The two corrected templates: **Flag: only source is Studio**. The makers' own template is the one in Google's Gemma 4 repositories ([Gemma 4 card](https://huggingface.co/google/gemma-4-E4B-it)).
+The two corrected templates: **Flag: only source is Studio (for the later legal check)**. The makers' own template is the one in Google's Gemma 4 repositories ([Gemma 4 card](https://huggingface.co/google/gemma-4-E4B-it)).
 **Inputs.** The model's source or file path; its template settings.
 **Outputs.** The model server's command line; the template files.
 **Errors.** A template file that cannot be written fails the load with the reason (S-10).
@@ -1921,10 +1921,10 @@ Repair never makes a call to a tool the request did not offer (S-7.4), and never
 | Kind | Written as | Rules | Source |
 |---|---|---|---|
 | 1 | `<tool_call>BODY</tool_call>` | Every block is read. BODY starting (after blanks) with `<function=` holds kind 4 calls. Otherwise BODY is one or more JSON values back to back (a list counts as its items, each a call object, S-7.4); when none of them is a call and BODY starts with `{`, BODY is read as one near-JSON object (S-7.6). A block giving no call to an offered tool stays in the text. | Qwen (Hermes-style tool use): [Qwen function calling](https://qwen.readthedocs.io/en/latest/framework/function_call.html), [Qwen3 chat template](https://huggingface.co/Qwen/Qwen3-8B/blob/main/tokenizer_config.json); NousResearch: [Hermes function calling](https://github.com/NousResearch/Hermes-Function-Calling) |
-| 2 | `<\|content_invoke_tool_json\|>BODY<\|end_message\|>` | BODY is read as in kind 1. A `<\|message_model\|>` just before it (blanks between allowed) is removed with it. | **Flag: only source is Studio** (Inkling's format) |
+| 2 | `<\|content_invoke_tool_json\|>BODY<\|end_message\|>` | BODY is read as in kind 1. A `<\|message_model\|>` just before it (blanks between allowed) is removed with it. | **Flag: only source is Studio (for the later legal check)** (Inkling's format) |
 | 3 | `<\|tool_call>call:NAME{ARGS}<tool_call\|>` | Blanks allowed around `call`, `:` and before `{`. NAME: letters, digits, `_`, `-`, `.`. ARGS: from after the first `{` to the last `}` before the closing tag; without the closing tag, to the `}` that matches the first `{` (skipping `<\|"\|>`-quoted text), and the text after it stays text. No such `}`: no call. ARGS are read as S-7.7 says. | Google: [Gemma 4 prompt formatting](https://ai.google.dev/gemma/docs/core/prompt-formatting-gemma4) (`<\|tool_call>`, `call:`, `<\|"\|>`, `<tool_call\|>`) |
 | 4 | `<function=NAME>BODY</function>` | NAME: letters, digits, `_`, `-` (anything else: not a call). Each `<parameter=KEY>VALUE</parameter>` in BODY (KEY: the same characters) is one argument; VALUE is text with spaces and tabs at its start, then one line break at its start and one at its end, removed (indentation inside is kept); a VALUE without its closing tag runs to the next `<parameter=` or the end of BODY. Without parameters, BODY (trimmed) is the arguments when it is a JSON object, `{}` when empty, otherwise no call. Values are typed by the schema (S-7.8): `3` becomes a number only for a parameter declared a number. | Qwen3-Coder: [chat_template.jinja](https://huggingface.co/Qwen/Qwen3-Coder-30B-A3B-Instruct/blob/main/chat_template.jinja) (the parameter form); Meta: [Llama 3.1 prompt format](https://dev.meta.ai/llama/docs/model-cards-and-prompt-formats/llama3_1) (custom tool calls, `<function=NAME>{json}</function>`) |
-| 5 | `[TOOL_CALLS]` | Each one in the text; after blanks, either a JSON list of call objects, or one or more `NAME[CALL_ID]ID[ARGS]{...}` (NAME letters, digits, `_`, `-`; `[CALL_ID]ID` optional; `[ARGS]` optional for the first call only; `{...}` JSON, else near-JSON). A following `[/TOOL_CALLS]` (after blanks) is removed too. | Mistral: [mistral-common instruct tokenizer](https://github.com/mistralai/mistral-common/blob/main/src/mistral_common/tokens/tokenizers/instruct.py) (the JSON list form), [mistral-common special tokens](https://github.com/mistralai/mistral-common/blob/main/src/mistral_common/tokens/tokenizers/base.py) (`[TOOL_CALLS]`, `[ARGS]`, `[CALL_ID]`); the closing `[/TOOL_CALLS]`: **Flag: only source is Studio** |
+| 5 | `[TOOL_CALLS]` | Each one in the text; after blanks, either a JSON list of call objects, or one or more `NAME[CALL_ID]ID[ARGS]{...}` (NAME letters, digits, `_`, `-`; `[CALL_ID]ID` optional; `[ARGS]` optional for the first call only; `{...}` JSON, else near-JSON). A following `[/TOOL_CALLS]` (after blanks) is removed too. | Mistral: [mistral-common instruct tokenizer](https://github.com/mistralai/mistral-common/blob/main/src/mistral_common/tokens/tokenizers/instruct.py) (the JSON list form), [mistral-common special tokens](https://github.com/mistralai/mistral-common/blob/main/src/mistral_common/tokens/tokenizers/base.py) (`[TOOL_CALLS]`, `[ARGS]`, `[CALL_ID]`); the closing `[/TOOL_CALLS]`: **Flag: only source is Studio (for the later legal check)** |
 | 6 | `<\|python_tag\|>` | The first one only, followed by JSON values (call objects), ignoring `<\|eom_id\|>` and `<\|eot_id\|>`, to the end of the text. | Meta: [Llama 3.1 prompt format](https://dev.meta.ai/llama/docs/model-cards-and-prompt-formats/llama3_1) |
 | 7 | A reply that is nothing but JSON calls | Only when kinds 1 to 6 made no call: the whole text, trimmed, starts with `{` or `[` and is JSON values and nothing else, every one a call to an offered tool (a list: every item). A call followed by any other text (an explanation, for example) stays text; `{"answer": 42}` stays text. | Meta: [Llama 3.1 prompt format](https://dev.meta.ai/llama/docs/model-cards-and-prompt-formats/llama3_1) (JSON tool calls `{"name": ..., "parameters": ...}`) |
 
@@ -1946,7 +1946,7 @@ Look-alike text (`<tool_cabinet>`, `<b>`) is left alone. JSON cut off part-way i
 ### S-7.4 Call objects and offered tools
 
 **Status:** built, tested with the fake server only
-**What it does.** A JSON call object (kinds 1, 2, 5, 6 and 7 of S-7.2) has its name in `name`, else `function.name`, and its arguments in the first present, non-`null` of `arguments`, `parameters`, `args`, `function.arguments` (none: `{}`). A call naming a tool the request did not offer (after S-7.1's narrowing) is not made: its text stays in the reply byte for byte. The key `args`: **Flag: only source is Studio**; `name` with `arguments` or `parameters` follows the sources of S-7.2, and `function.name`/`function.arguments` is OpenAI's own call shape.
+**What it does.** A JSON call object (kinds 1, 2, 5, 6 and 7 of S-7.2) has its name in `name`, else `function.name`, and its arguments in the first present, non-`null` of `arguments`, `parameters`, `args`, `function.arguments` (none: `{}`). A call naming a tool the request did not offer (after S-7.1's narrowing) is not made: its text stays in the reply byte for byte. The key `args`: **Flag: only source is Studio (for the later legal check)**; `name` with `arguments` or `parameters` follows the sources of S-7.2, and `function.name`/`function.arguments` is OpenAI's own call shape.
 **Inputs.** The call objects; the offered tools.
 **Outputs.** A name and arguments for each call made.
 **Errors.** None.
@@ -2175,7 +2175,7 @@ The answer is read without its `<think>...</think>` thinking (S-6.16). Plain pro
 ### S-7.24 The second request
 
 **Status:** built, tested with the fake server only
-**What it does.** The second try is the same request with two messages added at the end: `{"role": "assistant", "content": <the first reply's answer without thinking (chat: content; Messages: the text blocks joined)>}` and `{"role": "user", "content": "Your last reply tried to use a tool but the call could not be read. If a tool is still needed, make the call to {hint} again as a proper tool call, with its arguments written as valid JSON, rather than describing it in text. If no tool is needed, just give your final answer."}`, where `{hint}` is the offered tools' names (after S-7.1's narrowing), sorted, each in backticks, joined with `" or "`, or `one of the offered tools` when there are none. The wording is the Gateway's own; the idea of sending such a reminder: **Flag: only source is Studio**. It keeps the same tools and `tool_choice`, goes through the same steps as any request (section 5 for chat; section 6 for both), waits in the model's line like any other request (section 8), can be cancelled by the app's `cancel_token` like the first, and is sent only once.
+**What it does.** The second try is the same request with two messages added at the end: `{"role": "assistant", "content": <the first reply's answer without thinking (chat: content; Messages: the text blocks joined)>}` and `{"role": "user", "content": "Your last reply tried to use a tool but the call could not be read. If a tool is still needed, make the call to {hint} again as a proper tool call, with its arguments written as valid JSON, rather than describing it in text. If no tool is needed, just give your final answer."}`, where `{hint}` is the offered tools' names (after S-7.1's narrowing), sorted, each in backticks, joined with `" or "`, or `one of the offered tools` when there are none. The wording is the Gateway's own; the idea of sending such a reminder: **Flag: only source is Studio (for the later legal check)**. It keeps the same tools and `tool_choice`, goes through the same steps as any request (section 5 for chat; section 6 for both), waits in the model's line like any other request (section 8), can be cancelled by the app's `cancel_token` like the first, and is sent only once.
 **Inputs.** The first request and reply.
 **Outputs.** The second request to the model server.
 **Errors.** As for any request; failures are handled as S-7.25 says.
@@ -2523,7 +2523,7 @@ Several answers use one shortening (S-5.27); the second try of S-7.23 works on t
 - **Turns dropped:** leading `system` and `developer` messages stay. The rest is split into turns, each message starting one except `tool` messages, which join the turn before. The first turn and the last min(3, max(1, turns − 1)) turns stay; the turns between are dropped, oldest first; nothing is dropped when there are none between. Where two `user` messages end up side by side, they become one: two texts joined with a blank line (an empty one gives the other), otherwise their parts in one list (a text as `{"type": "text", "text": ...}`).
 - **Texts clipped last:** text contents longer than 3,000 characters plus the marker become their first and last 1,500 characters with the marker between; then, if needed, again to 400 at each end; in this order: `tool` messages, `user` messages other than the last message, then the last message; stopping as soon as the estimate is within the target (S-8.27).
 
-The marker is sent to the model inside the conversation. Its wording is the Gateway's own; the idea of a marker: **Flag: only source is Studio.**
+The marker is sent to the model inside the conversation. Its wording is the Gateway's own; the idea of a marker: **Flag: only source is Studio (for the later legal check)**.
 **Inputs.** The messages.
 **Outputs.** The shortened messages.
 **Errors.** None.
@@ -2532,7 +2532,7 @@ The marker is sent to the model inside the conversation. Its wording is the Gate
 ### S-8.29 Dropping the oldest turns
 
 **Status:** built and tested with a real model
-**What it does.** For `trim_context: "oldest"` (S-8.26): a turn starts at a `system`, `developer` or `user` message, at an `assistant` message with `tool_calls`, at the first message, or at the message after a `system` or `developer` turn; other messages join the turn before. The last turn, the latest turn with a `user` message, and every turn with a `system` or `developer` message stay. A droppable unit is a `user` turn together with the turns after it up to the next `system`, `developer` or `user` turn (a unit holding a turn that stays is not dropped), or any other turn on its own. Units are dropped oldest first. Where two `user` turns end up side by side, `{"role": "assistant", "content": "[Some earlier tool use was removed to fit the conversation in memory.]"}` is put between them. The wording is the Gateway's own; the idea of such a note: **Flag: only source is Studio.**
+**What it does.** For `trim_context: "oldest"` (S-8.26): a turn starts at a `system`, `developer` or `user` message, at an `assistant` message with `tool_calls`, at the first message, or at the message after a `system` or `developer` turn; other messages join the turn before. The last turn, the latest turn with a `user` message, and every turn with a `system` or `developer` message stay. A droppable unit is a `user` turn together with the turns after it up to the next `system`, `developer` or `user` turn (a unit holding a turn that stays is not dropped), or any other turn on its own. Units are dropped oldest first. Where two `user` turns end up side by side, `{"role": "assistant", "content": "[Some earlier tool use was removed to fit the conversation in memory.]"}` is put between them. The wording is the Gateway's own; the idea of such a note: **Flag: only source is Studio (for the later legal check)**.
 **Inputs.** The messages.
 **Outputs.** The shortened messages.
 **Errors.** None.
@@ -2767,7 +2767,7 @@ A matched name is served exactly as if the request had named that model; the mod
 - **The pattern** (any letter case): an optional `UD-`, then one of `MXFP...`, `NVFP...` (only at the end of the name), `IQ<n>_...`, `TQ<n>_<n>`, `Q<n>_K_...`, `Q<n>_<n>`, `Q<n>_K`, `BF16`, `F16`, `F32`; a bits-per-weight suffix such as `-3.53bpw` is kept with it.
 - **Looks like a quant:** after removing a trailing `-<n>` or `-<n>.<n>` followed by `bpw`, the text holds `/` or `\`, or is wholly one quant of the pattern.
 - **Preferred member** of a group: the first member whose label (letter case ignored) comes earliest in this ranking: `UD-Q4_K_XL`, `UD-Q4_K_L`, `UD-Q5_K_XL`, `UD-Q3_K_XL`, `UD-Q6_K_XL`, `UD-Q6_K_S`, `UD-Q8_K_XL`, `UD-Q2_K_XL`, `UD-IQ4_NL`, `UD-IQ4_XS`, `UD-IQ3_S`, `UD-IQ3_XXS`, `UD-IQ2_M`, `UD-IQ2_XXS`, `UD-IQ1_M`, `UD-IQ1_S`, `Q4_K_M`, `Q4_K_S`, `Q5_K_M`, `Q5_K_S`, `Q6_K`, `Q8_0`, `Q3_K_M`, `Q3_K_L`, `Q3_K_S`, `Q2_K`, `Q2_K_L`, `IQ4_NL`, `IQ4_XS`, `IQ3_M`, `IQ3_XXS`, `IQ2_M`, `IQ1_M`, `F16`, `BF16`, `F32`. When that label is `F16`, `BF16` or `F32`, the first member whose label holds another quant is preferred, if there is one; when no label is in the ranking, the first member.
-The quant types are llama.cpp's own ([`include/llama.h`, `llama_ftype`](https://github.com/ggml-org/llama.cpp/blob/master/include/llama.h)). The pattern's `UD-` prefix and bits-per-weight suffix, and the ranking: **Flag: only source is Studio**.
+The quant types are llama.cpp's own ([`include/llama.h`, `llama_ftype`](https://github.com/ggml-org/llama.cpp/blob/master/include/llama.h)). The pattern's `UD-` prefix and bits-per-weight suffix, and the ranking: **Flag: only source is Studio (for the later legal check)**.
 **Inputs.** Model names, sources and file names.
 **Outputs.** Labels; the preferred member.
 **Errors.** None.
@@ -2790,7 +2790,7 @@ The quant types are llama.cpp's own ([`include/llama.h`, `llama_ftype`](https://
 - **Embedding,** in this order: the entry's `kind` key when it is set (`embedding`: yes; any other value: no); `--embedding` or `--embeddings` in its `extra_args` (S-11): yes; the header's pooling type, when there is one: yes exactly when it is 1, 2 or 3 (mean, CLS, last). Otherwise, with the model's names (its `org/repo`, its file's name, and the header's `general.name`, `general.basename` and `general.base_model.0.name`, each cut to its last `/`-separated part and in lower case): a name holding `reranker` or `rerank`: no; architecture `bert`: no; architecture `modern-bert`, `nomic-bert`, `nomic-bert-moe`, `neo-bert`, `jina-bert-v2`, `jina-bert-v3`, `eurobert`, `gemma-embedding`, `pangu-embedded` or `llama-embed`: yes only when the tensor names were read and none is named `cls.*`; else yes when a name holds `nomic-embed`, `llama-embed`, `embed-text`, `embedding`, `bge-`, `gte-`, `e5-` or `minilm`. Without a readable header only the names count (no reranker word, and an embedding word).
 - **Quant:** the `QUANT` of a `source` `org/repo:QUANT` (also before it is downloaded); else the name of the header's `general.file_type` in llama.cpp's table: 0 `F32`, 1 `F16`, 2 `Q4_0`, 3 `Q4_1`, 7 `Q8_0`, 8 `Q5_0`, 9 `Q5_1`, 10 `Q2_K`, 11 `Q3_K_S`, 12 `Q3_K_M`, 13 `Q3_K_L`, 14 `Q4_K_S`, 15 `Q4_K_M`, 16 `Q5_K_S`, 17 `Q5_K_M`, 18 `Q6_K`, 19 `IQ2_XXS`, 20 `IQ2_XS`, 21 `Q2_K_S`, 22 `IQ3_XS`, 23 `IQ3_XXS`, 24 `IQ1_S`, 25 `IQ4_NL`, 26 `IQ3_S`, 27 `IQ3_M`, 28 `IQ2_S`, 29 `IQ2_M`, 30 `IQ4_XS`, 31 `IQ1_M`, 32 `BF16`, 36 `TQ1_0`, 37 `TQ2_0`, 38 `MXFP4_MOE`; else none.
 - **Native context:** the header's context length, when above 0.
-The pooling types and file types are llama.cpp's ([`include/llama.h`](https://github.com/ggml-org/llama.cpp/blob/master/include/llama.h), `llama_pooling_type` and `llama_ftype`); the architecture names are as llama.cpp spells them ([`src/llama-arch.cpp`](https://github.com/ggml-org/llama.cpp/blob/master/src/llama-arch.cpp)); the header keys are GGUF's ([GGUF specification](https://github.com/ggml-org/ggml/blob/master/docs/gguf.md)). Which architectures count as embedding models, and the name words: **Flag: only source is Studio**.
+The pooling types and file types are llama.cpp's ([`include/llama.h`](https://github.com/ggml-org/llama.cpp/blob/master/include/llama.h), `llama_pooling_type` and `llama_ftype`); the architecture names are as llama.cpp spells them ([`src/llama-arch.cpp`](https://github.com/ggml-org/llama.cpp/blob/master/src/llama-arch.cpp)); the header keys are GGUF's ([GGUF specification](https://github.com/ggml-org/ggml/blob/master/docs/gguf.md)). Which architectures count as embedding models, and the name words: **Flag: only source is Studio (for the later legal check)**.
 **Inputs.** The model's entry and files.
 **Outputs.** Vision, embedding, quant and native context, each possibly unknown.
 **Errors.** None: a file that cannot be read leaves the values unknown (and only the names decide embedding).
@@ -3768,7 +3768,7 @@ When an option is repeated, the last counts. The files: the model's file (every 
 - Each stored value costs the real size of its memory format: `f32` 4 bytes; `f16` and `bf16` 2; `q8_0` 34/32; `q5_1` 24/32; `q5_0` 22/32; `q4_1` 20/32; `q4_0` and `iq4_nl` 18/32 (llama.cpp's published block sizes, https://github.com/ggml-org/llama.cpp).
 - When the key and value formats differ, both are priced at the larger of the two.
 - Without flash attention, a value never costs less than 2 bytes, since llama.cpp then keeps values unquantized (S-11.8).
-- The number of cells priced is the context rounded up to a multiple of 256 (**Flag: only source is Studio**), as one pool shared by every slot, whether or not the model server's slots share memory (S-8.15).
+- The number of cells priced is the context rounded up to a multiple of 256 (**Flag: only source is Studio (for the later legal check)**), as one pool shared by every slot, whether or not the model server's slots share memory (S-8.15).
 **Inputs.** The memory formats, flash attention, the context.
 **Outputs.** The units S-12.21 and S-12.22 use.
 **Errors.** None.
@@ -3795,7 +3795,7 @@ Heads here are the KV heads, else the attention heads, else 1.
 3. **Sliding window** W above 0, with key and value lengths: a sliding layer never keeps more than the last W cells per slot plus a margin of 512, rounded up to 256, and never more than all the cells; the other layers keep every cell; each layer at its own heads and its own (sliding or normal) key and value lengths. Without a layer pattern in the header, a quarter of the layers (at least 1) count as global and the rest slide.
 4. **Key and value lengths given:** every layer with a cache keeps each cell's keys and values at those lengths, plus any recurrent state (S-12.21).
 5. **Otherwise:** keys and values are each width ÷ attention heads long (128 when unknown).
-Without flash attention, value rows are priced at the widest layer's length. When the header does not say enough (no layer count; or no latent rank, no key and value lengths, and no width with a head count), the conversation memory is 0 and `kv_estimable` is `false`. The 64, the quarter of global layers and the 512 margin: **Flag: only source is Studio**.
+Without flash attention, value rows are priced at the widest layer's length. When the header does not say enough (no layer count; or no latent rank, no key and value lengths, and no width with a head count), the conversation memory is 0 and `kv_estimable` is `false`. The 64, the quarter of global layers and the 512 margin: **Flag: only source is Studio (for the later legal check)**.
 **Inputs.** The header; the units; slots.
 **Outputs.** `kv_bytes`, `kv_estimable`.
 **Errors.** None.
@@ -3809,7 +3809,7 @@ Without flash attention, value rows are priced at the widest layer's length. Whe
 - **A part per token of context** must cover 512 × 2 bytes (× 4 without flash attention), plus 2 × KV heads × (key + value length) when either half of the memory format is quantized, plus 512 × heads × 4 bytes without flash attention.
 - **Several cards** (N above 1) cost more: 1 GiB for each card after the first, the per-token part once per card with 3 extra mask copies each, and 4 × embedding × 512 × 4 bytes per card for the split.
 - **Not enough to go on:** a header lacking the width or the vocabulary (an unknown vocabulary counts as 262,144) gives a flat 5 GiB instead.
-The whole rule set and its numbers (12, 4, 3, 10%, 512, the mask copies, 1 GiB per extra card, 262,144, 5 GiB): **Flag: only source is Studio**.
+The whole rule set and its numbers (12, 4, 3, 10%, 512, the mask copies, 1 GiB per extra card, 262,144, 5 GiB): **Flag: only source is Studio (for the later legal check)**.
 **Inputs.** The header; slots; the memory formats; flash attention; the cards used.
 **Outputs.** `compute_bytes`, and its per-card part (used by S-12.42).
 **Errors.** None.
@@ -3819,7 +3819,7 @@ The whole rule set and its numbers (12, 4, 3, 10%, 512, the mask copies, 1 GiB p
 
 **Status:** built, tested with the fake server only
 **What it does.**
-- **Projector:** its file size, plus 40% of it as working memory (**Flag: only source is Studio**). Not counted when pictures are off for the load (S-14) or the load would not start one.
+- **Projector:** its file size, plus 40% of it as working memory (**Flag: only source is Studio (for the later legal check)**). Not counted when pictures are off for the load (S-14) or the load would not start one.
 - **Adapters:** the adapter and control-vector files the launch names (the model's adapters, then `--lora`, `--lora-scaled`, `--control-vector`, `--control-vector-scaled` in `extra_args`, also as `--option=value`; values split at `,`, empty parts skipped; on the `-scaled` options each part `FILE:SCALE` with one `:`, a file and a number, else skipped, and the older form `FILE SCALE` when nothing was attached with `=`), each file once, counted whole. When a named file cannot be read, no adapter is counted and `adapters_unsized` is `true` (the total is then a lower bound).
 - **Helper model:** the helper file a launch would open for helper-model decoding (S-15), assuming a graphics card and no partial offload, counted whole (every file of a set), reported as `draft_bytes` (0 without one) and `draft_path` (or `null`).
 Adapters and the helper add their size to the files and their size × the GPU share (S-12.25), rounded down, to the card.
@@ -3847,7 +3847,7 @@ Adapters and the helper add their size to the files and their size × the GPU sh
 **What it does.** Each card's usable memory, with budget B = `[local] vram_fraction` (S-2.23, default 0.97):
 - a card with its own memory: free − the larger of (1 − B) × total and the smaller of 512 MiB and 3% of the total, not below 0;
 - a card that shares the computer's memory (`integrated` true, Apple included): first free − 1 GiB, then the smaller of that × B and that − the smaller of 512 MiB and 3% of that, not below 0.
-The cards are those of `gpus` (the estimate's, else the model's), else every card; their usable memory is added up. For fitting at load, free memory is first taken next to the models already loaded (S-12.32), and 320 MiB is kept back on `cuda` and `rocm` builds (S-12.33). The 0.97 default, 512 MiB, 3%, 1 GiB and 320 MiB: **Flag: only source is Studio**.
+The cards are those of `gpus` (the estimate's, else the model's), else every card; their usable memory is added up. For fitting at load, free memory is first taken next to the models already loaded (S-12.32), and 320 MiB is kept back on `cuda` and `rocm` builds (S-12.33). The 0.97 default, 512 MiB, 3%, 1 GiB and 320 MiB: **Flag: only source is Studio (for the later legal check)**.
 **Inputs.** The cards (S-12.9); `[local] vram_fraction`; `gpus`.
 **Outputs.** Usable memory per card and in total.
 **Errors.** `vram_fraction` out of range: S-2.23.
@@ -3885,7 +3885,7 @@ The cards are those of `gpus` (the estimate's, else the model's), else every car
 **Status:** built and tested with a real model
 **What it does.** `POST /admin/estimate-memory` with `repo` and `version` (and no `model`) estimates one version of a Hugging Face repo whose files are already on the computer, for the Settings page's list of a repo's versions (S-17). Nothing is fetched from Hugging Face. The files are `<repo>:<version>` looked up on disk without asking Hugging Face, as S-19 finds a downloaded version (the version label in any letter case); the projector is S-12.31's. Numbers: context = `context`, else the header's; slots `parallel`, else 1; memory formats `cache_type_k` and `cache_type_v`, else `f16`; flash attention unless `flash_attention` is `false`; micro-batch `n_ubatch`, else 512; one device, every layer on the card, conversation memory on the card, the projector on the card unless `mmproj_offload` is `false`; then S-12.20 to S-12.23 and S-12.25.
 **Inputs.** A JSON object: `repo` (`org/repo`) and `version` (a quant label), both required; optionally `context` (1 to 16,777,216), `parallel` (1 to 64), `n_ubatch` (1 to 1,048,576), `cache_type_k` and `cache_type_v` (S-12.19's values), `flash_attention`, `images` and `mmproj_offload` (`true` or `false`), `speculative` with its `type` (any text).
-**Outputs.** 200 `{"weights_bytes", "kv_bytes", "native_context", "context", "projector_bytes", "gpu_bytes", "compute_bytes", "total_bytes", "gpu_floor_bytes", "context_given", "speculative_unpriced"}`: `weights_bytes` the version's files (every part, not the projector); `kv_bytes` `null` when 0; `projector_bytes` the projector file × 1.4, rounded down (**Flag: only source is Studio**), `null` without a projector, with `images` false, or with it kept off the card; `gpu_bytes` on the card (files, conversation memory, working memory, projector with its working memory); `gpu_floor_bytes` the card part at a 256-token context, at most `gpu_bytes`; `context_given` whether `context` was given; `speculative_unpriced` `true` when `speculative.type` names a DSpark or DFlash helper (S-15), whose helpers are not priced. When there is nothing to estimate (an invalid repo, a label that cannot be named, the version's files not all on disk, an unreadable header, no context), every field is `null` except `speculative_unpriced`.
+**Outputs.** 200 `{"weights_bytes", "kv_bytes", "native_context", "context", "projector_bytes", "gpu_bytes", "compute_bytes", "total_bytes", "gpu_floor_bytes", "context_given", "speculative_unpriced"}`: `weights_bytes` the version's files (every part, not the projector); `kv_bytes` `null` when 0; `projector_bytes` the projector file × 1.4, rounded down (**Flag: only source is Studio (for the later legal check)**), `null` without a projector, with `images` false, or with it kept off the card; `gpu_bytes` on the card (files, conversation memory, working memory, projector with its working memory); `gpu_floor_bytes` the card part at a 256-token context, at most `gpu_bytes`; `context_given` whether `context` was given; `speculative_unpriced` `true` when `speculative.type` names a DSpark or DFlash helper (S-15), whose helpers are not priced. When there is nothing to estimate (an invalid repo, a label that cannot be named, the version's files not all on disk, an unreadable header, no context), every field is `null` except `speculative_unpriced`.
 **Errors.** `version` missing: 400 `malformed_request`, `` `version` is required ``. A value out of range or not one of its values: 400 `invalid_load_settings`, naming the field. A keyless request: 401 (S-3.2).
 **Related.** S-3.2, S-12.19, S-12.20 to S-12.25, S-12.31, S-15, S-17, S-19, S-20.
 
@@ -3919,7 +3919,7 @@ The cards are those of `gpus` (the estimate's, else the model's), else every car
 ### S-12.34 The plan when no context is set
 
 **Status:** built and tested with a real model
-**What it does.** Memory needs are worked out as S-12.25 with a GPU share of 1 and the load's slots, memory formats, flash attention, micro-batch and offload options; the card count is the cards used. Ceiling = the model's own context (header), else the set context, else 8,192; floor = the smaller of 8,192 and the ceiling. With no context set (no `context`, no `-c` or `--ctx-size` in `extra_args`): for slots from the asked-for number (`parallel`, else 1) down to 1, the largest multiple of 256 up to the ceiling whose card part fits the budget is found; the first that reaches the floor wins, and the model starts with that context, those slots, and every layer on the card. When none does, it starts with the floor as its context and the model server's own fitting, `fit` is `partial`, and the warning is `This model does not fit fully in the graphics card's memory, so llama.cpp will keep part of it in RAM and generation will be slower.`; `max_context` is then the largest that fits with the asked-for slots, or `null`. The 8,192 floor: **Flag: only source is Studio**.
+**What it does.** Memory needs are worked out as S-12.25 with a GPU share of 1 and the load's slots, memory formats, flash attention, micro-batch and offload options; the card count is the cards used. Ceiling = the model's own context (header), else the set context, else 8,192; floor = the smaller of 8,192 and the ceiling. With no context set (no `context`, no `-c` or `--ctx-size` in `extra_args`): for slots from the asked-for number (`parallel`, else 1) down to 1, the largest multiple of 256 up to the ceiling whose card part fits the budget is found; the first that reaches the floor wins, and the model starts with that context, those slots, and every layer on the card. When none does, it starts with the floor as its context and the model server's own fitting, `fit` is `partial`, and the warning is `This model does not fit fully in the graphics card's memory, so llama.cpp will keep part of it in RAM and generation will be slower.`; `max_context` is then the largest that fits with the asked-for slots, or `null`. The 8,192 floor: **Flag: only source is Studio (for the later legal check)**.
 **Inputs.** As S-12.33.
 **Outputs.** The planned context, slots and placement.
 **Errors.** None.
@@ -3961,7 +3961,7 @@ For a model that is not running these are `null` (and `[]`).
 ### S-12.38 Retries after running out of graphics memory
 
 **Status:** built, tested with the fake server only
-**What it does.** A start counts as out of memory when the model server exits during the load and a line of its last output (lower-cased) holds one of `out of memory`, `failed to allocate`, `cudamalloc failed`, `hiperroroutofmemory`, `vk_error_out_of_device_memory` and one of `cuda`, `hiperror`, `hipmalloc`, `ggml_backend_hip`, `rocm`, `vulkan`, `vk_`, `metal`, `sycl`, `oneapi`, `musa`, `gpu`, `device memory` (words from the vendors' own errors, such as Vulkan's `VK_ERROR_OUT_OF_DEVICE_MEMORY`; the choice of words: **Flag: only source is Studio**). It is then started again with the next of these steps that applies, each keeping the earlier ones, at most 3 retries (4 starts) in all: (1) when every layer was put on the card, that is dropped (`fit_on`); else, when the model server's own fitting was on, `--fit off` (`fit_off`); (2) with more than one slot, `--parallel 1` (`one_slot`); (3) `--flash-attn off` (`flash_attention_off`); (4) with a projector, `--no-mmproj-offload` (`projector_on_cpu`). A start with an offload plan that fails is retried as S-12.43 says, counting among these. Any other failure, or out of memory with no step left, fails the load (502 `model_load_failed` with the model server's last output, S-10.28). A start with a helper model that fails, for any reason, is first started once more without the helper (S-15.25), before any of these steps; the processor replay comes after all of them (S-13.37). The order of the steps: **Flag: only source is Studio**.
+**What it does.** A start counts as out of memory when the model server exits during the load and a line of its last output (lower-cased) holds one of `out of memory`, `failed to allocate`, `cudamalloc failed`, `hiperroroutofmemory`, `vk_error_out_of_device_memory` and one of `cuda`, `hiperror`, `hipmalloc`, `ggml_backend_hip`, `rocm`, `vulkan`, `vk_`, `metal`, `sycl`, `oneapi`, `musa`, `gpu`, `device memory` (words from the vendors' own errors, such as Vulkan's `VK_ERROR_OUT_OF_DEVICE_MEMORY`; the choice of words: **Flag: only source is Studio (for the later legal check)**). It is then started again with the next of these steps that applies, each keeping the earlier ones, at most 3 retries (4 starts) in all: (1) when every layer was put on the card, that is dropped (`fit_on`); else, when the model server's own fitting was on, `--fit off` (`fit_off`); (2) with more than one slot, `--parallel 1` (`one_slot`); (3) `--flash-attn off` (`flash_attention_off`); (4) with a projector, `--no-mmproj-offload` (`projector_on_cpu`). A start with an offload plan that fails is retried as S-12.43 says, counting among these. Any other failure, or out of memory with no step left, fails the load (502 `model_load_failed` with the model server's last output, S-10.28). A start with a helper model that fails, for any reason, is first started once more without the helper (S-15.25), before any of these steps; the processor replay comes after all of them (S-13.37). The order of the steps: **Flag: only source is Studio (for the later legal check)**.
 **Inputs.** The model server's exit and output.
 **Outputs.** Starts with safer settings; `fit_retries`.
 **Errors.** As S-10.28.
@@ -4023,7 +4023,7 @@ How the blocks are chosen, and the exact budget, are the builder's design. When 
 ### S-12.44 The Windows virtual-memory warning
 
 **Status:** built, tested with the fake server only
-**What it does.** On Windows, after a model has started on the card (not on the processor, S-13) with a `cuda`, `rocm` or `vulkan` build, the Gateway reads the model server's private commit less its private working set ("untouched", in MiB, rounded down) and the system's commit limit less the commit in use ("headroom", in MiB), from Windows' own figures for the process's private commit and working set and the system's commit limit and total (available on Windows 10 1809 or later). When untouched is at least 2,048 and headroom below 4,096, `memory_warning` (after the plan's warning and a space, or alone) gets: `On Windows the GPU driver reserves system commit for the model's GPU memory: llama-server holds about <untouched ÷ 1024, 1 decimal> GiB of commit it never uses in RAM, and only <headroom ÷ 1024, 1 decimal> GiB of commit is left on this system. The Gateway cannot release it, and when the commit limit runs out other apps can fail to start or crash. Let Windows manage the page file size, or raise it by at least <untouched ÷ 1024, rounded up> GiB, under System > About > Advanced system settings > Performance > Advanced > Virtual memory.` It is also logged. Anything unreadable: no warning; a load never fails because of it. Other systems: nothing is measured. The 2,048 and 4,096 MiB thresholds: **Flag: only source is Studio**.
+**What it does.** On Windows, after a model has started on the card (not on the processor, S-13) with a `cuda`, `rocm` or `vulkan` build, the Gateway reads the model server's private commit less its private working set ("untouched", in MiB, rounded down) and the system's commit limit less the commit in use ("headroom", in MiB), from Windows' own figures for the process's private commit and working set and the system's commit limit and total (available on Windows 10 1809 or later). When untouched is at least 2,048 and headroom below 4,096, `memory_warning` (after the plan's warning and a space, or alone) gets: `On Windows the GPU driver reserves system commit for the model's GPU memory: llama-server holds about <untouched ÷ 1024, 1 decimal> GiB of commit it never uses in RAM, and only <headroom ÷ 1024, 1 decimal> GiB of commit is left on this system. The Gateway cannot release it, and when the commit limit runs out other apps can fail to start or crash. Let Windows manage the page file size, or raise it by at least <untouched ÷ 1024, rounded up> GiB, under System > About > Advanced system settings > Performance > Advanced > Virtual memory.` It is also logged. Anything unreadable: no warning; a load never fails because of it. Other systems: nothing is measured. The 2,048 and 4,096 MiB thresholds: **Flag: only source is Studio (for the later legal check)**.
 **Inputs.** Windows' memory counters.
 **Outputs.** The warning, or none.
 **Errors.** None.
@@ -4326,7 +4326,7 @@ Among CUDA builds, the one with the highest CUDA version whose major number is a
 **Inputs.** Query `force_refresh` (`true` or `false`, optional).
 **Outputs.** 200 with `supported`, `reason` (null when supported), `source` (S-13.22), `release_repo` (`ggml-org/llama.cpp`), `installed_tag`, `installed_at`, `backend` (from the record, or null), `latest_tag`, `update_available`, `stale`, `age_days`, `update_size_bytes` (S-13.7), `error` and `job` (S-13.26). The latest release is looked up only when supported; if that fails, `error` holds the reason and the rest stays null or false.
 - `update_available`: no when either tag is empty or both are the same; the build number is the digits after a leading `b`; when both have one and they differ, yes only if the latest's is higher (never a downgrade); with the same number, yes only if the latest tag is not the plain `b<number>`; when either has none, yes.
-- `age_days`: whole days from the record's `installed_at` to today (UTC dates). `stale`: an update is available and `age_days` is at least 3 (**Flag: only source is Studio**: the 3 days).
+- `age_days`: whole days from the record's `installed_at` to today (UTC dates). `stale`: an update is available and `age_days` is at least 3 (**Flag: only source is Studio (for the later legal check)**: the 3 days).
 **Errors.** A keyless request: 401 (S-3.2). Another computer: 403 (S-3.4).
 **Related.** S-3.2, S-3.4, S-3.6, S-13.7, S-13.22, S-13.23, S-13.26.
 
@@ -4432,7 +4432,7 @@ Among CUDA builds, the one with the highest CUDA version whose major number is a
 ### S-13.36 Processor fallback: the Vulkan reading and the time limits
 
 **Status:** built, tested with the fake server only
-**What it does.** For a load that may fall back, the outcome of the Vulkan reading (S-12.5) is `devices` (at least one found), `none` (it ran and found none), `timeout` (no answer within 15 seconds), `crashed` (it died of a fault: on Windows an exit code of 0xC0000000 or above, elsewhere a signal) or `error`. After `timeout` or `crashed` the load is "suspect". With W = `[timeouts] load_stall_seconds` and T = `[timeouts] load_max_seconds`, each start on the card of such a load uses: after a suspect reading, for the first start, a no-progress window of the smaller of W and 300 seconds and a total limit of the larger of that window and 60 seconds per GiB of the model file; later starts keep W, with the same total-limit rule; after any other outcome, the window W and a total limit of the larger of 3 × W and 180 seconds per GiB. The total never exceeds T. After a suspect reading only memory growth of more than 1 MiB over the highest reading counts as progress; new output lines do not (a model server prints its start-up lines before a driver hangs). Other starts keep S-1.11's limits and signals. (**Flag: only source is Studio**: the 300 seconds, the 60 and 180 seconds per GiB, and 3 × W.)
+**What it does.** For a load that may fall back, the outcome of the Vulkan reading (S-12.5) is `devices` (at least one found), `none` (it ran and found none), `timeout` (no answer within 15 seconds), `crashed` (it died of a fault: on Windows an exit code of 0xC0000000 or above, elsewhere a signal) or `error`. After `timeout` or `crashed` the load is "suspect". With W = `[timeouts] load_stall_seconds` and T = `[timeouts] load_max_seconds`, each start on the card of such a load uses: after a suspect reading, for the first start, a no-progress window of the smaller of W and 300 seconds and a total limit of the larger of that window and 60 seconds per GiB of the model file; later starts keep W, with the same total-limit rule; after any other outcome, the window W and a total limit of the larger of 3 × W and 180 seconds per GiB. The total never exceeds T. After a suspect reading only memory growth of more than 1 MiB over the highest reading counts as progress; new output lines do not (a model server prints its start-up lines before a driver hangs). Other starts keep S-1.11's limits and signals. (**Flag: only source is Studio (for the later legal check)**: the 300 seconds, the 60 and 180 seconds per GiB, and 3 × W.)
 **Inputs.** The Vulkan reading; the two time settings; the model file's size.
 **Outputs.** The limits for each start.
 **Errors.** None of their own (S-13.37).
@@ -4538,7 +4538,7 @@ The first refusal answers; a refusal in steps 1 and 2 loads, unloads and downloa
 - more than 8 `input_audio` parts on user messages: `At most 8 audio recordings per request are supported, and this one carries <n>.`;
 - one that is not on the latest `user` message: `Audio input is supported on the latest user message, and this one carries it on an earlier turn. Re-send the recording on the current turn.`;
 - the recordings' `data` strings together longer than 34,952,536 characters plus 64 for each recording after the first: `Audio file is too large (max ~25 MB).` (one recording) or `Audio files are too large (max ~25 MB per message, all files together).` (several).
-**Flag: only source is Studio** (8 recordings; 34,952,536 characters, which is 25 MiB written as base64; the 64 per extra recording).
+**Flag: only source is Studio (for the later legal check)** (8 recordings; 34,952,536 characters, which is 25 MiB written as base64; the 64 per extra recording).
 **Inputs.** The chat's `input_audio` parts.
 **Outputs.** The request goes on, or the refusal.
 **Errors.** The first three: 400 `unsupported_parameter`; the size: 413 (S-14.38).
@@ -4556,7 +4556,7 @@ The first refusal answers; a refusal in steps 1 and 2 loads, unloads and downloa
   - nothing left after the header: `Could not read the provided video file.`;
   - its base64 (after the header) longer than 89,478,488 characters: `Video file is too large (max 64 MB).`;
 - all clips' base64 together longer than 89,478,488 characters: `Videos are too large (max 64 MB per request).`
-**Flag: only source is Studio** (4 clips; 89,478,488 characters, 64 MiB written as base64; the 256 and 17 characters).
+**Flag: only source is Studio (for the later legal check)** (4 clips; 89,478,488 characters, 64 MiB written as base64; the 256 and 17 characters).
 **Inputs.** The chat's `video_url` parts.
 **Outputs.** The request goes on, or the refusal.
 **Errors.** 400, the two size messages 413 (S-14.38).
@@ -4605,7 +4605,7 @@ The first refusal answers; a refusal in steps 1 and 2 loads, unloads and downloa
 - **Before a load:** when every picture of the request is in a tool result (S-14.1) and the model could not take pictures, pictures do not count for S-14.5 (recordings and clips still do).
 - **Once the model runs,** when it does not take pictures: each picture in a tool result becomes a text part, `{"type": "text", "text": "[a picture was here, but this model cannot see pictures]"}` (on Responses `{"type": "input_text", ...}`). A result whose parts are then all text (type `text`, or on Responses `input_text`, `output_text` or `text`, each with a string `text`) becomes one string, the texts joined by line breaks: the chat message's `content`, the `tool_result`'s `content`, the Responses item's `output`.
 - A model that takes pictures gets them as S-14.10 to S-14.12 say.
-The note's wording is the Gateway's own. **Flag: only source is Studio** (the idea of a note the model reads in place of the picture).
+The note's wording is the Gateway's own. **Flag: only source is Studio (for the later legal check)** (the idea of a note the model reads in place of the picture).
 **Inputs.** Pictures in tool results; the model's projector.
 **Outputs.** The request with notes in place of those pictures.
 **Errors.** None of its own.
@@ -4646,7 +4646,7 @@ The note's wording is the Gateway's own. **Flag: only source is Studio** (the id
 **What it does.** Each request has one budget for its picture links: 8 links, 33,554,432 bytes (32 MiB), and 60 seconds counted from its first fetch.
 - **The scheme:** control characters and spaces at the link's start are skipped; when its first 64 characters hold no `:` and only base64 characters (letters, digits, `+`, `/`, `=`, `_`, `-`, spaces), it is bare base64 and is left as it is; otherwise the scheme is the text before the first `:` (at most its first 16 characters), in lower case.
 - **Refusals before fetching:** no links left in the budget: `Too many remote image URLs in one request (max 8).`; no bytes left: the fetch refusal of S-14.16; a scheme other than `https` (the link still counts): `Unsupported image URL scheme ('<scheme>:'). Send the image over https, or as a base64 data URL.`
-**Flag: only source is Studio** (8 links, 32 MiB, 60 seconds, the 64 and 16 characters).
+**Flag: only source is Studio (for the later legal check)** (8 links, 32 MiB, 60 seconds, the 64 and 16 characters).
 **Inputs.** The link; what is left of the request's budget.
 **Outputs.** A link to fetch, bare base64 left alone, or the refusal.
 **Errors.** 400 (S-14.38).
@@ -4669,7 +4669,7 @@ The list is every block in IANA's special-purpose address registries ([IANA IPv4
 - the link's host is a public name: it holds no `:`, its last label (trailing dots ignored) starts with a letter, it is not `localhost`, it holds a dot, and it does not end with `.local`, `.localhost`, `.internal`, `.lan`, `.home`, `.home.arpa`, `.corp` or `.intranet` (any letter case);
 - the computer's resolver is a fake-IP one: a made-up name `runvil-<24 random hex digits>.com` (port 443) resolves to at least one address, every one in `198.18.0.0/15`. Any failure, or the request's 60 seconds running out, means no. The answer is kept 60 seconds, for all requests. The made-up name is asked only when a public name resolved into that range.
 The host's other addresses must still be public, and an address in that range written in the link is still refused.
-`198.18.0.0/15` is the benchmarking range ([RFC 2544](https://www.rfc-editor.org/rfc/rfc2544)); `.local` is [RFC 6762](https://www.rfc-editor.org/rfc/rfc6762)'s, `.localhost` [RFC 6761](https://www.rfc-editor.org/rfc/rfc6761)'s, `.home.arpa` [RFC 8375](https://www.rfc-editor.org/rfc/rfc8375)'s. **Flag: only source is Studio** (the rest of the suffix list, the probe and its 60 seconds).
+`198.18.0.0/15` is the benchmarking range ([RFC 2544](https://www.rfc-editor.org/rfc/rfc2544)); `.local` is [RFC 6762](https://www.rfc-editor.org/rfc/rfc6762)'s, `.localhost` [RFC 6761](https://www.rfc-editor.org/rfc/rfc6761)'s, `.home.arpa` [RFC 8375](https://www.rfc-editor.org/rfc/rfc8375)'s. **Flag: only source is Studio (for the later legal check)** (the rest of the suffix list, the probe and its 60 seconds).
 **Inputs.** The link's host and its addresses.
 **Outputs.** The addresses accepted, or the refusal.
 **Errors.** The fetch refusal of S-14.16.
@@ -4683,7 +4683,7 @@ The host's other addresses must still be public, and an address in that range wr
 - **Time:** each request (connecting and waiting for the reply's head) and each read of the reply's body has 15 seconds, or what is left of the request's 60 when less; each look-up of a host's addresses has all that is left of the 60.
 - **Size:** the limit is the smaller of 10,485,760 bytes (10 MiB) and the bytes left in the request's budget. A `Content-Length` of digits above it is refused; a body read past it is refused.
 - **Result:** `data:<type>;base64,<body>`, where `<type>` is the reply's `Content-Type` (before any `;`, lower case) when it starts `image/`, else `image/png`. The body's bytes are taken from the request's budget.
-**Flag: only source is Studio** (4 requests, 15 seconds, 10 MiB, the browser `User-Agent` list).
+**Flag: only source is Studio (for the later legal check)** (4 requests, 15 seconds, 10 MiB, the browser `User-Agent` list).
 **Inputs.** A link that passed S-14.13.
 **Outputs.** The picture as a `data:` URL.
 **Errors.** Every failure (an address refused, a scheme, a status, too many redirects, too big, too slow, a proxy failure, a broken connection): 400 `Could not fetch the remote image URL. Send the image as a base64 data URL instead.` The Gateway's log names the host and the reason, never the whole link.
@@ -4726,7 +4726,7 @@ On other systems only the environment is read. Only picture fetches use these se
 
 **Status:** built and tested with a real model
 **What it does.** A `data:` URL's text after its first `,` is decoded as base64 (characters outside the alphabet skipped; wrong padding fails), whatever its header says. The format is recognised from its first bytes: PNG, JPEG, GIF, WebP, BMP, ICO, TIFF, PNM (`P1` to `P6`), QOI or DDS; anything else fails (PAM `P7`, TGA, PSD, HEIC and AVIF among them; see S-14.41). A JPEG must reach its end marker through its markers and scans. A width or height of 0, more than 178,956,970 pixels (width × height), a decode needing more than 1,431,655,760 bytes, or more than the picture budget allows (S-14.26) fails. An animated picture is read as its first frame. The orientation is the EXIF orientation (1 to 8) of a JPEG or PNG, or a TIFF's orientation tag; a WebP's is ignored, and a malformed EXIF block counts as none. A 16-bit grayscale PNG (bit depth 16, colour type 0) has its transparency key dropped.
-These two limits protect against small files that would expand to huge pictures. **Flag: only source is Studio** (178,956,970 pixels; 1,431,655,760 bytes, 8 bytes for each of those pixels).
+These two limits protect against small files that would expand to huge pictures. **Flag: only source is Studio (for the later legal check)** (178,956,970 pixels; 1,431,655,760 bytes, 8 bytes for each of those pixels).
 **Inputs.** A picture as a `data:` URL.
 **Outputs.** The decoded picture and its orientation, for S-14.21.
 **Errors.** No `,`, bad base64, or a picture that cannot be read: 400 `Failed to process image.`
@@ -4761,7 +4761,7 @@ The result is `data:image/png;base64,...` or `data:image/jpeg;base64,...`. Forma
 ### S-14.23 Flattening a picture
 
 **Status:** built and tested with a real model
-**What it does.** A flattened picture is 8-bit RGB: 16-bit gray is scaled to 8 bits, rounding to the nearest value; a picture without alpha, or with alpha that is opaque everywhere, keeps its colours. With transparency, the background is chosen so the picture reads clearly: when the visible parts are mostly light (their average brightness, weighted by how opaque each pixel is, is above half of full brightness; brightness per ITU-R BT.601's luma weights, 0.299 R + 0.587 G + 0.114 B), the background is black (light ink on transparency, such as a dark-mode logo), else white; a fully transparent picture gets white. Each pixel is then blended onto the background in proportion to its alpha (ordinary "over" compositing), rounding to the nearest value. **Flag: only source is Studio** (the choice between a black and a white background, and the half-brightness threshold).
+**What it does.** A flattened picture is 8-bit RGB: 16-bit gray is scaled to 8 bits, rounding to the nearest value; a picture without alpha, or with alpha that is opaque everywhere, keeps its colours. With transparency, the background is chosen so the picture reads clearly: when the visible parts are mostly light (their average brightness, weighted by how opaque each pixel is, is above half of full brightness; brightness per ITU-R BT.601's luma weights, 0.299 R + 0.587 G + 0.114 B), the background is black (light ink on transparency, such as a dark-mode logo), else white; a fully transparent picture gets white. Each pixel is then blended onto the background in proportion to its alpha (ordinary "over" compositing), rounding to the nearest value. **Flag: only source is Studio (for the later legal check)** (the choice between a black and a white background, and the half-brightness threshold).
 **Inputs.** The decoded picture.
 **Outputs.** An 8-bit RGB picture.
 **Errors.** None.
@@ -4770,7 +4770,7 @@ The result is `data:image/png;base64,...` or `data:image/jpeg;base64,...`. Forma
 ### S-14.24 Converted pictures remembered
 
 **Status:** built, tested with the fake server only
-**What it does.** A picture sent again is not converted again while it is among the most recent conversions (about the last 256, within about 64 MiB of converted pictures in all; the oldest are forgotten first), so a conversation that repeats its pictures each turn is not slowed by them. A picture that failed is tried again each time. How results are recognised and stored is the builder's choice, but a different picture must never get another picture's result. **Flag: only source is Studio** (about 256 results, about 64 MiB).
+**What it does.** A picture sent again is not converted again while it is among the most recent conversions (about the last 256, within about 64 MiB of converted pictures in all; the oldest are forgotten first), so a conversation that repeats its pictures each turn is not slowed by them. A picture that failed is tried again each time. How results are recognised and stored is the builder's choice, but a different picture must never get another picture's result. **Flag: only source is Studio (for the later legal check)** (about 256 results, about 64 MiB).
 **Inputs.** Each picture converted.
 **Outputs.** The remembered results.
 **Errors.** None.
@@ -4779,7 +4779,7 @@ The result is `data:image/png;base64,...` or `data:image/jpeg;base64,...`. Forma
 ### S-14.25 How many decodes run at once
 
 **Status:** built, tested with the fake server only
-**What it does.** Every picture conversion (before a load and once the model runs) and every request's recording preparation (S-14.27 to S-14.32) starts only once one of N places is free, N = the smaller of 32 and the number of processors the operating system reports + 4 (**Flag: only source is Studio**). The rest wait in turn; a request that ends while waiting gives up its turn. Decoding never holds up the Gateway's other requests. Answers are unchanged; only when they come.
+**What it does.** Every picture conversion (before a load and once the model runs) and every request's recording preparation (S-14.27 to S-14.32) starts only once one of N places is free, N = the smaller of 32 and the number of processors the operating system reports + 4 (**Flag: only source is Studio (for the later legal check)**). The rest wait in turn; a request that ends while waiting gives up its turn. Decoding never holds up the Gateway's other requests. Answers are unchanged; only when they come.
 **Inputs.** Decodes from all requests.
 **Outputs.** At most N decodes at a time.
 **Errors.** None.
@@ -4816,7 +4816,7 @@ plus 2,097,152 and (3 × B + 16) × W. A share above the whole budget is refused
 **What it does.** A recording that is WAV (`RIFF....WAVE`) or MP3 (after an ID3v2 tag, a frame header `FF Ex` whose MPEG version is not "reserved" and whose layer is III) **and** whose length comes from its headers (S-14.29) is passed on as it is. This is checked for every recording before any is decoded: one over 1,800 seconds is refused. Any other recording, including a WAV or MP3 without a length from its headers (a non-PCM WAV such as A-law, mu-law or ADPCM; no `data` chunk; MP3 frames that do not walk to the end), is decoded (S-14.30).
 **Inputs.** Each recording's bytes.
 **Outputs.** Recordings passed on, and those to decode.
-**Errors.** Over 1,800 seconds: 413 `Audio is too long (max 30 minutes).` **Flag: only source is Studio** (1,800 seconds).
+**Errors.** Over 1,800 seconds: 413 `Audio is too long (max 30 minutes).` **Flag: only source is Studio (for the later legal check)** (1,800 seconds).
 **Related.** S-14.29, S-14.30, S-14.31.
 
 ### S-14.29 A recording's length from its headers
@@ -4837,7 +4837,7 @@ Anything else has no length from its headers.
 **What it does.** Each recording to decode, in order: a playlist (the test of S-14.33) is refused. Otherwise the container is recognised from its bytes (WAV, AIFF, CAF, FLAC, Ogg, Matroska and WebM, MP4 and M4A, ADTS AAC, MPEG audio) and its default audio track decoded (PCM including A-law and mu-law, ADPCM, FLAC, Vorbis, AAC-LC, ALAC, MPEG layers I to III); a damaged packet is skipped, and a file cut short keeps what came before the cut. Each frame's channels are averaged into one (samples from −1 to 1), at the track's own rate (that of its first decoded block).
 - **Samples one recording may decode:** the request's first recording up to rate × 1,800 and at most 86,400,000; a later one up to rate × min(1,800, ⌈1,800 − the seconds before it⌉) and at most min(86,400,000 × that ÷ 1,800, 86,400,000 − the samples decoded before it), rounded down, where "before it" counts every earlier recording's seconds (passed on or decoded) and only decoded recordings' samples. When either part left is 0 or less, or the recording goes over while decoding, it is refused as too long.
 Opus, WMA, AMR, AC-3, HE-AAC and other codecs are not decoded (planned: S-14.40).
-**Flag: only source is Studio** (86,400,000 samples, which is 48 kHz for 30 minutes).
+**Flag: only source is Studio (for the later legal check)** (86,400,000 samples, which is 48 kHz for 30 minutes).
 **Inputs.** The recordings to decode.
 **Outputs.** Mono samples and a rate for each.
 **Errors.** Too long: 413 `Audio is too long (max 30 minutes).`; a playlist, no recognised container, no audio track, a codec it cannot decode, no samples, or a rate of 0: 400 `Could not decode the provided audio file.`
@@ -4850,7 +4850,7 @@ Opus, WMA, AMR, AC-3, HE-AAC and other codecs are not decoded (planned: S-14.40)
 - **Lengths:** each recording in order, passed on or decoded (samples ÷ rate): under 0.001 seconds is refused as too short; the running total over 1,800 seconds as too long.
 - **Size:** the WAV budget is 26,214,400 bytes (25 MiB) minus the bytes of the recordings passed on. With one decoded recording: kept as it is when 44 + 2 × samples fits the budget; else its new rate is ⌊max(1, ⌊(budget − 44) ÷ 2⌋) ÷ seconds⌋, at most its own rate, refused below 8,000, and the samples are resampled to it (refused if they still do not fit). With several: the highest rate R (searched by halving between 0 and the highest of their rates) at which the sum, over them, of 44 + 2 × (samples when R is at least its rate, else max(1, round(samples ÷ rate × R))) fits the budget; each recording above R is resampled to R; refused when R is under 8,000.
 - **Resampling** (linear): the new length is round(samples ÷ old rate × new rate) (halves to even), at least 1; new sample i is read at time i × (duration ÷ new length) on the straight line between the two old samples around it (old sample j at j × (duration ÷ old length)), the last old sample past the end.
-**Flag: only source is Studio** (0.001 seconds, 25 MiB, 8,000 Hz).
+**Flag: only source is Studio (for the later legal check)** (0.001 seconds, 25 MiB, 8,000 Hz).
 **Inputs.** The recordings' lengths and samples.
 **Outputs.** Decoded recordings that fit.
 **Errors.** 400 `Audio is too short (min 1 ms).`; 413 `Audio is too long (max 30 minutes).`; a rate below 8,000: 400 `Could not decode the provided audio file.`
@@ -4868,7 +4868,7 @@ Opus, WMA, AMR, AC-3, HE-AAC and other codecs are not decoded (planned: S-14.40)
 ### S-14.33 Clips on a running model
 
 **Status:** built, tested with the fake server only
-**What it does.** On `POST /v1/chat/completions`, once the model runs, after its recordings: a request with clips on a model that does not take video (S-14.35) is refused. The clip checks run again (S-14.4). For each clip, only as much of its base64 as gives its first 1,048,576 bytes is decoded; it is a playlist when, after a byte-order mark, spaces, tabs and line breaks, it starts `#EXTM3U` or `ffconcat`, or when, before its first zero byte, it holds `<mpd` and `dash:profile` or `3gpp:pss:profile:dash1` (any letter case), and a playlist is refused (it would make the model server open the files it names). Each clip part then becomes `{"type": "input_video", "input_video": {"data": <base64, without its header>}}`. Clips are passed on as they came (shrinking them is planned: S-14.39). HLS playlists are [RFC 8216](https://www.rfc-editor.org/rfc/rfc8216)'s, `ffconcat` is FFmpeg's [concat format](https://ffmpeg.org/ffmpeg-formats.html#concat), DASH manifests are ISO/IEC 23009-1's. **Flag: only source is Studio** (the 1 MiB looked at).
+**What it does.** On `POST /v1/chat/completions`, once the model runs, after its recordings: a request with clips on a model that does not take video (S-14.35) is refused. The clip checks run again (S-14.4). For each clip, only as much of its base64 as gives its first 1,048,576 bytes is decoded; it is a playlist when, after a byte-order mark, spaces, tabs and line breaks, it starts `#EXTM3U` or `ffconcat`, or when, before its first zero byte, it holds `<mpd` and `dash:profile` or `3gpp:pss:profile:dash1` (any letter case), and a playlist is refused (it would make the model server open the files it names). Each clip part then becomes `{"type": "input_video", "input_video": {"data": <base64, without its header>}}`. Clips are passed on as they came (shrinking them is planned: S-14.39). HLS playlists are [RFC 8216](https://www.rfc-editor.org/rfc/rfc8216)'s, `ffconcat` is FFmpeg's [concat format](https://ffmpeg.org/ffmpeg-formats.html#concat), DASH manifests are ISO/IEC 23009-1's. **Flag: only source is Studio (for the later legal check)** (the 1 MiB looked at).
 **Inputs.** The chat's clips; the running model.
 **Outputs.** `input_video` parts.
 **Errors.** No video: 400 `Video provided but the current GGUF model cannot take video input. It needs an mmproj with video support, and ffmpeg/ffprobe installed.`; a playlist: 400 `Could not process the provided video file.`; the clip checks' refusals (S-14.4).
@@ -4944,7 +4944,7 @@ On the Anthropic routes the same status and message come in Anthropic's shape (S
 ### S-14.39 Shrinking video clips
 
 **Status:** planned, not yet built
-**What it does.** When FFmpeg's programs (`ffmpeg`, `ffprobe`) are available, a clip larger than 640 × 360 pixels or shorter than 1 second is made smaller before the model server reads it: at most 640 × 360, at most 4 frames a second, at least 1 second long. Video is refused for a model whose model server cannot find FFmpeg's programs, with S-14.33's "cannot take video input" message, instead of being passed on to fail in the model server. Looking for those programs never reads another app's private folders (S-2.19). **Flag: only source is Studio** (640 × 360, 4 frames a second, 1 second).
+**What it does.** When FFmpeg's programs (`ffmpeg`, `ffprobe`) are available, a clip larger than 640 × 360 pixels or shorter than 1 second is made smaller before the model server reads it: at most 640 × 360, at most 4 frames a second, at least 1 second long. Video is refused for a model whose model server cannot find FFmpeg's programs, with S-14.33's "cannot take video input" message, instead of being passed on to fail in the model server. Looking for those programs never reads another app's private folders (S-2.19). **Flag: only source is Studio (for the later legal check)** (640 × 360, 4 frames a second, 1 second).
 **Inputs.** Clips; FFmpeg's programs.
 **Outputs.** Smaller clips.
 **Errors.** As S-14.33.
@@ -4980,7 +4980,7 @@ This section covers three companions of a local model: fine-tune adapters (LoRA)
 - `path` missing, not text, or (surrounding spaces removed) empty or over 512 characters: ``each LoRA needs a `path` of 1 to 512 characters``;
 - `scale` not a number from 0 to 2: ``LoRA '<path>': `scale` must be a number from 0 to 2``;
 - more than 8 items: `` `adapters` may name at most 8 adapters ``; the same `path` text twice: `duplicate LoRA path '<path>'; list each adapter at most once`.
-The limits (0 to 2, at most 8, each once): **Flag: only source is Studio**.
+The limits (0 to 2, at most 8, each once): **Flag: only source is Studio (for the later legal check)**.
 **Inputs.** `adapters` in the entry or the load route's body.
 **Outputs.** The adapters each load uses.
 **Errors.** In `gateway.toml`: a problem of S-2.4, written `local_model "<name>": <message>` (start-up stops, or 422 `config_write_rejected` when staging or applying). On the load route: 400 `invalid_load_settings`, the problems joined by `; ` (S-11.2), and nothing is stopped, loaded or remembered.
@@ -5096,11 +5096,11 @@ A file cut off after the header's key-value part passes and is refused by the mo
 
 **Status:** built, tested with the fake server only
 **What it does.** For each entry of S-15.11:
-- **A GGUF adapter's base model:** its header's `general.base_model.0.repo_url` when that is `https://huggingface.co/<org>/<name>` (giving `<org>/<name>`); else `base_model` in an `export_metadata.json` in its folder, then in the folder above (**Flag: only source is Studio**: that file is written by one fine-tuning tool's GGUF export); else `base_model_name_or_path` in an `adapter_config.json` beside it; else the header's `general.base_model.0.name`.
+- **A GGUF adapter's base model:** its header's `general.base_model.0.repo_url` when that is `https://huggingface.co/<org>/<name>` (giving `<org>/<name>`); else `base_model` in an `export_metadata.json` in its folder, then in the folder above (**Flag: only source is Studio (for the later legal check)**: that file is written by one fine-tuning tool's GGUF export); else `base_model_name_or_path` in an `adapter_config.json` beside it; else the header's `general.base_model.0.name`.
 - **A PEFT folder's base model:** `base_model_name_or_path` in its `adapter_config.json`.
 - **A PEFT folder's `features`**, from its `adapter_config.json` (`null` without one): `dora` (`use_dora` true, or `fine_tune_type` `dora` in any letter case); `full_state` (true when `full_state_modules` or `modules_to_save` is a non-empty list or object; otherwise from `adapter_model.safetensors`: true when any tensor name lacks `.lora_`; else from `adapters.safetensors`: true when any tensor name does not end in `.lora_a`, `.lora_b` or `.m`, `__metadata__` left out; `null` when neither can be read); `moe_target_parameters` (`target_parameters` not empty); `non_uniform` (`rank_pattern` or `alpha_pattern` not empty, or one of the per-module rank and scale keys an MLX fine-tuning export writes, whose names are listed in REQUIREMENTS.md).
 - **A PEFT folder named as an adapter** to load (one the list shows) is refused, since the model server loads only GGUF adapters: `LoRA '<path>' is a PEFT adapter folder; llama-server loads only GGUF adapters (convert it with llama.cpp's convert_lora_to_gguf.py)`.
-JSON files may start with a byte-order mark. The keys are Hugging Face PEFT's (https://huggingface.co/docs/peft) and MLX-LM's adapter files; the base-model header keys are GGUF's. Which keys make `full_state` and `non_uniform`: **Flag: only source is Studio**.
+JSON files may start with a byte-order mark. The keys are Hugging Face PEFT's (https://huggingface.co/docs/peft) and MLX-LM's adapter files; the base-model header keys are GGUF's. Which keys make `full_state` and `non_uniform`: **Flag: only source is Studio (for the later legal check)**.
 **Inputs.** The adapter files and folders.
 **Outputs.** `base_model`, `features`; the PEFT refusal.
 **Errors.** The PEFT refusal: as S-15.10.
@@ -5111,7 +5111,7 @@ JSON files may start with a byte-order mark. The keys are Hugging Face PEFT's (h
 **Status:** built, tested with the fake server only
 **What it does.** Tells which base model a PEFT adapter folder needs, from the path alone (the list is not consulted; a relative path is read from the Gateway's working folder). Reachable from this computer only, with the key or the sign-in cookie (S-3.4, S-3.6). A path refused by S-2.18 or S-2.19, from its text or where it resolves, gets the 404 below without any other file call. It answers only when the path is a folder holding `adapter_config.json`, or a file named `adapter_model*.safetensors` or `adapter_model*.bin` (letter case ignored, first 2,000 entries), and then:
 1. with `adapter_config.json`: read as UTF-8 (a leading byte-order mark skipped), it must be a JSON object, else 404; a non-empty text `base_model_name_or_path` is the answer;
-2. otherwise the folder's own name, read as a training-run folder name: split at its last `_`; the part after must be 6 or more ASCII digits, optionally followed by `-` and 2 or more digits; in the part before, the last `__project-` that is not the escaped `__project--`, and everything after it, are cut off, then `__project--` becomes `__project-`; what is left must start with a fixed prefix followed by `_`, and the rest must be 1 to 96 of `A-Z a-z 0-9 _ . -`, without `--` or `..`, not starting or ending with `-` or `.`, not ending `.git`; the answer is `<organisation>/<rest>`. The prefix and the Hugging Face organisation are one fine-tuning tool's and are given in REQUIREMENTS.md (**Flag: only source is Studio**).
+2. otherwise the folder's own name, read as a training-run folder name: split at its last `_`; the part after must be 6 or more ASCII digits, optionally followed by `-` and 2 or more digits; in the part before, the last `__project-` that is not the escaped `__project--`, and everything after it, are cut off, then `__project--` becomes `__project-`; what is left must start with a fixed prefix followed by `_`, and the rest must be 1 to 96 of `A-Z a-z 0-9 _ . -`, without `--` or `..`, not starting or ending with `-` or `.`, not ending `.git`; the answer is `<organisation>/<rest>`. The prefix and the Hugging Face organisation are one fine-tuning tool's and are given in REQUIREMENTS.md (**Flag: only source is Studio (for the later legal check)**).
 A GGUF adapter, listed or not, gets the 404 (its base model is in the list, S-15.12).
 **Inputs.** Query parameter `path` (required).
 **Outputs.** 200 `{"path": "<path as given>", "base_model": "<name>"}`.
@@ -5153,7 +5153,7 @@ The option names are llama.cpp's (llama-server README).
 **What it does.** Helper files are looked for beside the model's file (for a downloaded model, beside its downloaded file; helpers recorded with its download come first, S-15.27). F is the model's folder; the search root R is F, or F's parent when F's name is a quant label (such as `Q4_K_M` or `UD-Q4_K_XL`, optionally followed by `-<n>bpw`). Names are compared in lower case.
 - A helper's *family* is its file name without `.gguf`, without its kind's `<kind>-` prefix, a shard suffix `-NNNNN-of-NNNNN`, a trailing `-<KIND>`, a trailing quant label (an optional `UD-`, then one of `MXFP<n>…`, `NVFP<n>…`, `IQ<n>_<X>…`, `TQ<n>_<n>` or `PTQ<n>_<n>`, `Q<n>_K_<X>`, `Q<n>_<n>` with an optional `_G<n>` or `PQ…`, `Q<n>_K`, `BF16`, `F16`, `F32`, optionally followed by `-<n>bpw`), and, for MTP, a trailing `-shared`. A helper *pairs* with a model file when the model's file name starts with the family and the next character, if any, is not a letter or digit.
 - A helper named `<x>-NNNNN-of-MMMMM.gguf` is used through its first file, only when every file of the set is in the same folder; its size is the whole set's.
-The naming rules and the quant label list: **Flag: only source is Studio**.
+The naming rules and the quant label list: **Flag: only source is Studio (for the later legal check)**.
 **Inputs.** The model's file and folder.
 **Outputs.** Candidate helper files, used by S-15.17 to S-15.19.
 **Errors.** None.
@@ -5182,7 +5182,7 @@ The naming rules and the quant label list: **Flag: only source is Studio**.
 ### S-15.19 What counts as an MTP model
 
 **Status:** built and tested with a real model
-**What it does.** For the choice of options (S-15.20), a model is an *MTP model* when its header has `nextn_predict_layers` above 0, or its name (the `org/repo` of a downloaded model, else its file's path) or file name holds `-mtp` or matches `gemma[-_]?4[-_]` (Gemma 4 ships its head as a separate file), or an MTP head file was found or dropped as unloadable (S-15.17). It is *too small* when its name gives fewer than 3 billion parameters (the first of `a<n>b`, `e<n>b` or `<n>b` between `-`, `_`, `/` or the ends; `m` in place of `b` means millions) and there is no MTP head file. Its *head is missing* when there is no head file and no own head, and it has a Gemma 4 name or an unloadable head. These rules (the name patterns and the 3 billion): **Flag: only source is Studio**.
+**What it does.** For the choice of options (S-15.20), a model is an *MTP model* when its header has `nextn_predict_layers` above 0, or its name (the `org/repo` of a downloaded model, else its file's path) or file name holds `-mtp` or matches `gemma[-_]?4[-_]` (Gemma 4 ships its head as a separate file), or an MTP head file was found or dropped as unloadable (S-15.17). It is *too small* when its name gives fewer than 3 billion parameters (the first of `a<n>b`, `e<n>b` or `<n>b` between `-`, `_`, `/` or the ends; `m` in place of `b` means millions) and there is no MTP head file. Its *head is missing* when there is no head file and no own head, and it has a Gemma 4 name or an unloadable head. These rules (the name patterns and the 3 billion): **Flag: only source is Studio (for the later legal check)**.
 **Inputs.** The model's names and header; S-15.17's result.
 **Outputs.** MTP model, too small, head missing.
 **Errors.** None.
@@ -5197,7 +5197,7 @@ The naming rules and the quant label list: **Flag: only source is Studio**.
 - `mtp`, `mtp-ngram`: not an MTP model: default for `mtp`, n-gram for `mtp-ngram`; head missing: the fallback; else MTP (chained for `mtp-ngram`).
 - `auto`, the first that applies: (1) a model with its own head and hybrid layers (`ssm.inner_size` and `full_attention_interval` in its header), no head file, a graphics card found, some layers off the card (the load's plan is partial, S-12.37, or `gpu_layers` is set below the layer count) and an MTP type in the build: `--spec-type none`, reason `mtp_partial_offload`; (2) a DSpark helper and the build has DSpark: that helper; (3) a DFlash helper and the build has DFlash, unless a projector is loaded and the model's header has M-RoPE sections (`rope.dimension_sections` with an entry above 0) while the helper's does not: that helper; (4) a model with its own head and `attention.kv_lora_rank` (MLA), no head file, architecture not `glm5next` or `glm5-next`, and the environment variable `RUNVIL_MLA_MTP` not `1`, `true`, `yes` or `on`: n-gram when the build has it, else nothing; reason `mla_mtp_disabled`; (5) an MTP model, not too small: head missing: the fallback; else MTP, chained with n-gram when no graphics card was found; (6) an MTP model, too small: head missing: the fallback; else n-gram when the build has it, else nothing; (7) any other model: default.
 - On a Vulkan build (S-12.1), when the options run a helper type (anything but `none` and the n-gram types), the model's vocabulary size is not a multiple of 64 and the build has the option: `--no-spec-draft-backend-sampling` after them.
-The option names are llama.cpp's. The n-gram numbers (24, 48, 64), the order of `auto`'s steps and the Vulkan rule: **Flag: only source is Studio**.
+The option names are llama.cpp's. The n-gram numbers (24, 48, 64), the order of `auto`'s steps and the Vulkan rule: **Flag: only source is Studio (for the later legal check)**.
 **Inputs.** The mode; S-15.15 to S-15.19; the load's plan and the cards found (S-12).
 **Outputs.** The speculative options, a fallback reason.
 **Errors.** None of its own: a start that fails is S-15.25.
@@ -5206,7 +5206,7 @@ The option names are llama.cpp's. The n-gram numbers (24, 48, 64), the order of 
 ### S-15.21 Draft depth
 
 **Status:** built and tested with a real model
-**What it does.** The depth passed with a helper or MTP (S-15.20) is `draft_max` when set, otherwise 2 when a graphics card was found and 3 when none was (3 for DSpark either way). The defaults: **Flag: only source is Studio**.
+**What it does.** The depth passed with a helper or MTP (S-15.20) is `draft_max` when set, otherwise 2 when a graphics card was found and 3 when none was (3 for DSpark either way). The defaults: **Flag: only source is Studio (for the later legal check)**.
 **Inputs.** `draft_max`; the cards found (S-12).
 **Outputs.** The depth.
 **Errors.** None.
@@ -5271,7 +5271,7 @@ The log names the choice, the helper file and the reason.
 - the MTP head, when the mode is `auto`, `mtp` or `mtp-ngram` and the model's file has no own head: the first top-level `mtp-*.gguf` by name whose split set is complete;
 - a DSpark helper, when the mode is `auto` or `dspark` and the build has DSpark: any helper of that kind (by name or in a `dspark/` folder), `Q8_0` first, then by name;
 - a DFlash helper, when the mode is `auto` or `dflash` and the build has DFlash (for `auto`, not when a DSpark helper was fetched): a top-level `dflash-*.gguf` whose complete set is smaller in all than the model's files, ranked against the model's file name (pairing first, then naming no model, then naming another model; then precision and name).
-Each is found or downloaded as the model's own files are (the models folder, the Hugging Face cache read only, then a download, S-18), and its size is added to the load's progress total (S-10.22). A helper that cannot be downloaded leaves the load without it, with a warning in the log; cancelling the load stops it as before. A downloaded DFlash file whose header does not say `dflash` is not used. The helpers fetched or found are recorded in the version's download record (`.runvil-<QUANT>.json`, S-18) as `"helpers": [{"kind": "mtp" | "dspark" | "dflash", "files": [...]}]` (left out when none; an older record without it reads as none). Without a network, the recorded helpers whose files are all still on disk are used, by loads and by the estimate. Which helper files are fetched: **Flag: only source is Studio**.
+Each is found or downloaded as the model's own files are (the models folder, the Hugging Face cache read only, then a download, S-18), and its size is added to the load's progress total (S-10.22). A helper that cannot be downloaded leaves the load without it, with a warning in the log; cancelling the load stops it as before. A downloaded DFlash file whose header does not say `dflash` is not used. The helpers fetched or found are recorded in the version's download record (`.runvil-<QUANT>.json`, S-18) as `"helpers": [{"kind": "mtp" | "dspark" | "dflash", "files": [...]}]` (left out when none; an older record without it reads as none). Without a network, the recorded helpers whose files are all still on disk are used, by loads and by the estimate. Which helper files are fetched: **Flag: only source is Studio (for the later legal check)**.
 **Inputs.** The mode; the repo's file list; the build (S-15.15).
 **Outputs.** Helper files on disk and in the record.
 **Errors.** None of its own: a failed helper download is a warning.
@@ -5345,7 +5345,7 @@ A model *makes embeddings* when S-9.16 says it is an embedding model; it is unkn
 ### S-15.34 Inputs too long are shortened and sent again
 
 **Status:** built and tested with a real model
-**What it does.** With `truncate` true (the default), when the model server answers 400 or 500 with an error message holding `input (N tokens) is too large to process. increase the physical batch size (current batch size: B)` (limit B), `input (N tokens) is larger than the max context size (C tokens)` (limit C) or `request (N tokens) exceeds the available context size (C tokens)` (limit C − 1) (llama-server's own messages), the inputs are cut and sent again, at most twice; each retry uses the smallest limit seen. Per item of the original input (text counts as one item; a list holding anything but text and lists is not cut): a list of tokens is kept; text that is ASCII and whose length plus 8 is at most the limit is kept; otherwise it is tokenized by the model (`/tokenize` with `add_special` true, remembered across retries) and kept when within the limit; else it is tokenized again without special tokens, and when the plain tokens appear inside the full ones (starting at a position from 0 up to the number of special tokens) and the limit is larger than the number of special tokens, it becomes a list of tokens: the special tokens before, the first (limit − special tokens) plain tokens, the special tokens after. When nothing was cut, or a tokenize call failed, the refusal is answered as it came. The answer's `usage` is the model server's for the last try. With `truncate: false` the model server's refusal is answered as it came (S-4.18). The ASCII shortcut and its 8: **Flag: only source is Studio**.
+**What it does.** With `truncate` true (the default), when the model server answers 400 or 500 with an error message holding `input (N tokens) is too large to process. increase the physical batch size (current batch size: B)` (limit B), `input (N tokens) is larger than the max context size (C tokens)` (limit C) or `request (N tokens) exceeds the available context size (C tokens)` (limit C − 1) (llama-server's own messages), the inputs are cut and sent again, at most twice; each retry uses the smallest limit seen. Per item of the original input (text counts as one item; a list holding anything but text and lists is not cut): a list of tokens is kept; text that is ASCII and whose length plus 8 is at most the limit is kept; otherwise it is tokenized by the model (`/tokenize` with `add_special` true, remembered across retries) and kept when within the limit; else it is tokenized again without special tokens, and when the plain tokens appear inside the full ones (starting at a position from 0 up to the number of special tokens) and the limit is larger than the number of special tokens, it becomes a list of tokens: the special tokens before, the first (limit − special tokens) plain tokens, the special tokens after. When nothing was cut, or a tokenize call failed, the refusal is answered as it came. The answer's `usage` is the model server's for the last try. With `truncate: false` the model server's refusal is answered as it came (S-4.18). The ASCII shortcut and its 8: **Flag: only source is Studio (for the later legal check)**.
 **Inputs.** `truncate`; the model server's refusal.
 **Outputs.** The answer for the shortened inputs.
 **Errors.** The model server's refusal, when nothing can be cut: S-4.18.
@@ -5363,7 +5363,7 @@ A model *makes embeddings* when S-9.16 says it is an embedding model; it is unkn
 ### S-15.36 The default embedding model
 
 **Status:** built and tested with a real model
-**What it does.** `[local] embedding_model` (S-2.23) names the model that answers embeddings when no other does (S-15.32). Left out, it is the built-in default: the F16 GGUF build of BAAI's `bge-small-en-v1.5` (https://huggingface.co/BAAI/bge-small-en-v1.5; about 70 MB, 384 numbers per vector), whose Hugging Face name and GGUF repo are given in REQUIREMENTS.md (**Flag: only source is Studio**: the choice of model and of GGUF repo). Its **GGUF repo**: for the default, that GGUF repo; for a name holding `gguf` as a whole word (split at anything not a letter or digit, any letter case), the name's own repo; else `<repo>-GGUF`. **What is downloaded:** `<GGUF repo>:<QUANT>`, the quant from the name's `:QUANT`, else `F16`. A configured local model whose name equals the embedding model's name answers as configured; otherwise the Gateway adds the helper of S-15.37.
+**What it does.** `[local] embedding_model` (S-2.23) names the model that answers embeddings when no other does (S-15.32). Left out, it is the built-in default: the F16 GGUF build of BAAI's `bge-small-en-v1.5` (https://huggingface.co/BAAI/bge-small-en-v1.5; about 70 MB, 384 numbers per vector), whose Hugging Face name and GGUF repo are given in REQUIREMENTS.md (**Flag: only source is Studio (for the later legal check)**: the choice of model and of GGUF repo). Its **GGUF repo**: for the default, that GGUF repo; for a name holding `gguf` as a whole word (split at anything not a letter or digit, any letter case), the name's own repo; else `<repo>-GGUF`. **What is downloaded:** `<GGUF repo>:<QUANT>`, the quant from the name's `:QUANT`, else `F16`. A configured local model whose name equals the embedding model's name answers as configured; otherwise the Gateway adds the helper of S-15.37.
 **Inputs.** `[local] embedding_model`.
 **Outputs.** The embedding model's name, GGUF repo and download.
 **Errors.** The name's checks: S-15.39.
@@ -5372,7 +5372,7 @@ A model *makes embeddings* when S-9.16 says it is an embedding model; it is unkn
 ### S-15.37 The embedding helper
 
 **Status:** built, tested with the fake server only
-**What it does.** When no configured model answers for the embedding model (S-15.36), the Gateway adds a local model on first need: its name is the embedding model's name (S-9.8), its `source` what is downloaded (S-15.36), and it has no other settings. It loads as any `org/repo:QUANT` model does (downloaded into the models folder on first load, or read from the Hugging Face cache, S-18, S-19) and starts in embedding mode (S-15.33), with `--n-gpu-layers <n> --fit off`, where n follows `[local] embedding_device`: `gpu`: -1 (every layer on the card); `cpu`: 0; `auto`: -1 when some graphics card the model server reports (S-12.6) has at least 1,073,741,824 bytes (1 GiB) free, or is an Apple chip, else 0. `auto` is decided when the helper is added and kept until it is removed. It is listed like other models while ready (S-9) and is forgotten when the Gateway stops. It sits beside the other models as S-10.13 says. Requests arriving together on first use wait for one another, so all get the same helper. When an applied edit (S-2.9) changes `[local] embedding_model` or `[local] embedding_device` so that the helper no longer matches (its name, its download or its device setting), the helper is first taken off the model list and then unloaded, even mid-reply, as the unload route's `force` does; a request still holding it that would need to start it again gets S-10.13's 503. The 1 GiB rule: **Flag: only source is Studio**.
+**What it does.** When no configured model answers for the embedding model (S-15.36), the Gateway adds a local model on first need: its name is the embedding model's name (S-9.8), its `source` what is downloaded (S-15.36), and it has no other settings. It loads as any `org/repo:QUANT` model does (downloaded into the models folder on first load, or read from the Hugging Face cache, S-18, S-19) and starts in embedding mode (S-15.33), with `--n-gpu-layers <n> --fit off`, where n follows `[local] embedding_device`: `gpu`: -1 (every layer on the card); `cpu`: 0; `auto`: -1 when some graphics card the model server reports (S-12.6) has at least 1,073,741,824 bytes (1 GiB) free, or is an Apple chip, else 0. `auto` is decided when the helper is added and kept until it is removed. It is listed like other models while ready (S-9) and is forgotten when the Gateway stops. It sits beside the other models as S-10.13 says. Requests arriving together on first use wait for one another, so all get the same helper. When an applied edit (S-2.9) changes `[local] embedding_model` or `[local] embedding_device` so that the helper no longer matches (its name, its download or its device setting), the helper is first taken off the model list and then unloaded, even mid-reply, as the unload route's `force` does; a request still holding it that would need to start it again gets S-10.13's 503. The 1 GiB rule: **Flag: only source is Studio (for the later legal check)**.
 **Inputs.** `[local] embedding_model`, `[local] embedding_device`; the cards.
 **Outputs.** The helper model.
 **Errors.** Its load's failures: S-10.28.
@@ -6071,7 +6071,7 @@ This section covers finding models before they are downloaded: which source mode
 ### S-17.2 The DNS check for mainland China
 
 **Status:** built, tested with the fake server only
-**What it does.** For the automatic choice (S-17.1), the Gateway reads this computer's DNS servers once per run, without any network request: on Windows the IPv4 DNS servers of the network adapters that are up; elsewhere every line that is exactly `nameserver <address>` in `/etc/resolv.conf` and in `/run/systemd/resolve/resolv.conf`. The check is true when one of them is, matched whole, one of: `223.5.5.5`, `223.6.6.6`, `119.29.29.29`, `119.28.28.28`, `182.254.116.116`, `114.114.114.110`, `114.114.114.114`, `114.114.114.115`, `114.114.114.119`, `114.114.115.110`, `114.114.115.114`, `114.114.115.115`, `114.114.115.119`, `180.76.76.76`, `1.2.4.8`, `210.2.4.8`, `100.100.2.136`, `100.100.2.138`, `183.60.82.19`, `183.60.82.98`, `183.60.83.19`, `183.60.83.98`. Tests give a stand-in list and never read the computer's own servers (REQUIREMENTS.md). The list of resolvers: **Flag: only source is Studio** (they are addresses of public DNS services run in mainland China, but the list was not checked against those services' own pages).
+**What it does.** For the automatic choice (S-17.1), the Gateway reads this computer's DNS servers once per run, without any network request: on Windows the IPv4 DNS servers of the network adapters that are up; elsewhere every line that is exactly `nameserver <address>` in `/etc/resolv.conf` and in `/run/systemd/resolve/resolv.conf`. The check is true when one of them is, matched whole, one of: `223.5.5.5`, `223.6.6.6`, `119.29.29.29`, `119.28.28.28`, `182.254.116.116`, `114.114.114.110`, `114.114.114.114`, `114.114.114.115`, `114.114.114.119`, `114.114.115.110`, `114.114.115.114`, `114.114.115.115`, `114.114.115.119`, `180.76.76.76`, `1.2.4.8`, `210.2.4.8`, `100.100.2.136`, `100.100.2.138`, `183.60.82.19`, `183.60.82.98`, `183.60.83.19`, `183.60.83.98`. Tests give a stand-in list and never read the computer's own servers (REQUIREMENTS.md). The list of resolvers: **Flag: only source is Studio (for the later legal check)** (they are addresses of public DNS services run in mainland China, but the list was not checked against those services' own pages).
 **Inputs.** The computer's DNS servers.
 **Outputs.** Whether one of them matches.
 **Errors.** None: servers that cannot be read count as none.
@@ -6082,7 +6082,7 @@ This section covers finding models before they are downloaded: which source mode
 **Status:** built and tested with a real model
 **What it does.** Reads the file list of a repo `org/repo` from the download source in effect (S-17.1), without downloading any file. The version list (S-17.17), the questions about a repo that is not on the computer (S-9.18, S-15.41), loads (S-10) and downloads (S-18) use it.
 - **Hugging Face:** `GET <[hf] base_url>/api/models/<org>/<repo>/tree/main?recursive=true`, each path part percent-encoded on its own. While an answer has a `Link` header part marked `rel="next"`, that address is fetched next. Only entries with `"type": "file"` are kept; an entry with `lfs` gives its size and SHA-256 as `lfs.size` and `lfs.oid`, any other its `size` and no checksum. The token: S-17.5 (and S-17.6 when it is refused). 15 seconds to connect and 60 seconds for each read.
-- **ModelScope:** `GET <ModelScope>/api/v1/models/<name>/repo/files?Revision=master&Recursive=true`, with no token; the entries of `Data.Files` whose `Type` is not `tree`, each with `Path`, `Size` and `Sha256` (lower case; empty means no checksum). `<ModelScope>` is `https://www.modelscope.cn`, or `RUNVIL_MODELSCOPE_URL` with a trailing `/` removed. `<name>` is the repo's own name, except for repos ModelScope keeps under another name (letter case ignored): `MiniMaxAI/MiniMax-H3` → `MiniMax/MiniMax-H3`, `MiniMaxAI/MiniMax-Music3` → `MiniMax/MiniMax-Music3`, `OpenMOSS-Team/MOSS-TTS-Local-Transformer-v1.5` → `openmoss/MOSS-TTS-Local-Transformer-v1.5`, `OpenMOSS-Team/MOSS-TTS-Nano-100M` → `openmoss/MOSS-TTS-Nano-100M`, `OpenMOSS-Team/MOSS-Audio-Tokenizer-v2` → `openmoss/MOSS-Audio-Tokenizer-v2`, `OpenMOSS-Team/MOSS-Audio-Tokenizer-Nano` → `openmoss/MOSS-Audio-Tokenizer-Nano`, `Shakker-Labs/FLUX.1-dev-ControlNet-Union-Pro` → `AI-ModelScope/FLUX.1-dev-ControlNet-Union-Pro`, and two speech-recognition repos listed in REQUIREMENTS.md (both kept on ModelScope under `ggml-org`). The files keep their Hugging Face names on the computer (S-18). The table: **Flag: only source is Studio**.
+- **ModelScope:** `GET <ModelScope>/api/v1/models/<name>/repo/files?Revision=master&Recursive=true`, with no token; the entries of `Data.Files` whose `Type` is not `tree`, each with `Path`, `Size` and `Sha256` (lower case; empty means no checksum). `<ModelScope>` is `https://www.modelscope.cn`, or `RUNVIL_MODELSCOPE_URL` with a trailing `/` removed. `<name>` is the repo's own name, except for repos ModelScope keeps under another name (letter case ignored): `MiniMaxAI/MiniMax-H3` → `MiniMax/MiniMax-H3`, `MiniMaxAI/MiniMax-Music3` → `MiniMax/MiniMax-Music3`, `OpenMOSS-Team/MOSS-TTS-Local-Transformer-v1.5` → `openmoss/MOSS-TTS-Local-Transformer-v1.5`, `OpenMOSS-Team/MOSS-TTS-Nano-100M` → `openmoss/MOSS-TTS-Nano-100M`, `OpenMOSS-Team/MOSS-Audio-Tokenizer-v2` → `openmoss/MOSS-Audio-Tokenizer-v2`, `OpenMOSS-Team/MOSS-Audio-Tokenizer-Nano` → `openmoss/MOSS-Audio-Tokenizer-Nano`, `Shakker-Labs/FLUX.1-dev-ControlNet-Union-Pro` → `AI-ModelScope/FLUX.1-dev-ControlNet-Union-Pro`, and two speech-recognition repos listed in REQUIREMENTS.md (both kept on ModelScope under `ggml-org`). The files keep their Hugging Face names on the computer (S-18). The table: **Flag: only source is Studio (for the later legal check)**.
 Every request sends `User-Agent: runvil-gateway/<version>`.
 **Inputs.** The repo's name; the source in effect; the token.
 **Outputs.** The files, each with its path, size and SHA-256 (or none).
@@ -6258,7 +6258,7 @@ A repo without GGUF files answers 200 with no rows. With these sizes, the cards 
 
 **Status:** built, tested with the fake server only
 **What it does.** Each row of the version list carries:
-- `downloaded`: true when every file of the version, every helper file of S-15.28 and, when the repo lists a projector, any one projector have a counted copy (S-17.18); or else when every file of the version is present by name in one place (the models folder, or one snapshot of the Hugging Face cache), whatever its size, those sizes adding up to at least 99% of the listed total, every such helper file is present by name somewhere, and, when the repo lists a projector, some projector is present by name. A version with a download mark (S-18) is never downloaded. The 99%: **Flag: only source is Studio**.
+- `downloaded`: true when every file of the version, every helper file of S-15.28 and, when the repo lists a projector, any one projector have a counted copy (S-17.18); or else when every file of the version is present by name in one place (the models folder, or one snapshot of the Hugging Face cache), whatever its size, those sizes adding up to at least 99% of the listed total, every such helper file is present by name somewhere, and, when the repo lists a projector, some projector is present by name. A version with a download mark (S-18) is never downloaded. The 99%: **Flag: only source is Studio (for the later legal check)**.
 - `partly_downloaded`: true when the version is not downloaded and one of its own files (not a projector or helper shared with other versions) has a counted copy or an unfinished `<file>.part` or `<file>.xet.part` in the models folder, or the version has a download mark (S-18).
 - `remaining_bytes`: only for a partly downloaded version, the bytes still to fetch: each file a download would fetch counts 0 when it has a counted copy, its size less the length of its `.part` file when the models folder has one, else its size; the projector counts 0 when any projector of the repo is on the computer. Otherwise null.
 - `missing_helper_file` and `missing_helper_bytes`: when the version's files and a projector are on the computer and exactly one helper file of S-15.28 is not, its path in the repo and its size; otherwise null and 0.
@@ -6529,7 +6529,7 @@ Bytes written count toward the progress. Any failure deletes the `.xet.part` fil
 ### S-18.11 Xet failures fall back to plain HTTP
 
 **Status:** built, tested with the fake server only
-**What it does.** A Xet transfer that fails for any reason other than a cancel or a refused token is logged and counted, and that file is fetched over plain HTTP (S-18.3, with resume). Two Xet failures in a row, with no Xet success between, switch Xet off for 24 hours under `auto`; a success resets the count. The switch belongs to the running Gateway and is forgotten when it stops. Under `xet`, Xet is tried even while switched off. The 30-second stall, the two failures and the 24 hours: **Flag: only source is Studio**.
+**What it does.** A Xet transfer that fails for any reason other than a cancel or a refused token is logged and counted, and that file is fetched over plain HTTP (S-18.3, with resume). Two Xet failures in a row, with no Xet success between, switch Xet off for 24 hours under `auto`; a success resets the count. The switch belongs to the running Gateway and is forgotten when it stops. Under `xet`, Xet is tried even while switched off. The 30-second stall, the two failures and the 24 hours: **Flag: only source is Studio (for the later legal check)**.
 **Inputs.** Xet failures and successes.
 **Outputs.** Plain HTTP for that file; Xet switched off for a while.
 **Errors.** A cancel or a refused token: the download fails as for plain HTTP.
@@ -6779,10 +6779,10 @@ Then S-18.32's checks run and S-18.33's download starts.
   1. `GET <[hf] base_url>/api/models/<repo>` (8 seconds), then the file list (S-17.3; all its pages within 8 seconds). When the model page's `id` is the repo in another letter case, that spelling is used from then on. A refusal is read as S-17.17 reads one (not found → 404, gated → 403, other 4xx as sent); 401 → the 401 below; 403 → check 2's 403; 404 → remembered, then the usual answer, or, with a quant that looks like one, the 404 below; no answer in time, a 5xx or anything else → 503 `model_lookup_failed`.
   2. When the model page's `gated` is not `false` or missing and `GET <[hf] base_url>/api/models/<repo>/auth-check` (8 seconds) answers 401 or 403: 403. Any other answer leaves it to the download itself.
   3. **Versions** (S-17.16). None: remembered, then the usual answer, or, with a quant that looks like one, the 400 `not_gguf`.
-  4. **Code that runs on load:** each of `config.json`, `tokenizer_config.json`, `preprocessor_config.json`, `processor_config.json` and `video_preprocessor_config.json` the repo lists is read (`resolve/main`; at most 4 MiB each, a file declared bigger refused without reading, reading stopped once past 4 MiB; 20 seconds for all). A non-empty `auto_map` object or list at any depth up to 12 (the [Transformers documentation](https://huggingface.co/docs/transformers/custom_models) describes `auto_map` as how a repo names its own code), or a non-empty `model_file` at the top: 403. A file that cannot be read or parsed, or the time running out: the same 403, saying it could not be checked. The list of files and `model_file`: **Flag: only source is Studio**.
+  4. **Code that runs on load:** each of `config.json`, `tokenizer_config.json`, `preprocessor_config.json`, `processor_config.json` and `video_preprocessor_config.json` the repo lists is read (`resolve/main`; at most 4 MiB each, a file declared bigger refused without reading, reading stopped once past 4 MiB; 20 seconds for all). A non-empty `auto_map` object or list at any depth up to 12 (the [Transformers documentation](https://huggingface.co/docs/transformers/custom_models) describes `auto_map` as how a repo names its own code), or a non-empty `model_file` at the top: 403. A file that cannot be read or parsed, or the time running out: the same 403, saying it could not be checked. The list of files and `model_file`: **Flag: only source is Studio (for the later legal check)**.
   5. **The version:** a quant matching a version's label (letter case ignored) is that version; a quant that looks like one and matches none: the 404 below; no quant, or a tag like `latest`: the preferred version (S-9.14).
   6. **Pictures or recordings** in the request (as section 14 finds them) and the repo has no projector: 400.
-  7. **Disk:** the bytes of the version's files, its projector (when the repo has one) and its helper files (S-15.28; an MTP head is counted even when the model turns out to carry its own) that have no counted copy (S-17.18), plus 5 GiB, against the free space on the models folder's drive (at its nearest existing folder); when that cannot be read, the download goes ahead. The 5 GiB: **Flag: only source is Studio**.
+  7. **Disk:** the bytes of the version's files, its projector (when the repo has one) and its helper files (S-15.28; an MTP head is counted even when the model turns out to carry its own) that have no counted copy (S-17.18), plus 5 GiB, against the free space on the models folder's drive (at its nearest existing folder); when that cannot be read, the download goes ahead. The 5 GiB: **Flag: only source is Studio (for the later legal check)**.
   8. A job for `<repo>:<quant>` already running (letter case ignored), or a model of that name: 503.
 **Inputs.** The request; Hugging Face's answers.
 **Outputs.** A refusal, or S-18.33's download.
@@ -6946,7 +6946,7 @@ This section covers the GGUF models the Gateway finds on the computer without be
 **What it does.** Helper models that other features download are left out of everything found on disk (the models folder, the Hugging Face cache, other apps' folders, remembered download folders and scan folders); `[[local_model]]` entries are never hidden. A found model is hidden when its name, its repo (for a version found by repo), its file's path or its snapshot folder matches:
 - **a hidden repo**, compared whole and ignoring letter case, for values shaped `owner/name` (a letter or digit first, then letters, digits, `_`, `.`, `-`): `ggml-org/models` (llama.cpp's test models, https://huggingface.co/ggml-org/models); the embedding model in use (S-15.36, its name without `:QUANT`) and its GGUF repo; `audio-cpp/audio.cpp-GGUF`; the built-in default embedding model's repos and the speech-recognition repos listed in REQUIREMENTS.md; and these 30 repos: `convaiinnovations/laya`, `Cloudflare/clef-flash`, `Cloudflare/clef`, `mlx-community/clef-omni-8bit`, `ggml-org/Kev-0.8B-GGUF`, `ggml-org/Kev-4B-GGUF`, `ggml-org/Kev-9B-GGUF`, `ggml-org/lev-GGUF`, `ggml-org/Bespoke-Nimble-9B-v3-GGUF`, `ggml-org/OpenJev-GGUF`, `ggml-org/Laya-GGUF`, `ggml-org/Julia-1-GGUF`, `LiquidAI/d1-omni-600M-GGUF`, `LiquidAI/d1-2B-GGUF`, `LiquidAI/d1-Omni-2B-GGUF`, `LiquidAI/d1-3B-GGUF`, `nativ-community/decider-2b`, `ggml-org/Clef-Flash-GGUF`, `ggml-org/Clef-GGUF`, `SupersonicLabs/Julia-1`, `interfaze-ai/lev`, `jaredpalmer/kev-0.8b`, `jaredpalmer/kev-4b`, `jaredpalmer/kev-9b`, `bespokelabs/Bespoke-Nimble-9B-v3`, `openjev/openjev-MLX`, `LiquidAI/d1-omni-600M-MLX-8bit`, `LiquidAI/d1-2B-MLX-8bit`, `LiquidAI/d1-Omni-2B-MLX-8bit`, `LiquidAI/d1-3B-MLX-8bit`;
 - **for any other value** (a path; `\` read as `/`, letter case ignored): its last part is `stories260k.gguf` (llama.cpp's tiny test model, from https://huggingface.co/karpathy/tinyllamas); its last part is `bge-small-en-v1.5` or starts with it followed by `-`, `_` or `.`; one of its parts is `models--<owner>--<name>` of a hidden repo, or two parts in a row are a hidden repo's owner and name; or the file's own folder, or the `snapshots/*` folders of a cache repo, hold a `config.json` (at most 4 MiB read) whose `model_type` is `whisper` or whose `architectures` include `WhisperForConditionalGeneration` (Transformers' names, https://huggingface.co/docs/transformers/model_doc/whisper).
-Which repos and names are hidden: **Flag: only source is Studio**.
+Which repos and names are hidden: **Flag: only source is Studio (for the later legal check)**.
 **Inputs.** The models found; `[local] embedding_model`.
 **Outputs.** Hidden models left out.
 **Errors.** None.
@@ -6996,7 +6996,7 @@ A change of `[hf] cache_dir` takes effect at the next update (S-19.2). A cache r
 ### S-19.10 LM Studio's models (read only)
 
 **Status:** built, tested with the fake server only
-**What it does.** LM Studio's folders are: the `downloadsFolder` text in `~/.lmstudio/settings.json` (read with or without a byte-order mark; a missing or unreadable file, or a value that is not text, is ignored), `~/.lmstudio/models` and `~/.cache/lm-studio/models`. In each, the GGUF files directly in it, directly in each folder in it, and directly in each folder inside those (LM Studio's `publisher/model` layout) are found, at most 2,000 entries looked at, with S-19.9's rules for each folder. Each is a model named by its file's full path (S-9.8). Sources: LM Studio's default models folder `~/.lmstudio/models` and its `publisher/model` layout (https://lmstudio.ai/docs/app/basics/download-model); the older `~/.cache/lm-studio/models` and the `downloadsFolder` setting: **Flag: only source is Studio**.
+**What it does.** LM Studio's folders are: the `downloadsFolder` text in `~/.lmstudio/settings.json` (read with or without a byte-order mark; a missing or unreadable file, or a value that is not text, is ignored), `~/.lmstudio/models` and `~/.cache/lm-studio/models`. In each, the GGUF files directly in it, directly in each folder in it, and directly in each folder inside those (LM Studio's `publisher/model` layout) are found, at most 2,000 entries looked at, with S-19.9's rules for each folder. Each is a model named by its file's full path (S-9.8). Sources: LM Studio's default models folder `~/.lmstudio/models` and its `publisher/model` layout (https://lmstudio.ai/docs/app/basics/download-model); the older `~/.cache/lm-studio/models` and the `downloadsFolder` setting: **Flag: only source is Studio (for the later legal check)**.
 **Inputs.** The home folder; LM Studio's settings file.
 **Outputs.** LM Studio's models.
 **Errors.** None of its own.
@@ -7008,7 +7008,7 @@ A change of `[hf] cache_dir` takes effect at the next update (S-19.2). A cache r
 **What it does.** Ollama's folders are `OLLAMA_MODELS` (when set and not empty), `~/.ollama/models`, `/usr/share/ollama/.ollama/models` and `/var/lib/ollama/.ollama/models`. In each that has a `manifests` folder, every file under `manifests` (any depth, name order; folders reached through a link or junction are not entered) is read as the manifest of `<host>/<namespace...>/<repo>/<tag>` (at least three parts). The repo is: for host `registry.ollama.ai` with namespace `library`, the rest (`tiny`); for `registry.ollama.ai` otherwise, namespace and name; for another host, the host too (`hf.co/org/repo`).
 - **Skipped:** not JSON (a byte-order mark is allowed) or not an object; `config` present but not an object; a config file that exists but is not a JSON object; `layers` not a list; a layer whose `mediaType` is not one of `application/vnd.ollama.image.` followed by `model`, `projector`, `license`, `template`, `params`, `system`, `messages`, `prompt`, `draft` or `embed`; a model or projector layer whose file is missing; no model layer. A layer's file is `<folder>/blobs/<algorithm>-<value>` for a digest `<algorithm>:<value>`, its name only letters, digits, `.`, `_`, `+`, `-`.
 - **Each tag is a model** named `ollama/<repo>:<tag>` (S-9.8); its file is the model layer's file and its projector the projector layer's file, both read where they are (sizes, estimates).
-Sources: Ollama's model folders and `OLLAMA_MODELS` (https://github.com/ollama/ollama/blob/main/docs/faq.md, "Where are models stored?"); the manifest, layer and blob layout and media types (Ollama's own code, https://github.com/ollama/ollama, `server/images.go`). `/var/lib/ollama/.ollama/models`: **Flag: only source is Studio**.
+Sources: Ollama's model folders and `OLLAMA_MODELS` (https://github.com/ollama/ollama/blob/main/docs/faq.md, "Where are models stored?"); the manifest, layer and blob layout and media types (Ollama's own code, https://github.com/ollama/ollama, `server/images.go`). `/var/lib/ollama/.ollama/models`: **Flag: only source is Studio (for the later legal check)**.
 **Inputs.** `OLLAMA_MODELS`; the home folder.
 **Outputs.** Ollama's tags.
 **Errors.** None of its own.
@@ -7026,7 +7026,7 @@ Sources: Ollama's model folders and `OLLAMA_MODELS` (https://github.com/ollama/o
 ### S-19.13 Hermes' models (read only)
 
 **Status:** built, tested with the fake server only
-**What it does.** Hermes' own home is, on Windows, `%LOCALAPPDATA%\hermes` (else `~/AppData/Local/hermes`), elsewhere `~/.hermes`. Its root is that home when `HERMES_HOME` is unset, empty or inside that home; the folder above `profiles` when `HERMES_HOME` is `.../profiles/<name>`; else `HERMES_HOME` itself. Its folders are `<root>/models` and `<home>/models`. In each, its own `*.gguf` files (not deeper), in name order, that are not projectors (`mmproj` in the name), helper files (S-15.29) or calibration files (S-17.16); a split model once, as its first part, and only when every part is there. Each is a model named by its file's full path (S-9.8). Hermes' folders and variable: **Flag: only source is Studio**.
+**What it does.** Hermes' own home is, on Windows, `%LOCALAPPDATA%\hermes` (else `~/AppData/Local/hermes`), elsewhere `~/.hermes`. Its root is that home when `HERMES_HOME` is unset, empty or inside that home; the folder above `profiles` when `HERMES_HOME` is `.../profiles/<name>`; else `HERMES_HOME` itself. Its folders are `<root>/models` and `<home>/models`. In each, its own `*.gguf` files (not deeper), in name order, that are not projectors (`mmproj` in the name), helper files (S-15.29) or calibration files (S-17.16); a split model once, as its first part, and only when every part is there. Each is a model named by its file's full path (S-9.8). Hermes' folders and variable: **Flag: only source is Studio (for the later legal check)**.
 **Inputs.** `HERMES_HOME`, `LOCALAPPDATA`; the home folder.
 **Outputs.** Hermes' models.
 **Errors.** None of its own.
@@ -7291,7 +7291,7 @@ Nothing is written or deleted. Paths are shown to every caller this route admits
 | `hf_hub` | `models` | The Hugging Face cache (S-2.17) | As `hf_xet` |
 | `gateway_models`, `gateway_runtime`, `gateway_llama_cpp`, `gateway_logs` | `gateway` | S-19.34 | |
 
-`hf_datasets`, `hf_hub` and `gateway_models` are `opt_in`: never part of a "clear everything" choice, only cleared when named (and the Hugging Face rows never are, S-19.38). A folder that is, or is inside, another app's private folder (S-2.19), as written or where it leads, is left out of every row. Other programs' caches are listed so the owner sees their sizes; the Gateway never clears them (S-19.38). Which caches are listed and the Windows folders for `torch_extensions` and `matplotlib`: **Flag: only source is Studio**.
+`hf_datasets`, `hf_hub` and `gateway_models` are `opt_in`: never part of a "clear everything" choice, only cleared when named (and the Hugging Face rows never are, S-19.38). A folder that is, or is inside, another app's private folder (S-2.19), as written or where it leads, is left out of every row. Other programs' caches are listed so the owner sees their sizes; the Gateway never clears them (S-19.38). Which caches are listed and the Windows folders for `torch_extensions` and `matplotlib`: **Flag: only source is Studio (for the later legal check)**.
 **Inputs.** The variables above; the home folder; the computer's temporary folder.
 **Outputs.** The rows and their folders.
 **Errors.** None of its own.
@@ -7859,7 +7859,7 @@ The format box shows GGUF, with MLX, ONNX and Safetensors shown but not choosabl
 ### S-20.39 Low-disk warnings
 
 **Status:** planned, not yet built
-**What it does.** The page warns when the free space where models are saved (S-20.8) falls below 20 GB, and more strongly below 5 GB. **Flag: only source is Studio** (the 20 GB and 5 GB thresholds).
+**What it does.** The page warns when the free space where models are saved (S-20.8) falls below 20 GB, and more strongly below 5 GB. **Flag: only source is Studio (for the later legal check)** (the 20 GB and 5 GB thresholds).
 **Inputs.** `disk` of `GET /admin/system`.
 **Outputs.** The warnings.
 **Errors.** None of its own.
@@ -7868,7 +7868,7 @@ The format box shows GGUF, with MLX, ONNX and Safetensors shown but not choosabl
 ### S-20.40 "Fits on this computer" marks
 
 **Status:** planned, not yet built
-**What it does.** Each version in Discover and each local model shows whether it fits on this computer: its size × 1.15, plus 1 GB, compared with the graphics card's budget (S-12.26), using the sizes of S-17.17, the cards of `GET /admin/system` (S-12.10) and, for a version on the computer, the estimate of `POST /admin/estimate-memory` (S-12.30). **Flag: only source is Studio** (the factor 1.15 and the 1 GB).
+**What it does.** Each version in Discover and each local model shows whether it fits on this computer: its size × 1.15, plus 1 GB, compared with the graphics card's budget (S-12.26), using the sizes of S-17.17, the cards of `GET /admin/system` (S-12.10) and, for a version on the computer, the estimate of `POST /admin/estimate-memory` (S-12.30). **Flag: only source is Studio (for the later legal check)** (the factor 1.15 and the 1 GB).
 **Inputs.** Sizes, cards, estimates.
 **Outputs.** The marks.
 **Errors.** None of their own; a size that cannot be read gives no mark.
@@ -7936,7 +7936,7 @@ This section covers the logs the Gateway keeps and the routes that read them, th
 
 **Status:** built, tested with the fake server only
 **What it does.** The model server logs offered by the log routes are the files in `<home>/.runvil/logs` named `llama-*.log` (S-1.12) that are regular files (symbolic links and other links are skipped): the 10 most recently changed, newest first. Each has an id, `llama-server:` followed by the first 16 lower-case hexadecimal digits of the SHA-256 of its full path. An id sent by a caller is only ever compared with the ids of a list made afresh for that request; it is never turned into a path, so no file outside this list, and nothing outside the log folder, can be read.
-**Flag: only source is Studio** (the 10 logs).
+**Flag: only source is Studio (for the later legal check)** (the 10 logs).
 **Inputs.** The log folder's files.
 **Outputs.** The model server sources, used by S-21.5 to S-21.10.
 **Errors.** None of its own; an id that matches nothing: S-21.9.
@@ -7964,7 +7964,7 @@ This section covers the logs the Gateway keeps and the routes that read them, th
 
 **Status:** built and tested with a real model
 **What it does.** Returns the end of one log, so the owner can see why a model failed to load: the model server's command line (S-1.12) and its last words. With no `cursor`, or one that does not fit (S-21.7), the reply holds the log's last `lines` whole lines, taken from within its last 1 MiB (starting at a line boundary when the file is longer), with `reset: true` and `reset_reason`: `initial` (no cursor), `cursor_stale` (not a cursor this Gateway made), `rotated` (made for another file) or `truncated` (pointing past the file's end). `truncated_head` is true when lines before them were left out. The lines are prepared as S-21.8 says.
-**Flag: only source is Studio** (1,000 and 2,000 lines, 1 MiB).
+**Flag: only source is Studio (for the later legal check)** (1,000 and 2,000 lines, 1 MiB).
 **Inputs.** Query `source` (a source id; left out: the default of S-21.5), `cursor` (optional), `lines` (a whole number from 1 to 2000; default 1000).
 **Outputs.** 200 `{"status": "ok" | "empty" | "unreadable", "reason": <text or null>, "source_id", "path", "lines": [...], "cursor": <for the next read>, "reset", "reset_reason", "dropped_bytes", "truncated_head", "more_pending", "size_bytes"}`. The `cursor` is `c1.` followed by hexadecimal digits; it names the file and a place in it, and callers treat it as opaque.
 **Errors.** `lines` that is not a whole number from 1 to 2000: 400, type `invalid_request_error`, code `malformed_request`. Others: S-21.9. Access: S-21.2.
@@ -7974,7 +7974,7 @@ This section covers the logs the Gateway keeps and the routes that read them, th
 
 **Status:** built, tested with the fake server only
 **What it does.** A caller "follows" a log by sending back the `cursor` of its last read. When the cursor fits (this Gateway made it, for this file, and it does not point past the file's end), the reply holds only the whole lines added since: at most 512 KiB (when more was added, the older added bytes are skipped and counted in `dropped_bytes`) and at most `lines` lines (`more_pending: true` when there are more; the next read goes on from there), with `reset: false`, `reset_reason: null` and a new cursor. Nothing is pushed: following is reading again, which also works through Workshop's bridge (C-8.2).
-**Flag: only source is Studio** (512 KiB).
+**Flag: only source is Studio (for the later legal check)** (512 KiB).
 **Inputs.** `source`, `cursor`, `lines`.
 **Outputs.** The new lines and the next cursor.
 **Errors.** A cursor that does not fit: answered as S-21.6 with `reset: true` and its reason, never an error.
@@ -7984,7 +7984,7 @@ This section covers the logs the Gateway keeps and the routes that read them, th
 
 **Status:** built, tested with the fake server only
 **What it does.** For every read and every export: a last line without its line break is held back for the next read (so a half-written line is never shown); a line longer than 32 KiB comes as several lines; terminal colour codes (escape sequences) are removed; every line has keys hidden (S-21.11 to S-21.13, S-21.26).
-**Flag: only source is Studio** (32 KiB).
+**Flag: only source is Studio (for the later legal check)** (32 KiB).
 **Inputs.** The log's bytes.
 **Outputs.** The lines.
 **Errors.** None.
@@ -8003,7 +8003,7 @@ This section covers the logs the Gateway keeps and the routes that read them, th
 
 **Status:** built, tested with the fake server only
 **What it does.** Packs the listed logs into one ZIP file for the owner to save or send. Each listed log is one member, `llama-server/<file name>` or `gateway/<file name>` (other engines' logs: S-22.20): its last 8 MiB at most, with no more than 32 MiB for all logs together, starting at a line boundary, with `[skipped the first N bytes of this log]` as its first line when the start was left out; every line is prepared as S-21.8 says. Logs that could not be read or did not fit are named (by member name only) in a member `EXPORT_WARNINGS.txt`. One export is built at a time.
-**Flag: only source is Studio** (8 MiB, 32 MiB).
+**Flag: only source is Studio (for the later legal check)** (8 MiB, 32 MiB).
 **Inputs.** None.
 **Outputs.** 200, `Content-Type: application/zip`, `Content-Disposition: attachment; filename="runvil-gateway-logs-YYYYmmdd-HHMMSS.zip"` (the time in UTC), `Cache-Control: no-store, no-cache, must-revalidate, private`, `Pragma: no-cache`.
 **Errors.** An export asked for while another is being built: 429, type `rate_limit_error`, code `log_export_running`, `A log export is already running. Wait for it to finish and try again.` Building it fails: 500, type `server_error`, code `log_export_failed`. Access: S-21.2.
@@ -8018,7 +8018,7 @@ This section covers the logs the Gateway keeps and the routes that read them, th
 - the value after `Bearer `;
 - the password in `<user>:<password>@` inside an address;
 - the key shapes of S-21.13 and S-21.26.
-**Flag: only source is Studio** (the lists of options and names).
+**Flag: only source is Studio (for the later legal check)** (the lists of options and names).
 **Inputs.** A line.
 **Outputs.** The line with keys hidden.
 **Errors.** None.
@@ -8028,7 +8028,7 @@ This section covers the logs the Gateway keeps and the routes that read them, th
 
 **Status:** built, tested with the fake server only
 **What it does.** Before S-21.11's rules: a name in double quotes that is, ignoring letter case, `api_key`, `api-key`, `apikey`, `access_token`, `hf_token`, `token`, `secret`, `password`, `passwd`, `authorization` or `cookie` (each optionally starting `x-`), then `:` with any spaces around it, then a value in double quotes (backslash escapes allowed inside): the value becomes `<redacted>`, keeping both quotes. The same with single quotes. So `{"api_key": "abc123"}` becomes `{"api_key": "<redacted>"}`, a single-quoted `hf_token` value is hidden the same way, several keys in one object are all hidden, and an object with no such name is left alone.
-**Flag: only source is Studio** (the list of names).
+**Flag: only source is Studio (for the later legal check)** (the list of names).
 **Inputs.** A line.
 **Outputs.** The line with keys hidden.
 **Errors.** None.
@@ -8071,7 +8071,7 @@ Two more shapes: S-21.26.
 - `prompt_preview` and `reply_preview`: the first 360 characters of the prompt (S-21.16) and of the reply (S-21.17), longer text cut to 357 characters followed by `...`; `prompt_truncated` (the preview is shorter than the prompt, or the full prompt was let go, S-21.20) and `reply_truncated` (the reply passed 12,000 characters);
 - `prompt_tokens`, `completion_tokens`, `total_tokens`, `tokens_per_second`, `prompt_tokens_per_second`, `decode_ms` and `first_token_ms` (S-21.18);
 - `stop_reason`: the first choice's `finish_reason`, or Anthropic's `stop_reason`; `error`: the error's message, at most 1,000 characters (cut with `...`).
-**Flag: only source is Studio** (360 and 357 characters, 1,000 characters).
+**Flag: only source is Studio (for the later legal check)** (360 and 357 characters, 1,000 characters).
 **Inputs.** The request and its reply.
 **Outputs.** The row.
 **Errors.** None.
@@ -8090,7 +8090,7 @@ Two more shapes: S-21.26.
 
 **Status:** built and tested with a real model
 **What it does.** The reply is gathered as it passes to the caller, without delaying it: chat text (`choices[0].delta.content` in a stream, `message.content` in a whole reply), old-style completion text, Anthropic `text_delta` pieces and text blocks, and Responses `output_text` pieces; each tool call adds `Tool call: <name>(<arguments>`. At most 12,000 characters are kept (cut with `...`).
-**Flag: only source is Studio** (12,000 characters).
+**Flag: only source is Studio (for the later legal check)** (12,000 characters).
 **Inputs.** The reply.
 **Outputs.** The reply text.
 **Errors.** None.
@@ -8121,7 +8121,7 @@ Two more shapes: S-21.26.
 
 **Status:** built, tested with the fake server only
 **What it does.** The monitor keeps every running row and the newest 50 finished rows, newest first, finished rows ordered by when they finished; finished rows beyond those 50 are dropped. Full prompts are kept up to 64 MiB for all rows together, newest first: an older row past that keeps only its preview, its full prompt is let go, and `prompt_truncated` becomes true.
-**Flag: only source is Studio** (50 rows, 64 MiB).
+**Flag: only source is Studio (for the later legal check)** (50 rows, 64 MiB).
 **Inputs.** The rows.
 **Outputs.** The kept rows.
 **Errors.** None.
@@ -8171,7 +8171,7 @@ Two more shapes: S-21.26.
 
 **Status:** built, tested with the fake server only
 **What it does.** Every `[local] stats_interval_seconds` seconds (default 10; 0 turns it off; a change applies at once, S-2.23), for each loaded local model run by llama.cpp (models on other engines: S-22.23, on the "later" list), the Gateway reads its model server's `GET /metrics` (with the model server's key, a 3-second limit) and, when `llamacpp:requests_processing` is above 0, its `GET /slots`. From `/metrics` it reads the `llamacpp:<name> <value>` lines (labels in braces ignored) `tokens_predicted_total`, `prompt_tokens_total`, `n_decode_total`, `requests_processing` and `requests_deferred`; from `/slots`, the sum of `next_token[0].n_decoded` over the slots with `is_processing` true. From two readings of the same running model server (the first reading after a load writes nothing), it writes one information line to the log (S-21.1): `model_speed`, with `model` (the model's name) and `generated_tokens_per_second=<g> prompt_tokens_per_second=<p> running=<requests_processing> waiting=<requests_deferred> decode_calls_per_second=<d>`. `g` is the tokens generated per second by the slots at work (from `/slots`), else from the growth of `tokens_predicted_total` (which the model server moves only when a reply ends), and is left out when neither grew; `p` is the growth of `prompt_tokens_total` per second, left out when it did not grow; `d` is the growth of `n_decode_total` per second. Numbers have one decimal. Nothing is written when nothing was generated, no prompt was read, nothing runs or waits, and the decode count did not move. These readings are not requests: the request monitor does not record them (S-21.14), and they never hold up or change a caller's request. Model servers are started with statistics on (S-11), so only a model whose own options turn them off has no speed lines.
-**Flag: only source is Studio** (10 seconds, 3 seconds).
+**Flag: only source is Studio (for the later legal check)** (10 seconds, 3 seconds).
 **Inputs.** `[local] stats_interval_seconds`; each loaded local model's `/metrics` and `/slots`.
 **Outputs.** Speed lines in `gateway.log`.
 **Errors.** A reading that fails is skipped; after 3 failures in a row for a model, a debug line `model speed: reading /metrics keeps failing, still trying`. Never reported to callers.
@@ -8203,7 +8203,7 @@ Besides llama.cpp, the Gateway can serve local models through other engines: SGL
 
 None is offered on macOS. llama.cpp stays the engine of every GGUF model, and nothing about llama.cpp models changes when an engine is installed. Every engine and everything it downloads is placed in the program's own folder, under `<cache_dir>/engines/<id>` (S-2.16), with the NPU engine's models under `<model_storage_dir>/npu`. The Gateway never uses, changes, updates or removes a copy of SGLang, vLLM, Python, Lemonade, FastFlowLM or a WSL distribution that the owner or another program installed; nothing is installed, replaced or deleted except by an install, roll back or removal the owner starts (S-22.3, S-22.6, S-22.7, S-22.11).
 SGLang's driver minimum is the one CUDA 13 needs (NVIDIA's CUDA Toolkit release notes, https://docs.nvidia.com/cuda/cuda-toolkit-release-notes/index.html). vLLM's card minimums are vLLM's own (https://docs.vllm.ai/en/latest/getting_started/installation/gpu.html).
-**Flag: only source is Studio** (SGLang's compute capability 8.0 minimum; SGLang offered for NVIDIA cards only).
+**Flag: only source is Studio (for the later legal check)** (SGLang's compute capability 8.0 minimum; SGLang offered for NVIDIA cards only).
 **Inputs.** None.
 **Outputs.** The engines `GET /admin/engines` lists (S-22.2).
 **Errors.** None of its own.
@@ -8225,7 +8225,7 @@ SGLang's driver minimum is the one CUDA 13 needs (NVIDIA's CUDA Toolkit release 
 **Inputs.** The engine id in the path; a JSON body, may be empty: `confirm_large` (boolean; needed when `download_bytes` is over 1,000,000,000 bytes, as for llama.cpp, S-13.10) and `allow_wsl_install` (boolean; needed on Windows when WSL is not installed, since installing it changes Windows settings, S-22.9).
 **Outputs.** 200 `{"started": true, "job": <job>}`.
 **Errors.** In order, each with the envelope (C-11.1): an id not in S-22.1: 404, `invalid_request_error`, `engine_not_found`, `Unknown engine "<id>". Engines: sglang, vllm, npu.`; a body field of the wrong kind: 400 `malformed_request`; an engine job already running: 409 `engine_job_running`, `An engine job is already running (<operation> <engine>); wait for it or cancel it.`; this computer cannot run it: 409 `engine_unsupported` with the reason of S-22.8, S-22.13 or S-22.18; a large download not confirmed: 409 `large_download_unconfirmed`, `Installing <name> downloads about <N> GB; ask again with confirm_large to go ahead.`; WSL missing and `allow_wsl_install` not true: 409 `wsl_install_unconfirmed`, `<name> runs inside WSL, which is not installed. Installing it shows one Windows permission prompt and may need a restart; ask again with allow_wsl_install to go ahead.`; a model running on this engine (an update): 409 `engine_in_use`, `<N> model(s) run on <name>; unload them first.` Failures after the start end the job with `error` (S-22.4), among them too little free space (`insufficient_disk_space`, with the space needed and free). Keyless: 401; another computer: 403.
-**Flag: only source is Studio** (the sizes behind `download_bytes`: about 4.4 GB for SGLang's first install, of which about 357 MB for the Ubuntu image, about 17 MB for the `uv` installer and about 4 GB for about 200 packages).
+**Flag: only source is Studio (for the later legal check)** (the sizes behind `download_bytes`: about 4.4 GB for SGLang's first install, of which about 357 MB for the Ubuntu image, about 17 MB for the `uv` installer and about 4 GB for about 200 packages).
 **Related.** C-11.1, S-3.4, S-3.6, S-13.10, S-22.2, S-22.4, S-22.5, S-22.7 to S-22.10, S-22.13, S-22.18.
 
 ### S-22.4 The engine job, and its progress
@@ -8268,7 +8268,7 @@ SGLang's driver minimum is the one CUDA 13 needs (NVIDIA's CUDA Toolkit release 
 
 **Status:** planned, not yet built
 **What it does.** Before anything is downloaded, and on Windows before WSL is looked at or touched, SGLang is checked against S-22.1: Linux, or Windows 10 version 21H2 or newer, or Windows 11, on a 64-bit Intel or AMD processor (the Windows versions NVIDIA supports for CUDA under WSL, https://docs.nvidia.com/cuda/wsl-user-guide/index.html); at least one NVIDIA card of compute capability 8.0 or newer; and an NVIDIA driver of version 580 or newer. The same check makes `supported` and `unsupported_reason` in `GET /admin/engines` (S-22.2). On a computer without such a card, such as the owner's laptop (Intel Arc 140V), SGLang reads `supported: false`.
-**Flag: only source is Studio** (the check comes before WSL; compute capability 8.0).
+**Flag: only source is Studio (for the later legal check)** (the check comes before WSL; compute capability 8.0).
 **Inputs.** The system, the cards and the driver version.
 **Outputs.** `supported`, `unsupported_reason`.
 **Errors.** The reasons: `Requires an NVIDIA GPU with compute capability 8.0 or newer and driver 580 or newer.`; `Requires Windows 10 version 21H2 or newer on a 64-bit Intel or AMD processor.`; `SGLang is not available on macOS.`
@@ -8287,7 +8287,7 @@ SGLang's driver minimum is the one CUDA 13 needs (NVIDIA's CUDA Toolkit release 
 
 **Status:** planned, not yet built
 **What it does.** On Windows, SGLang and vLLM are installed into a Linux environment of the Gateway's own: a WSL distribution named `runvil-gateway`, made from a fixed Ubuntu 24.04 image downloaded from Ubuntu's published WSL images and checked against its checksum, with its disk stored in `<cache_dir>/engines/wsl`. It is created by the first such install and shared by both engines. The Gateway may ask WSL which distributions exist (so as not to clash with a name), but it never starts, changes, reads inside or removes any distribution but its own, and never changes WSL's own settings. Before installing an engine there, it checks that the NVIDIA driver reaches inside the environment; when it does not, the job ends `error` with `The NVIDIA driver is not visible inside WSL. Update the NVIDIA driver for Windows, then try again.`
-**Flag: only source is Studio** (Ubuntu 24.04).
+**Flag: only source is Studio (for the later legal check)** (Ubuntu 24.04).
 **Inputs.** The install.
 **Outputs.** The private environment; `wsl_environment.installed`.
 **Errors.** A failed download, a checksum mismatch, or a failed import end the job with `error`, and a half-made environment is removed.
@@ -8306,7 +8306,7 @@ SGLang's driver minimum is the one CUDA 13 needs (NVIDIA's CUDA Toolkit release 
 
 **Status:** planned, not yet built
 **What it does.** On Linux, SGLang is installed straight into `<cache_dir>/engines/sglang`, with no WSL, by the same steps, checks, cancel, roll back and removal (S-22.3 to S-22.7). Nothing is installed outside the program's folder and no system package is changed; when a system part SGLang needs is missing (for example a compiler), the job ends `error` naming it, for the owner to install.
-**Flag: only source is Studio** (the version installed: SGLang 0.5.20 with PyTorch built for CUDA 13, every package pinned by checksum; on Windows the same inside the private environment).
+**Flag: only source is Studio (for the later legal check)** (the version installed: SGLang 0.5.20 with PyTorch built for CUDA 13, every package pinned by checksum; on Windows the same inside the private environment).
 **Inputs.** The install.
 **Outputs.** SGLang installed.
 **Errors.** As S-22.3 and S-22.4.
@@ -8334,7 +8334,7 @@ SGLang's driver minimum is the one CUDA 13 needs (NVIDIA's CUDA Toolkit release 
 
 **Status:** planned, not yet built
 **What it does.** A model on an engine loads, unloads and makes room as any local model (S-10): by the load and unload routes, by a request when `load_on_request` is on, by the start-up profile, and by idle unload (`idle_unload_save_slots` does not apply: conversations are not saved). A load downloads the model's files first when needed (S-18.43), then starts the engine (inside the private environment on Windows) and waits until it answers its health check; the model is then `ready`. The first start of a model can take a long time while the engine prepares itself for the card: the load fails only after 1 hour with no new output from the engine, or 4 hours in all (these replace S-1.11's limits for engine models). While it starts, the progress summary shows `Starting <name>` (S-10.23) and `GET /admin/load-progress` has `fraction: null` until the model is ready. The engine runs on the cards in `gpus`, numbered as `GET /admin/system` numbers them (S-12.10; under WSL the Gateway matches them to WSL's own numbers), or on every card it can use when `gpus` is left out; it may use at most `[local] vram_fraction` of each card's memory (S-12), and making room (S-10.11, S-10.12) counts that share as the model's use of each of those cards. An unload stops every process of the engine for that model, in the private environment too. Models on engines also load and unload during a llama.cpp update or switch, which concerns llama.cpp models only (S-13.27).
-**Flag: only source is Studio** (1 hour without output, 4 hours in all).
+**Flag: only source is Studio (for the later legal check)** (1 hour without output, 4 hours in all).
 **Inputs.** As S-10.
 **Outputs.** As S-10: the load route's answer, the model's state, `evicted`.
 **Errors.** As S-10.28; an engine that exits during its start, or stays silent or slow past the limits, is `model_load_failed` (502) with the engine's last 20 log lines, keys hidden (S-22.22).
