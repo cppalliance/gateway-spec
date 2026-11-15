@@ -691,3 +691,233 @@ The new keys for planned features are in S-2.28 to S-2.31.
 **Outputs.** As section 3 says.
 **Errors.** As section 3 says.
 **Related.** S-3.
+
+## 3. Access and security
+
+This section says who may call what: the one API key, the few routes programs on this computer may use without it, the Settings page's sign-in link and cookie, the routes kept to this computer, and what the Gateway hides from callers or refuses to let browsers do. The key itself, loopback trust, the sign-in hand-off, the loopback-only tier and the `Host` check are part of the contract (C-1.5, C-8.3, C-10); the behaviors below name those items and describe what goes beyond them or how the owner's decisions narrow them. The error envelope is the contract's (C-11.1); the pages' screens are in section 20.
+
+### S-3.1 Reading and checking the key
+
+**Status:** built, tested with the fake server only
+**What it does.** A request carries a key in `Authorization: Bearer <key>` (the scheme `Bearer` in any letter case, the value with surrounding spaces removed) or, when there is no `Authorization` header with the `Bearer` scheme, in `x-api-key: <key>`. The key is compared in constant time with the Gateway's key (`[server] api_key`, always present and never empty: C-12.1, S-2.5, S-2.15) and with the named keys of S-3.16. A match admits the request to every route the caller's address may reach (S-3.4, S-3.5); no other check of the caller is made. A key that is presented and matches nothing is refused, even from this computer and even with `trust_loopback` on (C-10.3). An `Authorization` header of any other scheme counts as presenting a credential: it is never treated as "no key" (C-10.2).
+**Inputs.** The `Authorization` and `x-api-key` headers.
+**Outputs.** The request admitted, or refused.
+**Errors.** 401, type `authentication_error`, code `unauthorized`, with the header `WWW-Authenticate: Bearer`, in the error envelope (C-11.1). Messages: no key where one is needed: `Missing API key: send Authorization: Bearer <key>.`; a wrong key: `Incorrect API key provided.` The request never reaches a model server or a provider.
+**Related.** C-1.4, C-10.1, C-10.3, C-11.1, S-2.5, S-2.15, S-3.2, S-3.16.
+
+### S-3.2 Programs on this computer without a key
+
+**Status:** planned, not yet built
+**What it does.** With `[server] trust_loopback = true` (the default), a request is let in without a key when it meets the contract's conditions (C-10.2: the peer is loopback, there is no `Authorization` header and no `x-api-key` header, and `Sec-Fetch-Site` is absent, `same-origin` or `none`) and, beyond them, its `Origin` header, when present, is `http://` or `https://` followed by exactly the request's `Host` value. Such a request may use only:
+- the model-round routes, for local models only (online models: S-3.7): `POST /v1/chat/completions` (C-4) and its token count `POST /v1/chat/completions/count_tokens`, `POST /v1/completions`, `POST /v1/messages` and `POST /v1/messages/count_tokens`, `POST /v1/responses`, `POST /tokenize` and `POST /detokenize` (section 4);
+- the model lists and model details: `GET /v1/models` and `GET /v1/models/{id}` (C-5), `GET /models` and `GET /props` (sections 4 and 9);
+- `POST /v1/tools/web_search` (C-6);
+- `GET /health` (open to everyone, C-2.1), `GET /config`, `GET /config/` and the page's own files under `/config/` (C-8.1);
+- `POST /admin/identity` (S-3.17), from this computer only: it needs no credential, because an app checking whether it talks to the real Gateway must not send its key before it knows.
+A trailing `/` makes no difference. Embeddings (`POST /v1/embeddings`) and rerank (`POST /v1/rerank`) need the key. Every other route, asked without a key, answers 401 before the route runs, so nothing is read, changed, loaded or started. Within the model-round routes, a keyless request names models exactly: the forgiving names of section 9 and downloads started by a request (S-18) are for key holders only, so a keyless request naming a model no exact name, alias or listed public name matches gets 404 `model_not_found` and nothing is downloaded. Loading the named model on request (`[local] load_on_request`, S-10) works for keyless requests as for any other. With `trust_loopback = false`, every route except `/health` and `/auth` needs the key or the sign-in cookie (S-3.3).
+**Inputs.** `[server] trust_loopback` (hand edit only, S-2.11); the peer address; the `Authorization`, `x-api-key`, `Sec-Fetch-Site`, `Origin` and `Host` headers.
+**Outputs.** The request admitted or refused.
+**Errors.** All 401, type `authentication_error`, code `unauthorized`, with `WWW-Authenticate: Bearer`. A keyless request that meets the conditions but asks for another route: `This route needs the Gateway's API key: send Authorization: Bearer <key>, or open the Settings page from the tray.` A keyless request that fails a condition: the peer is not loopback: `An API key is required: the request did not come from this computer.`; `Sec-Fetch-Site` is `same-site` or `cross-site`: `An API key is required: cross-site browser requests need a key.`; `Origin` does not match: `An API key is required: browser requests from other sites need a key.`; `trust_loopback` is off: S-3.1's missing-key message. A `Host` that is not this computer's is refused earlier, by S-3.5.
+**Related.** C-2.1, C-4, C-5, C-6, C-8.1, C-10.2, S-2.11, S-3.1, S-3.3, S-3.5, S-3.6, S-3.7, S-3.17, S-4, S-9, S-10, S-15, S-18.
+
+### S-3.3 The Settings page's sign-in link and cookie
+
+**Status:** planned, not yet built
+**What it does.** The owner's pages get in only through the Settings URL the tray, `--browser`, `--print-url` and a second launch open, `http://127.0.0.1:<port>/auth?key=<key>` (C-3.5, C-3.6, C-3.9, C-8.3). `GET /auth?key=` checks the key against `[server] api_key` and, when it matches, answers 302 to `/config/` with `Cache-Control: no-store` and sets the cookie `runvil-gateway-session` (`HttpOnly; SameSite=Lax; Path=/`, no expiry date, so it ends when the browser closes). The cookie's value proves the key without containing it and is made with a secret chosen at each start, so after the Gateway restarts, or after its key changes, an open page must be opened again from the tray. The cookie is accepted in place of the key on every route, but only on requests whose `Sec-Fetch-Site` header is present and is `same-origin` or `none`. There is no other way for a page to sign in: no secret written into the page, no password sign-in and no desktop-app sign-in.
+**Inputs.** `GET /auth?key=<key>`; the `Cookie` and `Sec-Fetch-Site` headers.
+**Outputs.** The redirect and the cookie; requests admitted with the cookie.
+**Errors.** A missing or wrong `key`: 401 `unauthorized`, no cookie set. `/auth` from another computer: 403 (C-10.4). A cookie on a request without an acceptable `Sec-Fetch-Site`, or made before a restart: it is ignored, and the request is judged by S-3.1 and S-3.2.
+**Related.** C-3.5, C-3.6, C-3.9, C-8.3, C-10.4, S-3.1, S-3.2, S-20.
+
+### S-3.4 Routes for this computer only
+
+**Status:** planned, not yet built
+**What it does.** Routes that read secrets, write or delete files, start programs, or show this computer's folders refuse a peer that is not loopback with a bare 403 (no error envelope, C-11.1) before the key is checked, whatever key or cookie it carries. Requests through the home-network listener (S-2.28) and through the public address (S-3.22) count as not loopback. The routes are the contract's (C-10.4: `/shutdown`, `/config` and `/config/*`, `/auth`, `/admin/config*`, `/admin/env`, `/admin/system`, `/admin/hf/*`, `/admin/cloud-models*`, `/admin/reveal`, `/admin/orphans`, `/admin/model-info`, `/admin/chat-templates`) and these management routes:
+- keys and online providers: `/admin/api-keys*`, `/admin/identity`, `/admin/endpoints*`, `/admin/providers*`, `/admin/test-endpoint`;
+- files and folders: `/admin/library*`, `/admin/model-path`, `/admin/folders*`, `/admin/caches*`, `/admin/adapters*`, `/admin/logs*`, `/admin/requests*`;
+- downloads: `/admin/downloads*`, `/admin/download-progress`, `/admin/download-transport`, `/admin/modelscope/*`;
+- llama.cpp: `/admin/llama/*`; other engines: `/admin/engines*`.
+Every other route is reachable from any peer the listener admits, with the key: the contract's (C-7, `/v1/cache`), the serving routes (`/v1/...`, `/props`, `/slots`, `/metrics`, `/tokenize`, `/detokenize`, `/models...`), and `/admin/load-model`, `/admin/unload-model`, `/admin/load-progress`, `/admin/validate-model`, `/admin/estimate-memory`, `/admin/model-chat-template`, `/admin/validate-chat-template`, `/admin/recommended-sampling`, `/admin/embedding-model*` and `/admin/replies*`. A route added later joins the first list when it reads secrets, writes files, starts programs or shows folders.
+**Inputs.** The peer address; which listener the request came through.
+**Outputs.** None of its own.
+**Errors.** 403 with an empty body.
+**Related.** C-3.7, C-8.1, C-10.4, C-11.1, S-2.28, S-3.22.
+
+### S-3.5 The `Host` check
+
+**Status:** planned, not yet built
+**What it does.** On the main listener, while it is bound to a loopback address, every request, `/health` included, must name this computer in its `Host` header: `127.0.0.1:<port>`, `[::1]:<port>` or `localhost:<port>` (letter case ignored for `localhost`); any other authority, or none, is refused (C-1.5). This stops a website from pointing its own name at this computer. On the home-network listener (S-2.28) the check does not apply. On the public address's listener (S-3.22) only the public address's own name is admitted.
+**Inputs.** The `Host` header; the listener.
+**Outputs.** None of its own.
+**Errors.** 403 with an empty body (C-1.5, C-11.1).
+**Related.** C-1.5, C-11.1, S-2.28, S-3.22.
+
+### S-3.6 What always needs the key or the sign-in cookie
+
+**Status:** built, tested with the fake server only
+**What it does.** Keyless requests (S-3.2) never reach these, which are kept to the owner: embeddings and rerank (S-15); online models (S-3.7) and online provider connections (S-16); downloads, started from the download routes or by a request (S-18); `/slots` and `/metrics` (checked before the model is chosen, so the model server is never asked; S-4); choosing or clearing the embedding model and unloading it (S-15); loading and unloading models through the load routes, `POST /models/load` and `POST /models/unload` (S-10); the request monitor, the list of replies in progress and stopping replies (S-8, S-21); the load logs (S-21); every settings route (S-2); and every other management route. Every holder of the key or the cookie has the owner's full powers: there is one owner, and the key is shared by every program given it, until named keys (S-3.16) let the owner give each program its own. Within those powers, the refusals of other computers' and other apps' paths still apply (S-2.18, S-2.19).
+**Inputs.** As S-3.1 to S-3.3.
+**Outputs.** None of its own.
+**Errors.** A keyless request: as S-3.2.
+**Related.** S-2, S-2.18, S-2.19, S-3.2, S-3.7, S-3.16, S-4, S-8, S-10, S-15, S-16, S-18, S-21.
+
+### S-3.7 Online models need the key
+
+**Status:** built, tested with the fake server only
+**What it does.** A request without the key or the cookie never uses the owner's provider keys. When a keyless request on a model-round route (S-3.2) names an online model (S-16), it is refused after the model is chosen (so an unknown name still gets 404 first) and before anything is sent, queued or registered for stopping; the provider is never contacted. Online models are still listed to keyless callers in `/v1/models` when they can answer now (C-5.1).
+**Inputs.** The request's `model`; its credentials.
+**Outputs.** None of its own.
+**Errors.** 401, type `authentication_error`, code `unauthorized`, `Online models need the Gateway's API key: send Authorization: Bearer <key>.`
+**Related.** C-4.4, C-5.1, S-3.2, S-16.
+
+### S-3.8 The Hugging Face token is never lent to programs holding the key
+
+**Status:** built, tested with the fake server only
+**What it does.** A program holding the key acts with its own Hugging Face token, never the owner's. For a download (from the download routes, into the models folder or a chosen folder, S-18), the token used is: the caller's `X-Runvil-HF-Token` header (surrounding spaces removed) when it sends a non-empty one; else, for a request with the sign-in cookie (the owner's page), the Gateway's own token (`[hf] token`, `HF_TOKEN`, or the one saved from the page; S-2.2); else (the key) none. The same rule holds for the Hugging Face relay, the version list and the progress routes (S-17, S-18). A token Hugging Face refuses is dropped for the rest of that download (S-18). Loading an already downloaded model is not a download and is unaffected (S-10).
+**Inputs.** `X-Runvil-HF-Token`; the request's credentials; the Gateway's token.
+**Outputs.** The token sent to Hugging Face, or none.
+**Errors.** A header value that is not text or is longer than S-17 allows: 400, type `invalid_request_error`, code `malformed_request`, naming `X-Runvil-HF-Token`, before anything starts.
+**Related.** S-2.2, S-3.3, S-10, S-17, S-18.
+
+### S-3.9 Real paths hidden from programs holding the key
+
+**Status:** built, tested with the fake server only
+**What it does.** A request admitted by the key (the Gateway's or a named one) is not shown where files sit on this computer; a request admitted by the sign-in cookie sees every path as it is. Keyless requests reach none of these routes (S-3.2). In place of a model name that is a location (a model found by its file, section 9), the key holder gets that name's location code (S-3.11):
+- `GET /admin/library`: each row's model name; every file path in a row is `""`; paths in a row's error text are replaced (S-3.10);
+- `GET /admin/status`: every model name that is a location, and paths in its error texts;
+- `GET /admin/downloads`: each row's model name, and paths in each row's error text;
+- `GET /admin/download-progress`: the folder field is `""` and `location_code` gives the folder's code (when no folder exists the folder field is null and there is no code, for every caller);
+- `POST /admin/load-model` and `POST /admin/unload-model`: the model name in the answer.
+Model names that are not locations are shown as they are. Shown to key holders as they are: `GET /admin/config` (S-2.6), `GET /admin/model-path`, the folder routes and `POST /admin/reveal` (S-19). The model lists' public names for models found by their file, for every caller, are section 9's.
+**Inputs.** The request's credentials.
+**Outputs.** Codes and `<path>` in place of paths, as above.
+**Errors.** None of their own.
+**Related.** S-2.6, S-3.2, S-3.10, S-3.11, S-9, S-10, S-18, S-19.
+
+### S-3.10 Paths in error texts
+
+**Status:** built, tested with the fake server only
+**What it does.** Where S-3.9 hides paths in a text, each path is replaced with `<path>`, in this order: (1) every `file:` or `filesystem:` address (`file://`, `file:///`, optionally `localhost`, optionally a drive letter) not directly after a letter, digit, `_`, `.` or `-`; (2) every absolute path not directly after a letter, digit, `_`, `:`, `/` or `.`: one starting `\\<computer>\` or `\\<computer>/`, a drive `X:\` or `X:/`, or `/`, followed by parts separated by `\` or `/`; (3) then `<path>` followed by one or more runs of (`:`, `;`, `,` or `=`, an optional space, a part) each followed by one or more (`\` or `/`, a part) becomes `<path>` too. A part is text without `\`, `/`, a line break, `"`, `:`, `;`, `,` or `=`, not starting or ending with a space (it may hold spaces), so a path runs on to one of those characters or the end of the text. For example `M.gguf in C:\x\chosen is another version of this file; ...` becomes `M.gguf in <path>; ...`. Web addresses (`https://...`) and ratios (`3/4`) are left alone.
+**Inputs.** A text.
+**Outputs.** The text with paths replaced.
+**Errors.** None.
+**Related.** S-3.9.
+
+### S-3.11 Location codes
+
+**Status:** built, tested with the fake server only
+**What it does.** A path's location code is `loc:` followed by the first 32 lower-case hexadecimal digits of HMAC-SHA256 of the path's text (UTF-8), keyed with 32 random bytes chosen at each start. The same path gives the same code until the next start; a different path gives a different code; an empty path has none. Codes are taken back: the `model` of `POST /admin/load-model`, `POST /admin/unload-model`, `POST /models/load`, `POST /models/unload` and `GET /admin/status?model=` may be a code, meaning the listed model whose name gives that code in this run. A code that matches no listed model is treated as a name, and is not found.
+**Inputs.** Paths; codes sent back.
+**Outputs.** Codes.
+**Errors.** A code that matches nothing: 404 `model_not_found`, as any unknown name (S-10).
+**Related.** S-3.9, S-10.
+
+### S-3.12 Other websites cannot read the Gateway's answers
+
+**Status:** built, tested with the fake server only
+**What it does.** No reply carries an `Access-Control-*` header, except to a website on the allow-list (S-3.19), and those headers in answers from model servers and providers are never passed on. `OPTIONS` requests answer 405, except a preflight from a listed website (S-3.19). So a web page from another site, open in the owner's browser, cannot read any answer, even in a browser too old to send `Sec-Fetch-Site`.
+**Inputs.** None.
+**Outputs.** Replies without cross-site permissions.
+**Errors.** `OPTIONS`: 405.
+**Related.** S-3.2, S-3.19.
+
+### S-3.13 Browser protections on the Settings page
+
+**Status:** planned, not yet built
+**What it does.** `GET /config/` answers with a new nonce for each reply (128 random bits as 32 hexadecimal digits), written into the page's inline `<script>` tags only, and these headers: `Content-Security-Policy: default-src 'none'; script-src 'self' 'nonce-<nonce>'; style-src 'self' 'unsafe-inline'; img-src 'self' data: https:; connect-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'none'`, `X-Frame-Options: DENY`, `Referrer-Policy: no-referrer`, `Cache-Control: no-store`, `X-Content-Type-Options: nosniff`, `Permissions-Policy: camera=(), microphone=(), geolocation=()`. So the browser runs only scripts served by the Gateway and that page's own inline script; inline event handlers and `javascript:` links do not run, and the page talks to nothing but the Gateway. The page's other files are served with `X-Content-Type-Options: nosniff`. In Workshop's panel the page reaches the Gateway through Workshop (C-8.2, C-8.4), which serves it from Workshop's own address.
+**Inputs.** `GET /config/`.
+**Outputs.** The page and its headers.
+**Errors.** None of their own.
+**Related.** C-8.1, C-8.2, C-8.4, S-3.14, S-3.20, S-20.
+
+### S-3.14 Model descriptions cannot run code on the page
+
+**Status:** planned, not yet built
+**What it does.** Text the page shows from outside, above all Hugging Face model cards (which anyone can write), is shown as content only. Scripts, frames, forms, styles that load anything, event-handler attributes and `data-` attributes in it are removed before it is shown; links in it are kept only when they lead to `http:` or `https:` addresses, this page's own paths or anchors, or `mailto:`; nothing in it can trigger one of the page's own actions or send a request carrying the page's sign-in. Together with S-3.13, a model description cannot act as the owner.
+**Inputs.** Model cards and other outside text shown on the page.
+**Outputs.** The cleaned text.
+**Errors.** None.
+**Related.** S-3.13, S-17, S-20.
+
+### S-3.15 Keys never reach the logs
+
+**Status:** planned, not yet built
+**What it does.** The Gateway's key, named keys, the sign-in cookie, provider keys, the Hugging Face token and the values in `.env` are never written to `gateway.log` (C-12.5), to the model servers' logs (S-1.12), to an error message or to the progress text (C-7.4). The `Authorization`, `x-api-key`, `Cookie` and `X-Runvil-HF-Token` headers are never logged, and the `key` of `/auth?key=` is logged as `<redacted>`. Every line of `gateway.log` also passes through the masking that the load-log routes apply (S-21), so a key written in the common forms (after `--api-key` and similar options, as `name=value` or `"name": "value"`, after `Bearer`, as `user:password@` in an address, or in the well-known key shapes) becomes `<redacted>`. How saved keys are shown on routes and pages: S-2.12.
+**Inputs.** Anything logged.
+**Outputs.** Log lines without keys.
+**Errors.** None.
+**Related.** C-7.4, C-12.5, S-1.12, S-2.12, S-21.
+
+### S-3.16 Several named API keys
+
+**Status:** planned, not yet built
+**What it does.** The owner can give each program its own key, with an expiry date, and revoke one without changing the others. The Gateway's key (`[server] api_key`) keeps working beside them, is the one in the discovery file and the Settings URL (C-1.2, C-8.3), and cannot be revoked here. A named key opens exactly what the Gateway's key opens (S-3.6), in `Authorization: Bearer` or `x-api-key` (S-3.1). Keys are created at once, not staged, and kept in `<home>/.runvil/api-keys.toml` only as a SHA-256 hash with their name, hint, creation time and expiry; the file is written to a temporary file and renamed, readable by its owner only on Linux and macOS. A key is shown in full only in the answer that creates it.
+**Inputs.**
+- `POST /admin/api-keys` with `{"name": "<1 to 64 characters>", "expires_at": "<RFC 3339 time>" | null}`.
+- `GET /admin/api-keys`.
+- `DELETE /admin/api-keys/{id}`.
+**Outputs.**
+- Create: 201 `{"id", "name", "key", "hint", "created_at", "expires_at"}`, where `key` is `rvgw-` followed by 48 lower-case hexadecimal digits (192 random bits) and `hint` is as S-2.12.
+- List: 200 `{"keys": [{"id", "name", "hint", "created_at", "expires_at", "expired"}]}`, oldest first, never a key or its hash.
+- Revoke: 200 `{"revoked": "<id>"}`; the key stops working at once.
+**Errors.** A missing or blank name, one over 64 characters, an `expires_at` that cannot be read or is already past: 400 `malformed_request`. An unknown `id`: 404, type `invalid_request_error`, code `api_key_not_found`. A request with an expired named key: 401 `unauthorized`, `This API key has expired.`; with a revoked one: 401 `unauthorized`, `Incorrect API key provided.` The file cannot be written: 500, code `config_write_error`, and nothing changes. Access: this computer only (S-3.4), with a key or the cookie.
+**Related.** C-1.2, C-8.3, C-10.1, S-2.12, S-3.1, S-3.4, S-3.6.
+
+### S-3.17 Proving it's the real server
+
+**Status:** planned, not yet built
+**What it does.** A desktop app on this computer can check that it is talking to this Gateway and not to another program on the same port, without first sending its key to that program. It sends a random challenge; the Gateway answers with a proof made from the challenge and its key, which the app, knowing the key, can make itself and compare. A program that does not know the key cannot answer. The route needs no key or cookie, so the app never sends its key before it knows it is talking to the real Gateway (it is on the keyless list of S-3.2); it gives nothing away, and is for this computer only (S-3.4).
+**Inputs.** `POST /admin/identity` with `{"challenge": "<16 to 512 characters>"}`.
+**Outputs.** 200 `{"proof", "pid", "version"}`: `proof` is HMAC-SHA256 of the challenge's UTF-8 bytes keyed with the Gateway's key (`[server] api_key`), as 64 lower-case hexadecimal digits; `pid` and `version` as in the discovery file (C-1.2).
+**Errors.** A missing, shorter or longer challenge, or a body that is not JSON: 400 `malformed_request`. From another computer: 403 (S-3.4).
+**Related.** C-1.2, C-1.4, S-3.2, S-3.4.
+
+### S-3.18 Checking where every request comes from
+
+**Status:** planned, not yet built
+**What it does.** Every request whose `Origin` header names a website is checked, whatever key or cookie it carries, not only keyless ones (S-3.2): it is let through only when the origin is the Gateway's own address (`http://` or `https://` followed by the request's `Host`), a website on the allow-list (S-3.19), or the public address while it runs (S-3.21). Requests without an `Origin` header (programs, `curl`, the Harness client, Workshop's server) are unaffected. So a web page open in the owner's browser cannot quietly use the Gateway, even if it learned a key.
+**Inputs.** The `Origin` and `Host` headers; `[server] cors_origins`; the public address.
+**Outputs.** None of its own.
+**Errors.** 403, type `authentication_error`, code `origin_not_allowed`, `Requests from <origin> are not allowed: add it to server.cors_origins to let that website call the Gateway.`, before the route runs.
+**Related.** C-4.4, S-3.2, S-3.19, S-3.21.
+
+### S-3.19 Allowing chosen websites
+
+**Status:** planned, not yet built
+**What it does.** `[server] cors_origins` (a list of website origins; default empty) lets a web app at another address call the Gateway from a browser. For a request whose `Origin` is on the list, replies carry `Access-Control-Allow-Origin: <that origin>` and `Vary: Origin`, and a preflight `OPTIONS` from it answers 204 with `Access-Control-Allow-Origin`, `Access-Control-Allow-Methods: GET, POST, PUT, DELETE`, `Access-Control-Allow-Headers: Authorization, Content-Type, x-api-key, X-Runvil-HF-Token` and `Access-Control-Max-Age: 600`. No `Access-Control-Allow-Credentials` is sent, so such a site must send the key: keyless trust and the cookie never apply to it (S-3.2, S-3.3). The routes for this computer only stay so (S-3.4). A change takes effect at apply (S-2.9).
+**Inputs.** `[server] cors_origins`.
+**Outputs.** The headers above.
+**Errors.** An item that is not an origin (`http://` or `https://`, a host name or address, an optional port, nothing after it), or `*`: `server.cors_origins: "<value>" is not a website origin (scheme://host[:port], no path; "*" is not allowed)`, a problem of S-2.4.
+**Related.** S-2.4, S-2.9, S-2.31, S-3.2 to S-3.4, S-3.12, S-3.18.
+
+### S-3.20 Security headers on every reply
+
+**Status:** planned, not yet built
+**What it does.** Every reply of the Gateway, answers, errors, streams and pages alike, carries `X-Content-Type-Options: nosniff`, `Referrer-Policy: no-referrer`, `X-Frame-Options: DENY` and `Permissions-Policy: camera=(), microphone=(), geolocation=()`, so browsers apply their extra protections to every answer. The Settings page adds its own (S-3.13).
+**Inputs.** None.
+**Outputs.** The headers.
+**Errors.** None.
+**Related.** C-2.2, S-3.13.
+
+### S-3.21 A public address through Cloudflare
+
+**Status:** planned, not yet built
+**What it does.** `[server] public_tunnel` (`true` or `false`, default `false`) gives the Gateway a temporary public address, so its models can be reached from anywhere without setting up the router. When on, the Gateway runs Cloudflare's free `cloudflared` program as a quick tunnel and reports the `https://<name>.trycloudflare.com` address it gets. The owner's conditions:
+- **Off by default.** The first-run file never turns it on, and nothing turns it on by itself.
+- **Turned on only by the owner:** by editing `gateway.toml` by hand, or by staging and applying `public_tunnel = true` from the Settings page opened in a browser with the sign-in cookie (S-3.3). A program holding the key, and the page inside Workshop's panel (whose calls arrive with the key, C-8.4), may turn it off but not on.
+- **Refused without an API key:** the Gateway always has a non-empty key (S-2.15), and every request through the public address needs it (S-3.22).
+- **Never turned on in tests:** tests use a stand-in for `cloudflared` (REQUIREMENTS.md).
+`cloudflared` is the program's own copy in `<home>/.runvil/cloudflared/`, downloaded from Cloudflare's official releases (about 30 MB) the first time the tunnel is turned on, never before. Switching on or off takes effect at apply, without a restart; when it is on in the file, the tunnel starts at each start. The tunnel stops when it is turned off and when the Gateway stops (S-1.24).
+**Inputs.** `[server] public_tunnel`; the request's credentials when staging or applying.
+**Outputs.** `settings["server.public_tunnel"]` in `GET /admin/config` adds `state` (`off`, `starting`, `running` or `failed`), `address` (the public URL while `running`, else null) and `error` (the reason while `failed`, else null).
+**Errors.** Staging or applying an edit that turns it on, from a request without the sign-in cookie: 403, type `authentication_error`, code `sign_in_required`, `Only the owner can turn on the public address: open the Settings page from the tray, or edit gateway.toml.`, and nothing is staged or applied. `cloudflared` cannot be downloaded or started at apply: 500 `apply_reload_failed`, `the public address could not start: <reason>`, and nothing is written (S-2.9). At start-up, or if `cloudflared` exits later: the Gateway keeps serving on this computer, `state` is `failed` with the reason, and a log line says so; it is not restarted until the next apply or start. A value that is not `true` or `false`: a problem of S-2.4.
+**Related.** C-8.4, C-12.1, S-1.24, S-2.4, S-2.9, S-2.11, S-2.15, S-2.31, S-3.3, S-3.22.
+
+### S-3.22 Requests through the public address
+
+**Status:** planned, not yet built
+**What it does.** The tunnel reaches the Gateway on a listener of its own, on a loopback port used for nothing else. Requests arriving there are treated as coming from another computer, although `cloudflared` runs on this one: they always need the key (keyless trust never applies, S-3.2), the routes for this computer only refuse them (S-3.4), the sign-in cookie is not accepted, and only the public address's own name is admitted in `Host` (S-3.5). The main listener and the discovery file are unchanged.
+**Inputs.** Requests through the tunnel.
+**Outputs.** As for a caller on another computer.
+**Errors.** As S-3.1 (401) and S-3.4 (403).
+**Related.** C-10.2, C-10.4, S-3.2 to S-3.5, S-3.21.
