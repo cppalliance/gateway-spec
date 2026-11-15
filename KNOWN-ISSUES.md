@@ -380,7 +380,7 @@ These are the Gateway's own behavior as SPEC.md describes it. They are not bugs 
 
 - **Related:** S-1.12, S-19.38, S-21.3
 - **What it is:** each model server start writes a new log file per name and port, and nothing cleans old ones; "clear" never empties the log folder, so it can grow without limit.
-- **Rewrite:** Kept as specified (a clean-up rule would be a new design; ask the owner).
+- **Rewrite:** Kept as specified. A clean-up rule for old model server logs is on the "later" list (the conductor's settlement, DECISIONS.md D-97; S-1.12).
 
 ### K-58 Log hiding misses bare keys
 

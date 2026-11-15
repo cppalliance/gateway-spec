@@ -160,7 +160,7 @@ Every local model the profile names is loaded, even when they are more than `[lo
 **Status:** built and tested with a real model
 **What it does.** Each model server start writes a new log file, `<home>/.runvil/logs/llama-<safe name>-<port>.log`, where `<safe name>` is the model name with every character other than ASCII letters, digits, `-` and `.` replaced by `_`. The folder is created if it is missing, and a file of the same name is emptied first. The first line is `# <program path> <arguments joined by single spaces>` (the model server's key never appears, as it is passed in the environment). Every line of standard output and standard error follows, with trailing carriage returns and line feeds removed and invalid UTF-8 replaced. The last 200 lines are also kept in memory; load error messages quote the last 20.
 **Inputs.** The model name, the port, the model server's output.
-**Outputs.** The log file.
+**Outputs.** The log file. Old model server logs are never cleaned up; a clean-up rule is on the "later" list (DECISIONS.md D-97, KNOWN-ISSUES.md K-57).
 **Errors.** None reported to callers.
 **Related.** C-12.5, S-1.7, S-21 (reading these logs).
 
@@ -8055,7 +8055,7 @@ This section covers the logs the Gateway keeps and the routes that read them, th
 ### S-21.1 The Gateway's own log file
 
 **Status:** planned, not yet built
-**What it does.** The Gateway writes its own log to `<home>/.runvil/logs/gateway.log` from the start, also to standard output, rotating the previous run's file at each start, as C-12.5 says; the folder is fixed and not a setting (S-2.16). Every line has keys hidden before it is written (S-3.15), with the same rules as the log routes (S-21.11 to S-21.13, S-21.26). The lines other sections name (a model server starting and becoming ready, S-1.7 and S-1.10; a failed start-up model, S-1.3; the stop sequence, S-1.24; and the like) and the speed lines (S-21.25) go to this file. `RUST_LOG` sets how much is written (C-12.5). The file can be read through the log routes (S-21.4) and is counted, never cleared, in the cache sizes (S-19).
+**What it does.** The Gateway writes its own log to `<home>/.runvil/logs/gateway.log` from the start, also to standard output, rotating the previous run's file at each start, as C-12.5 says: `gateway.log` becomes `gateway.log.1`, each older `gateway.log.<n>` becomes `gateway.log.<n+1>`, and five previous runs are kept (`gateway.log.1` to `gateway.log.5`), the oldest being deleted, as in the existing Gateway. The folder is fixed and not a setting (S-2.16). Every line has keys hidden before it is written (S-3.15), with the same rules as the log routes (S-21.11 to S-21.13, S-21.26). The lines other sections name (a model server starting and becoming ready, S-1.7 and S-1.10; a failed start-up model, S-1.3; the stop sequence, S-1.24; and the like) and the speed lines (S-21.25) go to this file. `RUST_LOG` sets how much is written (C-12.5). The file can be read through the log routes (S-21.4) and is counted, never cleared, in the cache sizes (S-19).
 **Inputs.** Everything the Gateway logs.
 **Outputs.** `gateway.log` and its rotated copies.
 **Errors.** None reported to callers. A failure before the Gateway serves goes to this file with its reason (S-1.1).

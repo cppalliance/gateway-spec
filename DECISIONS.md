@@ -569,6 +569,7 @@ Each answer was applied to the documents on its own.
 - **D-94** The NPU engine stays planned but is built only after the later legal check of its terms passes (the owner's answer to question 35, D-83). Until then it is left out: the engine list does not show it and its routes answer 404 (S-22.18, S-22.19, R-14).
 - **D-95** The early-cancel store keeps at most 1,024 values, each at most 256 characters; when full, the oldest is dropped (the simplest stated limits) (S-8.20, K-6).
 - **D-96** The home-network port stays the same across restarts, as configured: `[server] lan_port` has the fixed default 8090 instead of following the main listener's port, which changes at every start with the default `bind` (S-2.28).
+- **D-97** A clean-up rule for old model server logs goes on the "later" list; until then they are kept, as built. The Gateway's own log keeps five previous runs, as in the existing Gateway (S-1.12, S-21.1, K-57).
 
 ---
 
