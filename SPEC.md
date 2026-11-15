@@ -5996,3 +5996,365 @@ The same filling is used for models named on `POST /admin/endpoints/{id}` (S-16.
 **Outputs.** Thinking and answer apart.
 **Errors.** None of its own.
 **Related.** C-4.2, S-6.17.
+
+## 17. Finding models
+
+This section covers finding models before they are downloaded: which source models are listed from (Hugging Face or ModelScope), a repo's file list and which files make up each of its versions, the Hugging Face token (where it may go, whose token a request uses, what happens when Hugging Face refuses it, and the routes that save and check it), browsing Hugging Face and ModelScope through the Gateway, and the list of a repo's versions with their sizes and what is already on the computer. The contract's Hugging Face routes for the Settings page (C-8.5) are kept. Downloading is section 18, models already on the computer section 19, and the Discover screen itself section 20.
+
+### S-17.1 Where models are listed and downloaded from
+
+**Status:** built, tested with the fake server only
+**What it does.** The download source is Hugging Face or ModelScope. `[downloads] hub` (S-2.24) chooses it. Left out, the Gateway chooses: ModelScope when `[hf] base_url` is exactly `https://huggingface.co` (a trailing `/` ignored) and the automatic choice says so, otherwise Hugging Face. The automatic choice: `RUNVIL_MODELSCOPE_FALLBACK` (surrounding spaces removed) set to `1` means ModelScope and `0` means Hugging Face; otherwise ModelScope is chosen when the computer's time zone is mainland China's or one of its DNS servers is a mainland Chinese public resolver (S-17.2). The time zone is read once per run: `TZ` (a leading `:` dropped) when it is set; on Windows the zone `tzutil /g` reports; elsewhere `/etc/timezone`, else the part after `zoneinfo/` in where the link `/etc/localtime` leads. It is mainland China's when it is `Asia/Shanghai`, `Asia/Chongqing`, `Asia/Chungking`, `Asia/Harbin`, `Asia/Urumqi`, `Asia/Kashgar`, `PRC` or `China Standard Time` (any letter case; a path ending in `/<zone>` counts too). The source in effect is used from the next file list (S-17.3) or download (S-18) and is reported as `hub` in `GET /admin/system` (S-12.10). The Hugging Face token never goes to ModelScope (S-17.4).
+**Inputs.** `[downloads] hub`; `[hf] base_url`; `RUNVIL_MODELSCOPE_FALLBACK`; the time zone; the DNS servers.
+**Outputs.** The source in effect: `huggingface` or `modelscope`.
+**Errors.** None of its own (the check on `[downloads] hub` is S-2.24's).
+**Related.** S-2.24, S-2.25, S-12.10, S-17.2, S-17.3, S-18.
+
+### S-17.2 The DNS check for mainland China
+
+**Status:** built, tested with the fake server only
+**What it does.** For the automatic choice (S-17.1), the Gateway reads this computer's DNS servers once per run, without any network request: on Windows the IPv4 DNS servers of the network adapters that are up; elsewhere every line that is exactly `nameserver <address>` in `/etc/resolv.conf` and in `/run/systemd/resolve/resolv.conf`. The check is true when one of them is, matched whole, one of: `223.5.5.5`, `223.6.6.6`, `119.29.29.29`, `119.28.28.28`, `182.254.116.116`, `114.114.114.110`, `114.114.114.114`, `114.114.114.115`, `114.114.114.119`, `114.114.115.110`, `114.114.115.114`, `114.114.115.115`, `114.114.115.119`, `180.76.76.76`, `1.2.4.8`, `210.2.4.8`, `100.100.2.136`, `100.100.2.138`, `183.60.82.19`, `183.60.82.98`, `183.60.83.19`, `183.60.83.98`. Tests give a stand-in list and never read the computer's own servers (REQUIREMENTS.md). The list of resolvers: **Flag: only source is Studio** (they are addresses of public DNS services run in mainland China, but the list was not checked against those services' own pages).
+**Inputs.** The computer's DNS servers.
+**Outputs.** Whether one of them matches.
+**Errors.** None: servers that cannot be read count as none.
+**Related.** S-17.1.
+
+### S-17.3 A repo's file list
+
+**Status:** built and tested with a real model
+**What it does.** Reads the file list of a repo `org/repo` from the download source in effect (S-17.1), without downloading any file. The version list (S-17.17), the questions about a repo that is not on the computer (S-9.18, S-15.41), loads (S-10) and downloads (S-18) use it.
+- **Hugging Face:** `GET <[hf] base_url>/api/models/<org>/<repo>/tree/main?recursive=true`, each path part percent-encoded on its own. While an answer has a `Link` header part marked `rel="next"`, that address is fetched next. Only entries with `"type": "file"` are kept; an entry with `lfs` gives its size and SHA-256 as `lfs.size` and `lfs.oid`, any other its `size` and no checksum. The token: S-17.5 (and S-17.6 when it is refused). 15 seconds to connect and 60 seconds for each read.
+- **ModelScope:** `GET <ModelScope>/api/v1/models/<name>/repo/files?Revision=master&Recursive=true`, with no token; the entries of `Data.Files` whose `Type` is not `tree`, each with `Path`, `Size` and `Sha256` (lower case; empty means no checksum). `<ModelScope>` is `https://www.modelscope.cn`, or `RUNVIL_MODELSCOPE_URL` with a trailing `/` removed. `<name>` is the repo's own name, except for repos ModelScope keeps under another name (letter case ignored): `MiniMaxAI/MiniMax-H3` → `MiniMax/MiniMax-H3`, `MiniMaxAI/MiniMax-Music3` → `MiniMax/MiniMax-Music3`, `OpenMOSS-Team/MOSS-TTS-Local-Transformer-v1.5` → `openmoss/MOSS-TTS-Local-Transformer-v1.5`, `OpenMOSS-Team/MOSS-TTS-Nano-100M` → `openmoss/MOSS-TTS-Nano-100M`, `OpenMOSS-Team/MOSS-Audio-Tokenizer-v2` → `openmoss/MOSS-Audio-Tokenizer-v2`, `OpenMOSS-Team/MOSS-Audio-Tokenizer-Nano` → `openmoss/MOSS-Audio-Tokenizer-Nano`, `Shakker-Labs/FLUX.1-dev-ControlNet-Union-Pro` → `AI-ModelScope/FLUX.1-dev-ControlNet-Union-Pro`, and two speech-recognition repos listed in REQUIREMENTS.md (both kept on ModelScope under `ggml-org`). The files keep their Hugging Face names on the computer (S-18). The table: **Flag: only source is Studio**.
+Every request sends `User-Agent: runvil-gateway/<version>`.
+**Inputs.** The repo's name; the source in effect; the token.
+**Outputs.** The files, each with its path, size and SHA-256 (or none).
+**Errors.** Texts that the calling route puts in its own answer: from Hugging Face, 401 or 403: `Hugging Face refused access to <repo> (<status>). If it is gated or private, accept its license on huggingface.co and save a Hugging Face token in Settings or set HF_TOKEN.`; 404: `<repo> was not found on Hugging Face (404)`; another status: `Hugging Face answered <status> for <repo>`; no answer: `contacting Hugging Face: <reason>`. From ModelScope, 401, 403 or 404, or an answer without a `Data.Files` list: `<repo> is not on ModelScope. Switch the model source to Hugging Face in Settings to use it.`; another status: `ModelScope answered <status> for <repo>`.
+**Related.** S-9.18, S-10, S-15.41, S-17.1, S-17.5, S-17.6, S-17.16, S-17.17, S-18.
+
+### S-17.4 The Hugging Face token goes only to the Hugging Face address
+
+**Status:** built, tested with the fake server only
+**What it does.** A Hugging Face token (the Gateway's own or a caller's) is sent only to an address with the same scheme, the same host (letter case aside) and the same port (443 for `https` and 80 for `http` when none is written) as `[hf] base_url`, with a path inside `base_url`'s path as whole segments. The Gateway follows redirects itself (301, 302, 303, 307 and 308 with a `Location`, at most 20, the method kept); once a redirect leaves the Hugging Face address, the token is not sent again for that request, so a file host never sees it. No token of any kind is sent to ModelScope. This holds for every request the Gateway makes to Hugging Face: file lists, downloads, the relay, the token check and the search and model routes.
+**Inputs.** `[hf] base_url`; each request's address and its redirects.
+**Outputs.** Requests with or without the token.
+**Errors.** None of its own.
+**Related.** S-2.25, S-16.12, S-17.3, S-17.5, S-17.9, S-17.11, S-17.13, S-17.14, S-18.
+
+### S-17.5 Which Hugging Face token a request uses
+
+**Status:** built, tested with the fake server only
+**What it does.** S-3.8's rule holds for every route of this section that asks Hugging Face: the relay (S-17.11), the token check (S-17.9), the search and model routes (S-17.13, S-17.14) and the version list (S-17.17). The token is the caller's `X-Runvil-HF-Token` header (surrounding spaces removed) when it sends a non-empty one; else, for a request with the sign-in cookie (the owner's page), the Gateway's own token (`[hf] token`, `HF_TOKEN` or the one saved from the page, S-2.2); else, for a request with the key, none. Requests without the key or the cookie reach none of these routes (S-3.2, S-3.6). The header is never stored, never logged (S-3.15) and never sent anywhere but the Hugging Face address (S-17.4). Asking about a repo not on the computer is S-9.18's.
+**Inputs.** `X-Runvil-HF-Token`, at most 512 characters as sent; the request's credentials; the Gateway's token.
+**Outputs.** The token sent, or none.
+**Errors.** A header that is not text or is longer than 512 characters: 400, type `invalid_request_error`, code `malformed_request`, `The X-Runvil-HF-Token header must be text of at most 512 characters.`, before anything is sent.
+**Related.** S-2.2, S-3.2, S-3.3, S-3.6, S-3.8, S-3.15, S-9.18, S-17.4, S-17.9, S-17.11, S-17.13, S-17.14, S-17.17, S-18.
+
+### S-17.6 A refused token: reading again without it
+
+**Status:** built, tested with the fake server only
+**What it does.** When Hugging Face refuses the token in use (an expired or revoked one), public models still load, download and can be asked about, read without it. This applies within each load of a model whose `source` is `org/repo:QUANT` (its file list and each file's download, including the Xet check, S-18), each download from the download routes (S-18), each question about a repo not on the computer (S-9.18) and each version list (S-17.17); each keeps its own record, forgotten when it ends. It does not apply to the relay or the token check (Hugging Face's answer is passed on as it came), nor to the checks a download started by a request makes before it starts (S-18).
+- A read sent with the token that gets 401 (whatever its message) is sent again at once without `Authorization`, with the same method, range and time limit. If that answer is below 400, it is used, the record notes "read without the token", and the log gets the warning `Hugging Face refused the credential (401); read anonymously instead. Update or clear the Hugging Face token.` If it is a 404 with `X-Error-Code: EntryNotFound` (a file that is not there), it is used and noted the same way, without the log line. Anything else (another refusal, a 5xx, no answer): the first 401 is used, the record notes "refused, and the read without it failed too", and the log gets, at info level, `Hugging Face refused the credential (401); the anonymous retry failed too: <kind>`, where `<kind>` is `HTTP <status>`, `timeout`, `connection error` or `request error`.
+- Once the record notes "read without the token": in a load, a repo question or a version list, later reads go without the token first, and only a 401 sends them again with it (a 401 then notes "failed too"); in a download, later reads never carry the token again, and the log gets once `Hugging Face rejected the saved token (HTTP 401); downloading without it. Update or remove the token in Settings if it has expired or been revoked.`
+- A read sent without a token, or made outside these places, is sent once.
+**Inputs.** Hugging Face's answers; the token in use.
+**Outputs.** Reads without the token; the record; log lines.
+**Errors.** As S-17.7.
+**Related.** S-9.18, S-10, S-17.3, S-17.7, S-17.17, S-18.
+
+### S-17.7 What a load or download shows after a refused token
+
+**Status:** built, tested with the fake server only
+**What it does.**
+- A load that read without the token (S-17.6): its `memory_warning` (in the load route's answer and in `/admin/status` while the model runs, until its next load; S-10.25, S-12.37) ends with `Hugging Face rejected the saved token (it may be expired or revoked), so this public model was read without it. Update or clear the token in Settings to keep access to gated and private models.`, after the load's own warnings with one space between, or alone when there are none.
+- A load that fails on Hugging Face's 401 after "failed too" (for example a gated or private repo that also refuses a read without a token), with no earlier download on the computer to fall back to: 400, type `invalid_request_error`, code `hf_token_rejected`, `Hugging Face rejected the saved token (HTTP 401); it may be expired or revoked. Update or clear it in Settings, then try again.`; the log gets `Load of <repo>:<quant> failed: Hugging Face rejected the token`. Nothing is downloaded and no model server starts. Any other failure is S-10.28's; with no token at all, a refusal is S-10.28's failure too.
+- A load whose files are already on the computer falls back to them when Hugging Face refuses everything (S-10), without the warning.
+- A download that read without the token finishes as usual, and its row shows nothing more (S-18). A repo question answers as with a good token.
+**Inputs.** The record of S-17.6.
+**Outputs.** The warning; the refusal.
+**Errors.** As above.
+**Related.** S-10.25, S-10.28, S-12.37, S-17.6, S-18.
+
+### S-17.8 Saving the Hugging Face token: `GET`, `PUT`, `DELETE /admin/hf/token`
+
+**Status:** planned, not yet built
+**What it does.** Lets the Settings page see whether a Hugging Face token is in use, and save or clear the one kept by the Gateway (`[hf] token`, S-2.25), without ever showing it (S-2.12). `PUT` and `DELETE` stage the change like any setting (S-2.7): nothing changes until the edit is applied (S-2.9), and the new token is used from the next request to Hugging Face. `PUT` stages `[hf] token` as a new key, held encrypted (S-2.13), on top of the staged edit when there is one, else of `gateway.toml` as it is; at apply it replaces the file's value for `[hf] token`. `DELETE` stages the removal of both the file's value and the saved key. `HF_TOKEN` in the environment is never changed; it still stands in when no token is set (S-2.2).
+**Inputs.** `GET`. `PUT` with `{"token": "<text>"}`: surrounding spaces, then surrounding `"` and `'` characters, then surrounding spaces again are removed, and what is left must be 1 to 512 characters. `DELETE`.
+**Outputs.** `GET`: 200 `{"status", "hint", "source", "stored"}`: `status` and `hint` describe the token in use (S-2.12); `source` is where it comes from (`file`, `environment` or `stored`, S-2.2), or null when there is none; `stored` is the saved key's own status (`set`, `missing` or `reenter`, S-2.14). `PUT` and `DELETE`: S-2.7's answer, 200 `{"staged": [...]}`.
+**Errors.** `PUT` with a body that is not JSON, has no text `token`, or is empty or longer than 512 characters once trimmed: 400, type `invalid_request_error`, code `malformed_request`. Staging refused or failed: as S-2.7. Access: this computer only (S-3.4), with the key or the sign-in cookie.
+**Related.** S-2.2, S-2.7, S-2.9, S-2.12 to S-2.14, S-2.25, S-3.4.
+
+### S-17.9 Checking a token: `POST /admin/hf/token/validate`
+
+**Status:** built, tested with the fake server only
+**What it does.** Says whether Hugging Face accepts a token. Without a token in the request, it checks the Gateway's own token for the owner's page and no token for a program with the key (S-17.5).
+**Inputs.** The header `X-Runvil-HF-Token` (S-17.5; empty counts as not sent). No body.
+**Outputs.** 200 `{"status", "retry_after_seconds"}`, `status` one of:
+- `missing`: no token;
+- `valid`: `GET <[hf] base_url>/api/whoami-v2` with `Authorization: Bearer <token>` answered 2xx;
+- `invalid`: it answered 401;
+- `rate_limited`: it answered 429, or this caller has used up its checks (S-17.10); `retry_after_seconds` is Hugging Face's `Retry-After` read as seconds (at least 1), or null without one;
+- `unavailable`: any other answer, no answer within 10 seconds, or no connection.
+`retry_after_seconds` is null except with `rate_limited`. Redirects are followed as S-17.4 says.
+**Errors.** A bad header: S-17.5's 400. Access: this computer only (S-3.4), with the key or the sign-in cookie.
+**Related.** S-3.4, S-17.4, S-17.5, S-17.10.
+
+### S-17.10 What the token check remembers, and its limits
+
+**Status:** built, tested with the fake server only
+**What it does.**
+- **Answers kept:** per SHA-256 of the token and the Hugging Face address (the token itself is not kept): `valid` and `invalid` for an hour, the others for 15 seconds, or for Hugging Face's `Retry-After` when that is longer. A kept answer is given without using a check. At most 4,096 answers are kept: expired ones are dropped first; when it is still full, the new one is not kept.
+- **Limit per caller:** at most 3 checks that reach Hugging Face per caller address in any hour; the fourth answers `rate_limited` with `retry_after_seconds` = the seconds until the oldest of the three is an hour old, plus 1 (at least 1). At most 4,096 caller addresses are tracked; beyond that (after old ones are dropped) a new address gets `rate_limited` with 3600.
+- **One check at a time:** while a token is being checked at an address, another request for the same one waits for it (at most 30 seconds, then `unavailable`) and takes its answer.
+All of this belongs to the running Gateway and is lost when it stops.
+**Inputs.** The check's requests.
+**Outputs.** As S-17.9.
+**Errors.** None of their own.
+**Related.** S-17.9.
+
+### S-17.11 The Hugging Face relay: `GET` and `HEAD /admin/hf/relay/{tag}/{path}`
+
+**Status:** built and tested with a real model
+**What it does.** Fetches `<address>/<path>?<query>` from Hugging Face, or from the mirror named in `[hf] base_url`, and streams the answer back, so the Settings page can browse a mirror, and gated or private repos with the owner's token, through the Gateway. `<address>` is the Hugging Face address in use and `<tag>` its tag, both as S-4.15 defines them; `/health` publishes the relay's path only when the address is not Hugging Face's own, but the relay answers the current tag whatever the address.
+- **Checks, in order:** the tag must be the current address's tag; then every `/`-separated part of `<path>`, as sent, is percent-decoded and split at `/` again, and a part that is `.` or `..` or holds a `\` is refused. Nothing refused reaches Hugging Face.
+- **The request to Hugging Face:** the same method (`HEAD` stays `HEAD`); the address followed by `<path>` exactly as sent (still encoded) and the query exactly as sent; `Accept` as the caller sent it, else `*/*`; no cookies; `User-Agent: runvil-gateway/<version>`; 10 seconds to connect and 30 seconds for each read; `Authorization: Bearer <token>` with the token of S-17.5, when there is one, and only as S-17.4 allows.
+**Inputs.** The tag, path and query; `Accept`; `X-Runvil-HF-Token`; the request's credentials.
+**Outputs.** S-17.12.
+**Errors.** In the error envelope (C-11.1): a tag that is not the current one: 409, type `invalid_request_error`, code `hf_address_changed`, `The Hugging Face address changed. Reload to browse it.`; a bad path part: 400 `malformed_request`, `Invalid path.`; Hugging Face cannot be reached: 502, type `server_error`, code `upstream_connect`, `The Hugging Face address could not be reached (<kind>).`, where `<kind>` is `connect error`, `connect timeout`, `read timeout`, `too many redirects`, `invalid address` or `request error`. A bad token header: S-17.5's 400. Access: this computer only (C-10.4, S-3.4), with the key or the sign-in cookie (S-3.6).
+**Related.** C-10.4, C-11.1, S-3.4, S-3.6, S-4.15, S-17.4, S-17.5, S-17.12, S-20.
+
+### S-17.12 The relay's answer
+
+**Status:** built and tested with a real model
+**What it does.** Passes Hugging Face's answer on as it comes: its status and body (streamed), including its 4xx and 5xx answers, which are never turned into the Gateway's own errors. Of its headers only `Content-Type`, `ETag`, `Last-Modified`, `Cache-Control`, `X-Repo-Commit`, `X-Linked-Etag`, `X-Linked-Size`, `X-Error-Code`, `X-Error-Message` and `X-Total-Count` are passed on, and `X-Runvil-HF-Upstream: 1` is added, so the page knows the answer is Hugging Face's own (a 401 then concerns the Hugging Face token, not the Gateway's key). A `Link` header is rewritten so that "next page" links come back through the relay: each `<url>` part becomes `<http://<Host><relay path><url's path><?query>>`, where a path inside the address's own path loses that prefix and `<relay path>` is `/admin/hf/relay/<tag>`; parts not inside `<...>` are kept as they are, and the parts are joined with `, `.
+**Inputs.** Hugging Face's answer; the request's `Host`.
+**Outputs.** The answer above.
+**Errors.** None of its own.
+**Related.** S-17.11.
+
+### S-17.13 Searching Hugging Face: `GET /admin/hf/search`
+
+**Status:** planned, not yet built
+**What it does.** Searches Hugging Face's models for the Settings page (the contract's route, C-8.5): `GET <[hf] base_url>/api/models` with the fields below, the token of S-17.5 (sent as S-17.4 allows), and a 30-second limit for the whole request. Hugging Face's JSON body is passed back unchanged with its status and `Content-Type`; each result keeps Hugging Face's own `gated` and `private` (S-17.15). Nothing is kept.
+**Inputs.** Query fields, each at most once; any other field is ignored: `q` (sent as Hugging Face's `search`); `filter` (only `gguf`); `sort` (`downloads`, `trendingScore` or `lastModified`); `direction` (only `-1`); `limit` (a whole number from 1 to 100); `full` (only `true`, which asks for each result's file list); `pipeline_tag` (one of `text-generation`, `feature-extraction`, `sentence-similarity`, `text-classification`, `automatic-speech-recognition`, `text-to-image`, `text-to-speech`).
+**Outputs.** Hugging Face's answer.
+**Errors.** Before anything is sent, 400 `malformed_request`: a field given twice (`duplicate query field <name>`; `pipeline_tag must appear at most once`), a value outside its set (`unsupported <name> value "<value>"`; `unsupported pipeline_tag "<value>"`), or a bad `limit` (`limit must be an integer from 1 through 100`). Hugging Face refuses: the contract's upstream codes (C-11.2: a 4xx keeps its status as `upstream_client_error`, 429 is `upstream_rate_limited`, a 5xx is 502 `upstream_error`), with up to 2,000 characters of its answer in the message. No answer: 502 `upstream_transport`. A bad token header: S-17.5's 400. Access: this computer only (C-10.4), with the key or the sign-in cookie.
+**Related.** C-8.5, C-10.4, C-11.2, S-17.4, S-17.5, S-17.15, S-20.
+
+### S-17.14 A model's page and its model card: `GET /admin/hf/model/{owner}/{name}` and `.../readme`
+
+**Status:** planned, not yet built
+**What it does.** The contract's two model routes (C-8.5), for the Settings page:
+- `GET /admin/hf/model/{owner}/{name}`: Hugging Face's model page, `GET <[hf] base_url>/api/models/<owner>/<name>?blobs=true` (so its file list carries exact sizes), passed back unchanged with its status and `Content-Type`.
+- `GET /admin/hf/model/{owner}/{name}/readme`: the repo's model card, `GET <[hf] base_url>/<owner>/<name>/raw/main/README.md`, answered 200 as `text/markdown; charset=utf-8`, at most 1 MiB (1,048,576 bytes; a longer card is cut there). A repo without a card: 404 with an empty body. The page shows the card only after cleaning it (S-3.14).
+Both use the token of S-17.5 (as S-17.4 allows) and a 30-second limit, and keep nothing.
+**Inputs.** `owner` and `name`: each not empty, made of letters, digits, `-`, `_` and `.`, and not only dots.
+**Outputs.** As above.
+**Errors.** A bad `owner` or `name`: 400 `malformed_request`, ``repo `<owner>/<name>` is not an owner/name pair of path-safe segments``. Hugging Face refuses or does not answer: as S-17.13. Access: as S-17.13.
+**Related.** C-8.5, C-10.4, S-3.14, S-17.4, S-17.5, S-17.13, S-17.15, S-20.
+
+### S-17.15 Whether a repo is gated or private
+
+**Status:** built and tested with a real model
+**What it does.** The Gateway adds no field of its own for this: whether a repo is gated (its licence must be accepted on Hugging Face first) or private is Hugging Face's own `gated` (`false`, `"auto"` or `"manual"`) and `private` in its search results and model pages, which the relay (S-17.11), the search route (S-17.13) and the model route (S-17.14) pass on unchanged; ModelScope's are given in the same fields (S-17.29). The Settings page shows the badges (S-20). Reading a gated repo's files without an accepted licence and a token gets Hugging Face's own refusal, which the relay passes on marked `X-Runvil-HF-Upstream: 1` (S-17.12).
+**Inputs.** Hugging Face's answers.
+**Outputs.** `gated` and `private` as Hugging Face sends them.
+**Errors.** None of its own.
+**Related.** S-17.11 to S-17.14, S-17.29, S-20.
+
+### S-17.16 Which files make up each version of a repo
+
+**Status:** built and tested with a real model
+**What it does.** Rules on a repo's file list (S-17.3), used by the version list (S-17.17), loads (S-10) and downloads (S-18).
+- **Model files:** paths ending `.gguf` (any letter case) none of whose `/`-separated parts is empty, `.` or `..` or holds a `\`, that are not projectors (`mmproj` anywhere in the file name, any letter case), not helper files (S-15.29), and not calibration files (a file name part `imatrix` at the start or end of the name without `.gguf`, unless a quant comes before it, or a name ending `.imatrix`).
+- **Versions:** each model file is labelled as S-9.14 says; there is one version per label (letter case ignored), named by the label of the first file listed with it. A label that is not a valid version name (empty, a space at either end, over 512 characters, a control character, or an empty, `.` or `..` part between `/` or `\`), or for which no file is picked below, has no version.
+- **A version's files**, for label Q: the candidates are the model files whose full path holds Q as a whole word, letter case ignored: the character before it is the start or one of `-`, `_`, `.`, `/`, and the character after it is the end or one of `-`, `.`, `/` (not `_`). So `Q4_K_M` matches `X-Q4_K_M.gguf` and `Q4_K_M/Big-Q4_K_M-00001-of-00002.gguf`, while `Q4_K` does not match `X-Q4_K_M.gguf`. When a candidate's file name is `<prefix>-00001-of-<NNNNN>.gguf` (five digits), the first such candidate in listing order wins and the version is all its parts, `<prefix>-00001-of-<NNNNN>.gguf` to `<prefix>-<NNNNN>-of-<NNNNN>.gguf`, in the same folder, each of which must be listed. Otherwise the version is the candidate with the shortest path, ties broken alphabetically (so with `X-Q4_K_M.gguf` and `X-UD-Q4_K_M.gguf`, `Q4_K_M` picks the first and `UD-Q4_K_M` the second).
+- **The projector** a download brings: the first projector whose file name in lower case holds `-f16.`, else `-bf16.`, else `-f32.`, else the first projector listed. The helper files a download from the download routes brings: S-15.28.
+**Inputs.** The file list.
+**Outputs.** The versions and their files.
+**Errors.** Texts used by loads and downloads: a label with no candidate: `no GGUF file for quant "<Q>". Files in the repo: <the model files' paths, sorted, or none>`; a part of a split version not listed: `split model is missing shard <path>`.
+**Related.** S-9.14, S-10, S-15.28, S-15.29, S-17.3, S-17.17, S-18.
+
+### S-17.17 A repo's versions: `GET /admin/hf/model/{owner}/{name}/versions`
+
+**Status:** built and tested with a real model
+**What it does.** Lists a repo's GGUF versions (S-17.16) with their sizes and what is already on the computer, without downloading anything, for the Settings page's Discover screen (S-20). The file list (S-17.3) comes from the download source in effect, read with the token of S-17.5 (and S-17.6 when it is refused); no model file is fetched.
+**Inputs.** `owner` and `name` in the path; the header `X-Runvil-HF-Token`. Query fields are ignored.
+**Outputs.** 200 `{"repo", "versions", "vision", "default_version", "from_disk"}`:
+- `repo`: `<owner>/<name>`; `vision`: whether the repo lists a projector; `from_disk`: `false` (S-17.22);
+- `default_version`: among the versions whose file is at the repo's top level (all versions when none is), the preferred label of S-9.14; null when there are none;
+- `versions`: one row per version, the largest `size_bytes` first (ties in listing order): `file` (the path in the repo of the version's first file), `quant` (its label), `size_bytes` (its files added up), `download_bytes` (what a download fetches: its files, plus the repo's projector when it has one, plus the helper files of S-15.28), and the marks of S-17.19 to S-17.21.
+A repo without GGUF files answers 200 with no rows. With these sizes, the cards in `GET /admin/system` (S-12.10) and, for a version on the computer, the estimate of S-12.30, the page draws its "fits on this computer" marks (S-20).
+**Errors.** Before anything is sent, 400 `malformed_request`: a repo name that is not valid (each part 1 to 96 characters of letters, digits, `.`, `_` and `-`, starting and ending with a letter, digit or `_`; no `--` or `..`; not ending `.git`): `Invalid repo: '<owner>/<name>'`; a bad token header: S-17.5's. When the file list cannot be read and nothing of the repo is on the computer (S-17.22): Hugging Face's refusal read as Hugging Face's own client reads it: `X-Error-Code` `RepoNotFound`, `RevisionNotFound` or `EntryNotFound`, or a 401 whose `X-Error-Message` is not `Invalid credentials in Authorization header` (Hugging Face's answer for a missing or private repo): 404, code `model_not_found`; `X-Error-Code` `GatedRepo`, or 403: 403, code `model_access_denied`; any other 4xx: that status, code `upstream_client_error`; each with the message `Hugging Face answered <status> for <repo>`. ModelScope's "not on ModelScope": 404 `model_not_found` with S-17.3's message. No answer, or a 5xx: 502, type `server_error`, code `model_lookup_failed`, `Could not list the versions of <repo>: <reason>`. Access: this computer only (C-10.4, S-3.4), with the key or the sign-in cookie.
+**Related.** C-10.4, S-3.4, S-9.14, S-12.10, S-12.30, S-15.28, S-17.3, S-17.5, S-17.6, S-17.16, S-17.18 to S-17.22, S-20.
+
+### S-17.18 Copies on the computer that the version list counts
+
+**Status:** built, tested with the fake server only
+**What it does.** A listed file has a counted copy when a file of exactly its listed size is at `<models_dir>/<org>/<repo>/<path>` in the program's models folder, or at `models--<org>--<repo>/snapshots/<any snapshot>/<path>` in the Hugging Face cache (read only, never written), and that copy is not known to be another version: when the file list gives a SHA-256 and the copy's identity is a different SHA-256, it does not count. A copy's identity: in the models folder, the SHA-256 that the newest download record (by its file's modification time) listing that path at that size gives (S-18); in the Hugging Face cache, the name of the blob the snapshot file links to, when it is a link and that name is 64 hexadecimal digits; otherwise only its size, and such a copy counts. The models folder is looked at first, then each snapshot. Downloads use the same rule to decide what to fetch (S-18).
+**Inputs.** The file list; the models folder; the Hugging Face cache; download records.
+**Outputs.** Which files have a counted copy.
+**Errors.** None.
+**Related.** S-2.16, S-2.17, S-17.17, S-17.19, S-17.21, S-18, S-19.
+
+### S-17.19 Downloaded, partly downloaded, and what is left
+
+**Status:** built, tested with the fake server only
+**What it does.** Each row of the version list carries:
+- `downloaded`: true when every file of the version, every helper file of S-15.28 and, when the repo lists a projector, any one projector have a counted copy (S-17.18); or else when every file of the version is present by name in one place (the models folder, or one snapshot of the Hugging Face cache), whatever its size, those sizes adding up to at least 99% of the listed total, every such helper file is present by name somewhere, and, when the repo lists a projector, some projector is present by name. A version with a download mark (S-18) is never downloaded. The 99%: **Flag: only source is Studio**.
+- `partly_downloaded`: true when the version is not downloaded and one of its own files (not a projector or helper shared with other versions) has a counted copy or an unfinished `<file>.part` or `<file>.xet.part` in the models folder, or the version has a download mark (S-18).
+- `remaining_bytes`: only for a partly downloaded version, the bytes still to fetch: each file a download would fetch counts 0 when it has a counted copy, its size less the length of its `.part` file when the models folder has one, else its size; the projector counts 0 when any projector of the repo is on the computer. Otherwise null.
+- `missing_helper_file` and `missing_helper_bytes`: when the version's files and a projector are on the computer and exactly one helper file of S-15.28 is not, its path in the repo and its size; otherwise null and 0.
+**Inputs.** As S-17.18; unfinished files; download marks.
+**Outputs.** The four marks.
+**Errors.** None.
+**Related.** S-15.28, S-17.17, S-17.18, S-17.20, S-18.
+
+### S-17.20 An unfinished download's way of fetching, in the version list
+
+**Status:** built, tested with the fake server only
+**What it does.** For a partly downloaded version, `unfinished_transport` is the transport written in its download mark (S-18) when there is one; else `http` when one of its own unfinished files is a `.part` file in the models folder; else `xet` when one is a `.xet.part` file; else null. `resumable` is true only when `unfinished_transport` is `http` and such a `.part` file is there (only a plain download picks up where it stopped, S-18). For any other version they are null and false.
+**Inputs.** Unfinished files; download marks.
+**Outputs.** `unfinished_transport`, `resumable`.
+**Errors.** None.
+**Related.** S-17.17, S-17.19, S-18.
+
+### S-17.21 Update available
+
+**Status:** built, tested with the fake server only
+**What it does.** `has_update` is true only for a downloaded version one of whose files is listed with a SHA-256 that no copy on the computer has, looking at the version's own files, the projector a download would bring (S-17.16) and the MTP helper files a download brings (S-15.28). For each such file every copy at its path is looked at, in any place and of any size: the file is up to date when a copy's identity (S-17.18) is that SHA-256, or a copy known only by its size has the listed size; otherwise the version has an update. Files listed without a SHA-256 are not looked at. So a file published again with the same size is seen in the models folder (its download record has the old SHA-256) and in a Hugging Face cache that links its blobs, but missed in a cache known only by sizes; one published again with another size is seen while the old copy is within 1% of the new size (beyond that the version no longer counts as downloaded). Updating is downloading the version again (S-18).
+**Inputs.** The file list; the copies.
+**Outputs.** `has_update`.
+**Errors.** None.
+**Related.** S-15.28, S-17.16, S-17.18, S-17.19, S-18.
+
+### S-17.22 The version list when Hugging Face cannot be read
+
+**Status:** built, tested with the fake server only
+**What it does.** When the file list cannot be read (any refusal or no answer) and the models folder or the Hugging Face cache holds GGUF files of the repo, the answer is built from them instead: one row per label found there whose files are all present, with `size_bytes` and `download_bytes` the sizes on the computer, `downloaded` true, `partly_downloaded` false, `remaining_bytes` null; `vision` from the projectors on the computer; `from_disk` true. A log warning names the repo. When nothing of the repo is on the computer, S-17.17's errors apply.
+**Inputs.** The files on the computer.
+**Outputs.** The list built from them.
+**Errors.** As S-17.17.
+**Related.** S-17.17 to S-17.19, S-19.
+
+### S-17.23 Browsing ModelScope through the Gateway: `/admin/modelscope/relay/{path}`
+
+**Status:** built and tested with a real model
+**What it does.** Answers ModelScope's models in Hugging Face's API shapes, read only, so the Settings page can search and browse models when ModelScope is the download source (S-17.1). Every method is accepted at `/admin/modelscope/relay` and below; S-17.24 to S-17.29 give what each path answers. Repos are named by their Hugging Face names and read on ModelScope under the names of S-17.3. ModelScope's address is S-17.3's. Requests to ModelScope: at most 8 at once; 10 seconds to connect and 20 seconds in all; `User-Agent: runvil-gateway/<version>`; no token of any kind. Answers kept for the times given below (at most 512 in all; when full, all are dropped) belong to the running Gateway and are lost when it stops.
+- **Repo names:** owner and name each 1 to 128 characters of letters, digits, `.`, `_` and `-`, starting with a letter or digit, and no `..` in the name.
+- **Writes:** any `POST`, `PUT`, `PATCH` or `DELETE` below the prefix other than S-17.27's path details.
+- **The repo's page:** `GET .../relay/<owner>/<name>` answers 307 to `<ModelScope>/models/<name>`.
+**Inputs.** The path, query and method.
+**Outputs.** As S-17.24 to S-17.29.
+**Errors.** Answers in Hugging Face's own error shape, so programs that read Hugging Face's errors read these the same way: `{"error": "<message>"}` with `X-Error-Message`, and `X-Error-Code` where one is named. A request to ModelScope that fails: 502 `ModelScope request failed: <kind>` (logged); an answer other than 200 (404 aside): 502 `ModelScope answered <status>`; JSON that cannot be read: 502 `ModelScope answered with invalid JSON`. A bad repo name: 400 `Invalid repository id.` A write: 403 `Uploading is unavailable while ModelScope is the model source. Switch to Hugging Face in Settings to upload.` Datasets (`.../relay/api/datasets...`): 404 `Not found.`; any other path: 404 `Not Found`. Access: this computer only (S-3.4), with the key or the sign-in cookie (S-3.6); the Gateway's own refusals keep the contract's shapes (C-11.1).
+**Related.** C-11.1, S-3.4, S-3.6, S-17.1, S-17.3, S-17.24 to S-17.29.
+
+### S-17.24 A repo's branches and commits on ModelScope
+
+**Status:** built, tested with the fake server only
+**What it does.** Rules the other ModelScope paths use.
+- **Branches** (kept a minute): `GET <ModelScope>/<name>.git/info/refs?service=git-upload-pack` with `User-Agent: git/2.45.0`, read as git's list of refs.
+- **A revision:** 40 hexadecimal digits are used as they are (in lower case); `main`, `master`, `HEAD`, `refs/heads/main`, `refs/heads/master` or empty mean the `HEAD` ref, else `refs/heads/master`; any other name (less a leading `refs/heads/` or `refs/tags/`) means that branch, else that tag.
+- **A commit's files** (kept 5 minutes): `GET <ModelScope>/api/v1/models/<name>/repo/files?Revision=<sha>&Recursive=true`; folders (`Type` `tree`) left out; each file's `Size`, `Sha256` and `IsLFS`.
+- **`GET .../relay/api/models/<owner>/<name>/auth-check`:** 200 `{}` when ModelScope has the repo (its branches can be read).
+**Inputs.** The repo and revision.
+**Outputs.** The commit and its files.
+**Errors.** Branches: 401, 403 or 404: 404, `X-Error-Code: RepoNotFound`, `<repo> is not on ModelScope. Switch the model source to Hugging Face in Settings to use it.`; another status: 502 `ModelScope refs answered <status>`; no refs: 502 `ModelScope advertised no refs`. No such revision: 404, `X-Error-Code: RevisionNotFound`, `Revision <revision> not found on ModelScope.` A commit's files answering 404: the branches are read (so a missing repo is `RepoNotFound`), then 404 `RevisionNotFound`, `ModelScope's copy of <repo> has no commit <sha>. Switch the model source to Hugging Face in Settings to use this revision.`
+**Related.** S-17.23, S-17.26 to S-17.28.
+
+### S-17.25 Searching ModelScope: `GET /admin/modelscope/relay/api/models`
+
+**Status:** built and tested with a real model
+**What it does.** Searches ModelScope's models and answers a JSON list of entries in Hugging Face's shape (S-17.29). It asks `GET <ModelScope>/openapi/v1/models?page_number=<p>&page_size=50`, with `search`, `author` and `sort` when given (kept a minute), and takes `data.models`. With `filter` or `pipeline_tag`, only entries whose tags (or library) hold every filter and whose tags (or pipeline tag) hold the pipeline tag are kept, reading up to 4 pages until one has a match. While more pages remain (`p × 50` is below ModelScope's `total_count`), the answer has `Link: <http://<Host>/admin/modelscope/relay/api/models?<the same query with p set to the next page>>; rel="next"`.
+**Inputs.** Query: `search`, `author`, `sort` (`downloads`, `likes`, or `lastModified`, sent as ModelScope's `last_modified`; any other value leaves ModelScope's own order), `p` (the page, at least 1; not a number: 1), `filter` (may be repeated) and `pipeline_tag`.
+**Outputs.** The list, and `Link` while more pages remain.
+**Errors.** As S-17.23.
+**Related.** S-17.23, S-17.29.
+
+### S-17.26 A ModelScope model's page
+
+**Status:** built and tested with a real model
+**What it does.** `GET /admin/modelscope/relay/api/models/<owner>/<name>` and `.../api/models/<owner>/<name>/revision/<revision>` answer ModelScope's `GET <ModelScope>/openapi/v1/models/<name>` (kept 5 minutes) as one entry in Hugging Face's shape (S-17.29), with `id` the repo asked for. Unless `expand` is given without asking for `sha` or `siblings`, the entry also has `sha` (the revision when it is a full commit, else the commit S-17.24 finds) and `siblings` (the commit's files, S-17.29).
+**Inputs.** The repo; the revision (default `main`); `expand`.
+**Outputs.** The entry.
+**Errors.** ModelScope answers 404 or without `data`: 404, `X-Error-Code: RepoNotFound`, S-17.24's message. Others: S-17.23, S-17.24.
+**Related.** S-17.23, S-17.24, S-17.29.
+
+### S-17.27 ModelScope file trees and path details
+
+**Status:** built, tested with the fake server only
+**What it does.**
+- `GET /admin/modelscope/relay/api/models/<owner>/<name>/tree/<revision>[/<path>]`: the entries directly in `<path>` (the repo's top when left out), or all below it with `recursive` `1` or `true`; folders are worked out from the files' paths; in name order.
+- `POST .../api/models/<owner>/<name>/paths-info/<revision>` with the form field `paths` (repeatable, `application/x-www-form-urlencoded`): the tree entries of the paths that are files or folders, each once, in the order asked.
+Entries are in S-17.29's tree shape. Only the tree route was tried against the real ModelScope.
+**Inputs.** The repo, revision and path; `recursive`; `paths`.
+**Outputs.** Lists of tree entries.
+**Errors.** A `<path>` that is not a folder: 404, `X-Error-Code: EntryNotFound`, `<path> not found in <repo>.` Others: S-17.23, S-17.24.
+**Related.** S-17.23, S-17.24, S-17.29.
+
+### S-17.28 ModelScope files
+
+**Status:** built, tested with the fake server only
+**What it does.** `GET` and `HEAD /admin/modelscope/relay/<owner>/<name>/resolve/<revision>/<path>` answer one file of the commit (S-17.24), with the headers `X-Repo-Commit` (as `sha` in S-17.26), `ETag` and `X-Linked-Etag` (`"<sha256>"`), `X-Linked-Size` and `Accept-Ranges: bytes`. A `GET` of a file of at most 16 MiB: the file is fetched from `<ModelScope>/models/<name>/resolve/<sha>/<path>` (redirects followed) and passed on with its `Content-Type` (else `application/octet-stream`). A bigger file, and every `HEAD`: 302 to that address with the same headers, and nothing is fetched. Nothing is written to the computer either way. Only a `HEAD` was tried against the real ModelScope.
+**Inputs.** The repo, revision and path.
+**Outputs.** The file or the redirect.
+**Errors.** A path over 1,024 characters, holding a `\`, an empty, `.` or `..` part, or a control character: 400 `Invalid file path.` A path not among the commit's files: 404, `X-Error-Code: EntryNotFound`. Fetching answers other than 200: 502 `ModelScope answered <status>`. Others: S-17.23, S-17.24.
+**Related.** S-17.23, S-17.24, S-17.26.
+
+### S-17.29 ModelScope answers in Hugging Face's shapes, and the relay's root
+
+**Status:** built and tested with a real model
+**What it does.**
+- **A model entry:** `_id` and `id` (the repo), `author` (the part before `/`), `private`, `gated` (`"manual"` or `false`), `downloads` and `downloadsAllTime`, `likes`, `lastModified` (ModelScope's `last_modified`, else `created_at`, else 1970-01-01), `createdAt`, `tags` (from ModelScope's `library:` tags, with `transformer` read as `transformers`, its `license:` tags whole, its `custom_tag:` values, then its tasks; each once), `modelId`, `pipeline_tag` (the first task: ModelScope's `tasks`, else its `task:` tags), `library_name` (`transformers` when listed, else the first library), `config.model_type` (from a `model_type:` tag), and `gguf` `{"total": <parameters>, "architecture"}` for a GGUF library with a parameter count, else `safetensors` `{"total", "parameters": {"BF16"}}`.
+- **A file in `siblings`:** `{"rfilename", "size", "blobId"}`, plus `lfs` `{"sha256", "size", "pointerSize": 134}` for a large file.
+- **A tree entry:** `{"type": "file", "oid", "size", "path"}`, plus `lfs` `{"oid", "size", "pointerSize": 134}` for a large file; a folder: `{"type": "directory", "oid": "", "size": 0, "path"}`.
+- **The root:** `GET` or `HEAD /admin/modelscope/relay` (or with a trailing `/`) answers 200 with no body when ModelScope answers `GET <ModelScope>/openapi/v1/models?page_size=1` below 500 (kept 30 seconds), else 503 with no body.
+These are Hugging Face's public model API shapes ([Hub API](https://huggingface.co/docs/hub/api)).
+**Inputs.** ModelScope's answers.
+**Outputs.** The shapes above.
+**Errors.** None of their own.
+**Related.** S-17.15, S-17.23, S-17.25 to S-17.28.
+
+### S-17.30 The Hugging Face address in `/health`
+
+**Status:** planned, not yet built
+**What it does.** Beside `hf_relay` (S-4.15), `/health` also reports `hf_base_url`, the Hugging Face address in use, so the Settings page knows which site it is browsing. A caller on another computer is shown Hugging Face's own address instead when the address in use is on this computer or the home network, so it learns nothing of the owner's network.
+**Inputs.** `[hf] base_url`; the caller's address.
+**Outputs.** `hf_base_url` in `/health`.
+**Errors.** None.
+**Related.** S-2.25, S-4.15, S-17.11.
+
+### S-17.31 More of the version list
+
+**Status:** planned, not yet built
+**What it does.** The version list (S-17.17) can also: answer from the computer only, without asking Hugging Face; prefer the copies already on the computer; list the versions of a folder or file on the computer in place of a repo, saying which of them can be loaded; give versions found in named folders a readable label; give the extra memory some architectures need for their lookup tables, read from the files' headers; and list repos in other formats than GGUF where an engine for them exists (section 22). Where each copy of a version sits can be shown too, as S-3.9 allows.
+**Inputs.** Options on the version list.
+**Outputs.** The extra answers.
+**Errors.** As S-17.17.
+**Related.** S-3.9, S-17.17, S-22.
+
+### S-17.32 The version list and chosen download folders
+
+**Status:** planned, not yet built
+**What it does.** Following the owner's decisions on download folders (S-18: a folder inside the models folder is accepted and remembered, and each version in a chosen folder has its own subfolder), the version list also counts the copies in every remembered download folder, so a version downloaded there reads as downloaded, partly downloaded or updatable like one in the models folder.
+**Inputs.** The remembered download folders.
+**Outputs.** The marks of S-17.19 to S-17.21 for those copies.
+**Errors.** None of its own.
+**Related.** S-17.18 to S-17.21, S-18.
+
+### S-17.33 What "auto" would pick for a download: `GET /admin/download-transport`
+
+**Status:** planned, not yet built
+**What it does.** Without `repo`, the route tells the Settings page how downloads would be fetched now: whether plain downloads and Xet are each available, what `[downloads] transport = "auto"` would pick and why, whether unfinished downloads can resume, and whether a speed limit is in force (S-2.24). With `repo` (and `version`) the same route answers for one unfinished download (S-18).
+**Inputs.** None.
+**Outputs.** The answer above.
+**Errors.** Access: this computer only (S-3.4), with the key or the sign-in cookie.
+**Related.** S-2.24, S-3.4, S-18.
+
+### S-17.34 A notice when Hugging Face refuses a repo already on the computer
+
+**Status:** planned, not yet built
+**What it does.** When Hugging Face refuses a repo (for example after its access was withdrawn) and a load runs the copy already on the computer instead (S-10), the load's `memory_warning` says so: Hugging Face refused the repo, the Gateway is running the copy already downloaded, and it will not receive updates until access is restored. The check that a model would load (S-9.20) gives the same notice, and S-17.7's notice, in its message.
+**Inputs.** Hugging Face's refusal; the copy on the computer.
+**Outputs.** The notice.
+**Errors.** None of its own.
+**Related.** S-9.20, S-10, S-17.7.
