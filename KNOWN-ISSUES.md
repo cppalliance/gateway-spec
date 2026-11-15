@@ -260,7 +260,7 @@ These are the Gateway's own behavior as SPEC.md describes it. They are not bugs 
 
 - **Related:** S-9.2
 - **What it is:** `description` is `""` for every local model without a `description` key (all models found on disk). Workshop and the Harness client accept it; a model picker may show nothing under the name.
-- **Rewrite:** Kept as specified (owner question 19).
+- **Rewrite:** Kept as specified (the owner's decision: an empty description, nothing automatic).
 
 ### K-38 Some BERT embedding models are missed
 

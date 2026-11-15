@@ -2593,7 +2593,7 @@ The order is: local models (the `[[local_model]]` entries in the file's order, t
 - `id`: the model's name, or, for a model named by its file's location, its public name (S-9.9);
 - `object`: `"model"`; `created`: the Gateway's start time in Unix seconds; `owned_by`: `"runvil-gateway"` (OpenAI's own model fields, so a standard OpenAI client works unchanged, C-16.1);
 - `kind`: the `[[local_model]]` key `kind` when it is set (`chat`, `embedding` or `classifier`, the existing format's key; classifier models are section 15's); else `embedding` when it is an embedding model by S-9.16; else `chat`;
-- `description`: the entry's `description` key when it is set; else `""`;
+- `description`: the entry's `description` key when it is set; else `""` (the owner's decision: nothing automatic, also for models found on disk);
 - `context`: the context size the model server runs with, as reported when the model was loaded, else the size the load was planned with (S-10, S-12). It is always above 0: a model whose context size is not known is left out of the list rather than listed without one (C-5.2);
 - `thinking`: as S-6.21 says;
 - the contract's capability fields (C-5.1): `images` (true when the model is a vision model by S-9.16 and its `images` key is not `false`), `parallel_tool_calls` (the entry's key; `false` when not set), and, only when set in its entry, `max_output` and `default_temperature` (S-6.9). No effort or voice fields (S-6.21);
