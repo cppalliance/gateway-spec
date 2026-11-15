@@ -3541,3 +3541,519 @@ A template written by hand in `gateway.toml` does not stop start-up; only its mo
 **Outputs.** As above.
 **Errors.** `flash_attention` not `true` or `false`, or `n_predict` out of range: problems of S-2.4 with the messages of S-11.2. `sha256`'s checks: S-18.
 **Related.** C-12.3, S-2.5, S-4, S-11.4 to S-11.6, S-11.8, S-12, S-18.
+
+## 12. Graphics cards, memory and fitting
+
+This section covers finding the graphics cards the model server can use and showing them, choosing which cards a model runs on, estimating a model's memory before it is loaded (for a configured model and for a downloaded version on disk), fitting each load to the card with retries after running out of memory, experts of mixture-of-experts models kept in the computer's memory, the experimental offload planner, and the Windows virtual-memory warning. Letting requests in by memory is S-8.15; the load settings themselves are section 11's. MiB and GiB are 2²⁰ and 2³⁰ bytes; GB in messages is 10⁹ bytes.
+
+### S-12.1 Which model server build is in use
+
+**Status:** built and tested with a real model
+**What it does.** The Gateway tells which graphics library the model server program in use (S-13) was built with by the file names in its folder (lower-cased, a leading `lib` ignored; only names ending `.dll` or `.dylib`, or containing `.so`, count), first match wins: a name starting `ggml-cuda`: `cuda`; `ggml-hip` or `ggml-rocm`: `rocm`; `ggml-vulkan`: `vulkan`; `ggml-metal`, or the Gateway runs on Apple Silicon: `metal`; `ggml-sycl`: `sycl`; any other name starting `ggml`: `cpu`; otherwise, or when the folder cannot be read: `unknown`. The library names are llama.cpp's own (https://github.com/ggml-org/llama.cpp, `ggml/src/`).
+**Inputs.** The model server program's folder.
+**Outputs.** The build: `cuda`, `rocm`, `vulkan`, `metal`, `sycl`, `cpu` or `unknown`.
+**Errors.** None.
+**Related.** S-12.2, S-12.14, S-12.15, S-13.
+
+### S-12.2 Which tool is asked about the cards
+
+**Status:** built, tested with the fake server only
+**What it does.** The cards listed are the ones the model server's build can use, numbered its way, so the tool asked depends on the build (S-12.1):
+
+| Build | Asked first | When that fails |
+|---|---|---|
+| `cuda` | `nvidia-smi` (S-12.3) | the model server's device list (S-12.6) |
+| `rocm` | `amd-smi` (S-12.4) | the device list |
+| `vulkan` | llama.cpp's Vulkan library (S-12.5) | the device list (also when it finds no device) |
+| `metal`, `sycl`, `cpu`, `unknown` | the device list | none |
+| no model server program found | `nvidia-smi`, then `amd-smi` (the first that finds a card) | none |
+
+Every tool runs without a console window and with standard input closed, and is stopped when it runs too long: `nvidia-smi` 10 seconds, `amd-smi` 10 seconds per command, the Vulkan reading 15 seconds, the device list 30 seconds. When the first tool fails, the reason is kept for the `note` of S-12.10.
+**Inputs.** The build; the tools' answers.
+**Outputs.** A list of cards (S-12.9) and how it was found.
+**Errors.** None of its own (S-12.9).
+**Related.** S-12.1, S-12.3 to S-12.10.
+
+### S-12.3 NVIDIA cards: `nvidia-smi`
+
+**Status:** built, untested
+**What it does.** The program is the value of `RUNVIL_NVIDIA_SMI` when set and not empty; else `nvidia-smi` (`nvidia-smi.exe` on Windows) on `PATH`; else, on Windows, `%ProgramFiles%\NVIDIA Corporation\NVSMI\nvidia-smi.exe`, then `%SystemRoot%\System32\nvidia-smi.exe`. It is run as `nvidia-smi --query-gpu=index,name,memory.total,memory.free --format=csv,noheader,nounits` (NVIDIA's documented query, https://docs.nvidia.com/deploy/nvidia-smi/index.html). Exit code 6 (nothing found) is an empty list, not a failure. Each line is split at commas and trimmed; lines with fewer than 4 parts or a first part that is not a number are skipped; the name is every part between the first and the last two, joined with `, `; memory parts are MiB, and anything that is not a number (such as `[N/A]`) is 0; free memory is capped at the total when the total is above 0; rows named `NVIDIA NPU` (any letter case) are skipped. When the Gateway's own environment sets `CUDA_VISIBLE_DEVICES` to a comma-separated list of whole numbers, only those cards are kept, in that list's order (numbers not found are dropped); any other value (such as UUIDs) keeps every card. Each card: `index` from `nvidia-smi`, `device` `CUDA<its position in the kept list>`, `vendor` `nvidia`, `backend` `cuda`, `integrated` `false`.
+**Inputs.** `RUNVIL_NVIDIA_SMI`; `CUDA_VISIBLE_DEVICES`; the tool's output.
+**Outputs.** NVIDIA cards.
+**Errors.** Failures (kept as the reason, S-12.2): `nvidia-smi was not found`; another non-zero exit: `nvidia-smi failed (exit code <n>): <output>`.
+**Related.** S-12.2, S-12.9, S-12.15.
+
+### S-12.4 AMD cards: `amd-smi`
+
+**Status:** built, untested
+**What it does.** Allowed always on Linux and macOS; on Windows only when `RUNVIL_ENABLE_AMD_SMI` is `1`, `true`, `yes` or `on` (any letter case), because the tool can open a Windows permission prompt. The program is the value of `RUNVIL_AMD_SMI` when set and not empty, else `amd-smi` on `PATH`. It runs `amd-smi metric --json` (memory; a non-zero exit is a failure), then `amd-smi static --asic --json` (names; any failure there only means no names) (AMD's documented commands, https://rocm.docs.amd.com/projects/amdsmi/en/latest/). The JSON starts at the first `[` or `{` of the output and may be a list, an object holding a list under `gpu_data`, `gpus` or `gpu` (the first found), or one object. Each entry's id is its `gpu`, `gpu_id` or `id` (a number, a number in text, or `{"value": n}`, rounded), else its position. Memory comes from `mem_usage`, else `vram`, else `fb_memory_usage`: used from `used_vram`, `vram_used` or `used`, total from `total_vram`, `vram_total` or `total`; a value is a number (MB), text such as `8192 MB`, or `{"value", "unit"}`, with units containing GiB or GB × 1024, KiB or KB ÷ 1024, B, byte or bytes ÷ 1,048,576, otherwise MiB. An entry without both numbers, or with a total of 0, is skipped; free = total − used, not below 0. Each card: `index` the id, `device` `ROCm<position>`, `vendor` `amd`, `backend` `rocm`, `name` the matching id's `asic.market_name`, else `AMD GPU <id>`, `integrated` `null`.
+**Inputs.** `RUNVIL_ENABLE_AMD_SMI`, `RUNVIL_AMD_SMI`; the tool's output.
+**Outputs.** AMD cards.
+**Errors.** Failures (kept as the reason): `amd-smi is off on Windows unless RUNVIL_ENABLE_AMD_SMI=1 (it can pop up a permission prompt)`; `amd-smi was not found`; a failed memory command.
+**Related.** S-12.2, S-12.9, S-12.15.
+
+### S-12.5 Cards through llama.cpp's Vulkan library
+
+**Status:** built and tested with a real model
+**What it does.** For a Vulkan build, the Gateway asks llama.cpp's own libraries in the model server's folder (`ggml-base` and `ggml-vulkan`: `.dll` on Windows, `libggml-base.so` and `libggml-vulkan.so` or a versioned name beginning with that and a dot on Linux) for each Vulkan device's free and total memory, its description (else its name), and, when the libraries can tell it, whether it is a graphics chip built into the processor (llama.cpp's device type "integrated GPU", `ggml-backend.h` in https://github.com/ggml-org/llama.cpp). This reading runs in a separate process, so a graphics driver that crashes or hangs never stops the Gateway; on Windows the system's error dialog for a library that fails to load is turned off for it. It takes at most 15 seconds. A library missing or not loadable, a crash, or no answer in time is a failure, which leads to the device list (S-12.6); finding no device leads there too. Free memory is capped at the total (some drivers report more). Each card: `index` the device number, `device` `Vulkan<index>`, `backend` `vulkan`, `vendor` from its name (S-12.8), `integrated` as read, or `null` when the type could not be read. The outcome of each reading (devices found, none found, timed out, crashed, other error) is also used by the processor fallback (S-13).
+**Inputs.** The model server's folder.
+**Outputs.** Vulkan cards, or a failure.
+**Errors.** Failures (kept as the reason): `the Vulkan probe failed (exit code <n>): <its message>` and the like.
+**Related.** S-12.2, S-12.6, S-12.8, S-12.9, S-13.
+
+### S-12.6 Cards from the model server's device list
+
+**Status:** built, tested with the fake server only
+**What it does.** Runs the model server program with `--list-devices` (llama.cpp's option) and reads its standard output and error together. Each trimmed line of the form `<device>: <name> (<total> MiB, <free> MiB free)`, where `<device>` has no space and `<name>` is everything before the last ` (`, is a card: `index` the digits in the device name (0 when none); `backend` from the device name's start (`CUDA`: `cuda`, `ROCm` or `HIP`: `rocm`, `Vulkan`: `vulkan`, `MTL` or `Metal`: `metal`, `SYCL`: `sycl`, else `unknown`); free capped at the total; `vendor` from its name (S-12.8) and `integrated` `null`, except Metal devices (S-12.7). Other lines are ignored. For example `Vulkan0: Intel(R) Arc(TM) 140V GPU (8GB) (9074 MiB, 8364 MiB free)` is one card.
+**Inputs.** The model server program.
+**Outputs.** Cards, possibly none.
+**Errors.** None of its own: no program, a time-out or a failure gives no cards (S-12.9).
+**Related.** S-12.2, S-12.7, S-12.8, S-12.9.
+
+### S-12.7 Apple Silicon
+
+**Status:** built, untested
+**What it does.** A Metal build is asked through its device list (S-12.6). A Metal device is a card with `vendor` `apple`, `backend` `metal` and `integrated` `true`: its memory is the computer's own, and the total it reports is Metal's own budget for it. There is only one such card; its number is 0. It is budgeted as any card that shares the computer's memory (S-12.26).
+**Inputs.** The device list of a Metal build.
+**Outputs.** One Apple card.
+**Errors.** As S-12.6.
+**Related.** S-12.6, S-12.13, S-12.14, S-12.26.
+
+### S-12.8 A card's maker from its name
+
+**Status:** built, tested with the fake server only
+**What it does.** For the Vulkan reading and the device list, the maker is read from the card's name in lower case: containing `nvidia`, `geforce`, `quadro`, `tesla` or `rtx`: `nvidia`; else `amd`, `radeon` or `instinct`: `amd`; else `intel`, `arc(`, `iris` or `uhd graphics`: `intel`; else `apple`: `apple`; else `other`.
+**Inputs.** The name.
+**Outputs.** `vendor`.
+**Errors.** None.
+**Related.** S-12.5, S-12.6.
+
+### S-12.9 Detection never fails, and how fresh it is
+
+**Status:** built, tested with the fake server only
+**What it does.** Card detection never refuses anything: when every tool fails, the list is empty and the reasons are kept. Each card is `{"index", "device", "vendor", "backend", "name", "total_bytes", "free_bytes", "integrated"}` (memory in bytes). The cards are detected afresh at every load that is planned (S-12.33) or names cards (S-12.13); `GET /admin/system` (S-12.10) and the memory estimate (S-12.19) use a detection at most 5 seconds old, made again otherwise.
+**Inputs.** The tools.
+**Outputs.** The card list and the reasons.
+**Errors.** None.
+**Related.** S-12.2 to S-12.8, S-12.10, S-12.13, S-12.19, S-12.33.
+
+### S-12.10 The computer and its cards: `GET /admin/system`
+
+**Status:** planned, not yet built
+**What it does.** Reports the computer's memory, processor, free disk space where the program writes, and every graphics card, for the Settings page. It answers the existing Gateway's route (C-8.5), reachable from this computer only (C-10.4, S-3.4), with the key or the sign-in cookie (S-3.6).
+**Inputs.** None.
+**Outputs.** 200 with:
+- `cpu`: `{"logical_cores", "physical_cores"}`, each `null` when the system does not say;
+- `ram`: `{"total_bytes", "free_bytes"}` (free meaning available), or `null` when it cannot be read;
+- `disk`: the drive with the least free space among the program's own folders: the models folder (`[local] models_dir`), the llama.cpp folder (`<cache_dir>/llama.cpp`) and the download folder beside it, `~/.runvil/runtime` and `~/.runvil/logs`. Each is taken as an absolute path at itself or its nearest existing parent and matched to the drive whose mount point is its longest prefix; one reading per drive (space free to this user); the least free (compared in GB rounded to 2 places, the first on a tie) is shown as `{"path", "total_gb", "free_gb", "percent_used"}`: `path` the located folder (empty text for key holders, S-3.9), `total_gb` and `free_gb` in GB with 2 decimals, `percent_used` (total − free) ÷ total × 100 with 1 decimal (0 for a total of 0). When a folder on the way cannot be read or no drive holds it, all four are `null`. Nothing is created, listed or walked, and the Hugging Face cache is not measured;
+- `gpu_backend`: the build (S-12.1); `gpu_source`: `nvidia-smi`, `amd-smi`, `vulkan-probe`, `list-devices` or `none`, the tool that gave the list; `gpu_note`: why the first tool did not answer, or `null`; `gpus`: the cards (S-12.9);
+- `hub`: the download source in effect (S-18).
+**Errors.** A keyless request: 401 (S-3.2). Another computer: 403 (S-3.4).
+**Related.** C-8.5, C-10.4, S-3.2, S-3.4, S-3.6, S-3.9, S-12.1, S-12.2, S-12.9, S-18, S-20.
+
+### S-12.11 Choosing cards: `gpus` and `tensor_split`
+
+**Status:** built, tested with the fake server only
+**What it does.** A local model can be told which graphics cards to run on and how to share the model between them.
+- `gpus`: a list of card numbers, as `index` in S-12.10 shows them. Empty or left out: no choice; the model server decides.
+- `tensor_split`: a list of numbers, each card's share of the model, in `gpus` order (or over every card when `gpus` is empty).
+Both are keys of a `[[local_model]]` entry (S-2.26, S-11.1) and fields of the load route (S-10.5), whose values are kept for the model's later loads as S-10.6 says (a call giving `gpus: []` and no `tensor_split` clears the choice). `POST /admin/validate-model` and `POST /admin/estimate-memory` take them for that answer only.
+**Inputs.** `gpus`, `tensor_split`.
+**Outputs.** The cards each load uses (S-12.14 to S-12.16).
+**Errors.** S-12.12, S-12.13.
+**Related.** S-2.26, S-9.20, S-10.5, S-10.6, S-11.1, S-12.12 to S-12.17, S-12.19.
+
+### S-12.12 Checks on a card choice, without the cards
+
+**Status:** built, tested with the fake server only
+**What it does.** Checked in `gateway.toml` at start-up, in a staged edit (S-2.4), and on the load, validate and estimate routes before the cards are looked at:
+- `gpus` not a list of whole numbers: `` `gpus` must be a list of whole numbers ``; `tensor_split` not a list of numbers: `` `tensor_split` must be a list of numbers ``;
+- a number given twice: `Invalid gpus [<list>]: duplicate GPU IDs are not allowed.`;
+- a negative number: `Invalid gpus [<list>]: GPU IDs must be non-negative. Rejected IDs: [<those>].`;
+- a `tensor_split` entry not finite or below 0: `tensor_split entries must be finite and non-negative`; a total of 0 or less: `tensor_split must have a positive total`; when `gpus` names cards, a different number of entries: `tensor_split must have one entry per GPU in gpus (<n>)`.
+The same `tensor_split` messages answer `-ts` and `--tensor-split` in a checked `extra_args` list (S-11.15, step 5), read as numbers separated by `,` or `/`.
+**Inputs.** The values.
+**Outputs.** Accepted, or the problem.
+**Errors.** On the load, validate and estimate routes: 400, type `invalid_request_error`, code `invalid_gpus`, and nothing is stopped, loaded or remembered (S-10.6, S-10.28). In the configuration: a problem of S-2.4, `local_model "<name>": <message>`.
+**Related.** S-2.4, S-9.20, S-10.5, S-10.28, S-11.15, S-12.11, S-12.13.
+
+### S-12.13 Checks on a card choice, against the cards
+
+**Status:** built, tested with the fake server only
+**What it does.** At every load whose model has cards chosen, and on the load, validate and estimate routes before anything changes, the cards are detected afresh (S-12.9) and the build read (S-12.1). On Vulkan builds only S-12.12's checks apply (the model server checks its own device numbers; its refusal is a failed load). On other builds, in order:
+1. On a `cuda` or `rocm` build, when the Gateway's environment sets `CUDA_VISIBLE_DEVICES` and any of its comma-separated entries is not a whole number: `Invalid gpus [<list>]: explicit physical GPU IDs are unsupported when CUDA_VISIBLE_DEVICES uses non-numeric or subdevice entries ("<value>"). Omit gpus to use the parent-visible devices.`
+2. A duplicate or a negative number: S-12.12's message followed by ` Parent-visible GPUs: [<the detected indexes>]`.
+3. A number not among the detected cards' indexes (Metal: only 0): `Invalid gpus [<list>]: requested GPUs [<those>] are outside the parent-visible set [<indexes>]`.
+**Inputs.** The choice; the detected cards; `CUDA_VISIBLE_DEVICES`.
+**Outputs.** Accepted, or the problem.
+**Errors.** On the routes: 400 `invalid_gpus`, nothing changed. At a load by a request or the start-up profile (a card removed since it was chosen, say): the load fails with 400 `invalid_gpus` and the model's state is `failed` with the message. The model server refusing a Vulkan device: 502 `model_load_failed` with its last output (S-10.28).
+**Related.** S-9.20, S-10.5, S-10.28, S-12.1, S-12.9, S-12.11, S-12.12.
+
+### S-12.14 Running on the chosen cards: Vulkan and other builds
+
+**Status:** built and tested with a real model
+**What it does.** When `gpus` names cards, the model server is started on them: on a Vulkan build with `--device Vulkan<n>,Vulkan<n>,...` in the given order; on a `sycl`, `cpu` or `unknown` build with `--device` and the detected cards' device names; on a Metal build with nothing (one card). These options come after the Gateway's own and before the model's `extra_args`, so a `--device` or `--main-gpu` there still wins (S-11.3). `--device` is llama.cpp's option (llama-server README, https://github.com/ggml-org/llama.cpp/blob/master/tools/server/README.md).
+**Inputs.** `gpus`; the build.
+**Outputs.** The options above.
+**Errors.** As S-12.13.
+**Related.** S-11.3, S-12.11, S-12.13, S-12.15, S-12.16.
+
+### S-12.15 Running on the chosen cards: NVIDIA and AMD builds
+
+**Status:** built, untested
+**What it does.** On a `cuda` build, `CUDA_VISIBLE_DEVICES=<the numbers joined by commas>` in the model server's environment; on a `rocm` build, both `CUDA_VISIBLE_DEVICES` and `HIP_VISIBLE_DEVICES` set to them. These are added to the model's `env` (S-11.23). The variables are NVIDIA's (CUDA Programming Guide, "CUDA Environment Variables", https://docs.nvidia.com/cuda/cuda-c-programming-guide/index.html#env-vars) and AMD's (ROCm "GPU isolation", https://rocm.docs.amd.com/en/latest/conceptual/gpu-isolation.html).
+**Inputs.** `gpus`; the build.
+**Outputs.** The environment above.
+**Errors.** As S-12.13.
+**Related.** S-11.23, S-12.11, S-12.13, S-12.16.
+
+### S-12.16 One model on several cards
+
+**Status:** built, untested
+**What it does.** With two or more cards chosen, or any `tensor_split`, the model server is also started with `--split-mode layer`; a `tensor_split` adds `--tensor-split <the numbers joined by commas, each written shortest, for example 3,1.5>`, and on a `cuda` build `CUDA_DEVICE_ORDER=PCI_BUS_ID` in its environment, so the numbering matches `nvidia-smi`'s. Memory estimates and fitting count each card used (S-12.23, S-12.26).
+**Inputs.** `gpus`, `tensor_split`; the build.
+**Outputs.** The options and environment above.
+**Errors.** As S-12.12, S-12.13.
+**Related.** S-12.11, S-12.14, S-12.15, S-12.23, S-12.26.
+
+### S-12.17 Changing a model's cards
+
+**Status:** built, tested with the fake server only
+**What it does.** The cards are load settings: a running model whose cards differ from those it would start with now shows `reload_required` (S-10.7), and a load route call naming other cards starts it again on them (409 `model_busy` while it answers, S-10.7); the same cards start nothing again. The cards a running model was started on are in its load report as `gpus` (S-12.37).
+**Inputs.** `gpus`, `tensor_split`.
+**Outputs.** `reload_required`; the model started again.
+**Errors.** As S-10.7 and S-12.13.
+**Related.** S-10.7, S-12.11, S-12.37.
+
+### S-12.18 Reading a model file's header
+
+**Status:** built and tested with a real model
+**What it does.** The estimate, fitting and the offload planner read only the GGUF header of a model file, never its weights (GGUF specification, https://github.com/ggml-org/ggml/blob/master/docs/gguf.md): the magic `GGUF`, a version (2 or later; 1 is refused as too old), the tensor count, the number of key/value pairs, then each pair (value types 0 to 12 as the specification lists them). Floats are not kept. A list of text, or a list of more than 1,048,576 numbers, keeps only its count. With `general.architecture` naming the architecture `<a>`, these keys are read: `<a>.context_length`, `block_count`, `attention.head_count`, `attention.head_count_kv` (a number, or a list per layer whose largest entry is also the overall count), `embedding_length`, `attention.key_length`, `attention.value_length` and their `_swa` forms, `attention.sliding_window`, `attention.sliding_window_pattern` (a list of true or false per layer, or a number P meaning layer i, counting from 0, slides unless i + 1 is a multiple of P), `full_attention_interval`, `attention.kv_lora_rank`, `attention.key_length_mla`, `attention.shared_kv_layers`, `ssm.inner_size`, `ssm.state_size`, `ssm.group_count`, `ssm.conv_kernel`, `feed_forward_length`, `expert_count`, `expert_used_count`, `expert_feed_forward_length` (a list: its largest entry), `expert_shared_feed_forward_length`, `expert_shared_count`, `moe_latent_size`, `embedding_length_per_layer_input`, `leading_dense_block_count`, `nextn_predict_layers`; also `split.count`, and the vocabulary size as the count of `tokenizer.ggml.tokens`. Negative numbers are ignored. For the offload planner the tensor list is read too: each tensor's name, dimensions and type.
+**Inputs.** A model file.
+**Outputs.** The header values.
+**Errors.** A file not starting with `GGUF`, or empty: not GGUF. A file ending inside the header, an unknown value type, a list inside a list, or a text over 16 MiB: damaged. Each is reported by its user (S-12.29, S-12.33).
+**Related.** S-9.16, S-12.19 to S-12.25, S-12.41.
+
+### S-12.19 The memory estimate: `POST /admin/estimate-memory`
+
+**Status:** built and tested with a real model
+**What it does.** Says how much graphics-card memory and computer memory a local model would use with its load settings, and whether it fits, from its file's header alone: nothing is loaded or downloaded. Reachable from any computer with the key or the sign-in cookie (S-3.4, S-3.6). A body with `repo` and `version` instead of `model` asks about a downloaded version on disk (S-12.30).
+**Inputs.** A JSON object: `model` (required; named as S-9.11 says, an alias followed); optionally `context` (0 to 16,777,216; 0 means the model's own), `parallel` (1 to 64), `cache_type_k` and `cache_type_v` (each one of `f32`, `f16`, `bf16`, `q8_0`, `q5_1`, `q5_0`, `q4_1`, `q4_0`, `iq4_nl`, any letter case), `gpus` and `tensor_split` (S-12.12; only `gpus` changes the numbers), `n_cpu_moe` (S-12.39), `images` (S-14) and `speculative` with its `type` (S-15; `off` counts no helper model). Every value left out comes from the model's load settings in effect (S-10.6, S-11), read as they would reach the model server:
+- context: the body's, else `-c` or `--ctx-size` in `extra_args`, else `context`; none or 0 means the header's context length;
+- slots: `parallel`, else 1;
+- memory formats: the body's, else `-ctk`/`--cache-type-k` and `-ctv`/`--cache-type-v` in `extra_args`, else `cache_type_k` and `cache_type_v`, else `f16`;
+- flash attention: `-fa`/`--flash-attn` in `extra_args` (`off`, `0` or `false` meaning off), else off when `flash_attention = false`, else on;
+- micro-batch: `-ub`/`--ubatch-size` in `extra_args`, else `n_ubatch`, else 512;
+- GPU layers: `-ngl`/`--gpu-layers`/`--n-gpu-layers` in `extra_args` (`all` or `auto` meaning all), else `gpu_layers` (`"auto"` meaning all);
+- `-nkvo` or `--no-kv-offload` keeps the conversation memory off the card, and `--no-mmproj-offload` keeps the projector off it.
+When an option is repeated, the last counts. The files: the model's file (every part of a split model), its projector (S-14) unless pictures are off for this estimate, its adapters (S-15) and the helper-model file a launch would open (S-15).
+**Outputs.** S-12.29.
+**Errors.** S-12.29.
+**Related.** S-3.4, S-3.6, S-9.11, S-9.20, S-10.6, S-11, S-12.20 to S-12.30, S-14, S-15.
+
+### S-12.20 Conversation memory: the units
+
+**Status:** built and tested with a real model
+**What it does.** Bytes per stored value, by memory format: `f32` 4; `f16` and `bf16` 2; `q8_0` 34/32; `q5_1` 24/32; `q5_0` 22/32; `q4_1` 20/32; `q4_0` and `iq4_nl` 18/32 (ggml's block sizes, `ggml/src/ggml-common.h` in https://github.com/ggml-org/llama.cpp). When the key and value formats differ, both are counted at the larger of the two. Without flash attention, values count at least 2 bytes (llama.cpp keeps the value half unquantized without flash attention, S-11.8). Cells: the context rounded up to a multiple of 256 (**Flag: only source is Studio**), one pool shared by every slot, whether or not the model server's slots share memory (S-8.15).
+**Inputs.** The memory formats, flash attention, the context.
+**Outputs.** The units S-12.21 and S-12.22 use.
+**Errors.** None.
+**Related.** S-8.15, S-11.8, S-12.21, S-12.22.
+
+### S-12.21 Conversation memory of hybrid models
+
+**Status:** built and tested with a real model
+**What it does.** A model whose header gives `ssm.inner_size` and `full_attention_interval` N is hybrid: ⌈layers ÷ N⌉ attention layers × cells × (heads × key length × key bytes + heads × value length × value bytes), plus the recurrent state: (layers − attention layers) × ((conv kernel − 1) × (inner + 2 × groups × state) + state × inner) × 4 bytes × slots. Without key and value lengths, heads × 2 × (width ÷ attention heads) per cell at key bytes. Heads are the KV heads, else the attention heads, else 1.
+**Inputs.** The header (S-12.18); the units (S-12.20); slots.
+**Outputs.** `kv_bytes` for such a model.
+**Errors.** None.
+**Related.** S-12.18, S-12.20, S-12.22.
+
+### S-12.22 Conversation memory of other models
+
+**Status:** built, tested with the fake server only
+**What it does.** Layers with a cache = layers − shared layers (`attention.shared_kv_layers`), at least 1; heads as S-12.21, a per-layer list giving each layer its own count. The first rule that applies:
+1. `attention.kv_lora_rank` present (multi-head latent attention): layers with a cache (those with heads above 0 when a list is given) × cells × KV heads × key length (the key length, else rank + `attention.key_length_mla`, which defaults to 64) × key bytes.
+2. Hybrid: S-12.21.
+3. A sliding window W above 0, with key and value lengths: each sliding layer keeps the smaller of the cells and W × slots + 512, rounded up to 256, the others every cell, each at its own heads and (its `_swa` or normal) lengths; with no layer pattern, a quarter of the layers (at least 1) are global and the rest slide.
+4. Key and value lengths given: cells × the sum over layers of heads × (key length × key bytes + value length × value bytes), plus any recurrent state.
+5. Otherwise: head size = width ÷ attention heads (128 when unknown); cells × head size × (sum of heads × key bytes + sum of heads × value bytes).
+Without flash attention, value rows are padded to the widest layer's. Not enough to go on (no layer count; or no latent rank, no key and value lengths, and no width with a head count): 0, and `kv_estimable` is `false`. The default 64, the quarter of global layers and the 512 in rule 3: **Flag: only source is Studio**.
+**Inputs.** The header; the units; slots.
+**Outputs.** `kv_bytes`, `kv_estimable`.
+**Errors.** None.
+**Related.** S-12.18, S-12.20, S-12.21.
+
+### S-12.23 Working memory
+
+**Status:** built and tested with a real model
+**What it does.** The model server's working memory (compute buffers) is estimated from the header. Width = the largest of 12 × embedding, 4 × feed-forward, for a mixture-of-experts model experts used × (2 × (latent size, else embedding) + 3 × expert feed-forward) + 3 × shared feed-forward, and for a recurrent model 4 × (inner + 2 × groups × state); plus per-layer input width × layers. Flat part = (width × 512 × 4 + vocabulary × min(512, slots) × 4 + the recurrent state of one slot) × 1.10, plus for a sliding window a mask of (W × slots + 512, rounded up to 256) × 512 × 2. Per token of context: 512 × 2 (× 4 without flash attention), plus 2 × KV heads × (key + value length) when either half of the memory format is quantized, plus 512 × heads × 4 without flash attention. With N above 1 cards: (N − 1) × 1 GiB, N copies of the per-token part with 3 extra mask copies each, and 4 × embedding × 512 × 4 per card for splitting. A header lacking width or vocabulary (an unknown vocabulary counts as 262,144) gives a flat 5 GiB instead. The whole formula and its numbers (12, 4, 3, 1.10, 512, the mask copies, 1 GiB per extra card, 262,144, 5 GiB): **Flag: only source is Studio**.
+**Inputs.** The header; slots; the memory formats; flash attention; the cards used.
+**Outputs.** `compute_bytes`, and its per-card part (used by S-12.42).
+**Errors.** None.
+**Related.** S-12.18, S-12.25, S-12.42.
+
+### S-12.24 Projector, adapters and helper models in the estimate
+
+**Status:** built, tested with the fake server only
+**What it does.**
+- **Projector:** its file size, plus 40% of it as working memory (**Flag: only source is Studio**). Not counted when pictures are off for the load (S-14) or the load would not start one.
+- **Adapters:** the adapter and control-vector files the launch names (the model's adapters, then `--lora`, `--lora-scaled`, `--control-vector`, `--control-vector-scaled` in `extra_args`, also as `--option=value`; values split at `,`, empty parts skipped; on the `-scaled` options each part `FILE:SCALE` with one `:`, a file and a number, else skipped, and the older form `FILE SCALE` when nothing was attached with `=`), each file once, counted whole. When a named file cannot be read, no adapter is counted and `adapters_unsized` is `true` (the total is then a lower bound).
+- **Helper model:** the helper file a launch would open for helper-model decoding (S-15), assuming a graphics card and no partial offload, counted whole (every file of a set), reported as `draft_bytes` (0 without one) and `draft_path` (or `null`).
+Adapters and the helper add their size to the files and their size × the GPU share (S-12.25), rounded down, to the card.
+**Inputs.** The load's projector, adapters and helper.
+**Outputs.** Their parts of the estimate.
+**Errors.** None of its own.
+**Related.** S-12.19, S-12.25, S-14, S-15.
+
+### S-12.25 What goes on the card and what stays in the computer's memory
+
+**Status:** built and tested with a real model
+**What it does.** GPU share f = 1, or GPU layers ÷ (layers + 1), at most 1 (−1 or all: 1). On the card = f × model files + the projector file and its working memory (unless kept off the card) + f × conversation memory (unless kept off the card, and only when f is above 0) + all working memory (when f is above 0) + the adapter and helper parts (S-12.24). Total = model files + projector file + conversation memory + working memory + projector working memory + adapters + helper. Computer memory = total − on the card.
+**Inputs.** S-12.19 to S-12.24.
+**Outputs.** `gpu_fraction`, `gpu_bytes`, `ram_bytes`, `total_bytes`.
+**Errors.** None.
+**Related.** S-12.19 to S-12.24, S-12.27.
+
+### S-12.26 Usable card memory: `[local] vram_fraction`
+
+**Status:** built and tested with a real model
+**What it does.** Each card's usable memory, with budget B = `[local] vram_fraction` (S-2.23, default 0.97):
+- a card with its own memory: free − the larger of (1 − B) × total and the smaller of 512 MiB and 3% of the total, not below 0;
+- a card that shares the computer's memory (`integrated` true, Apple included): first free − 1 GiB, then the smaller of that × B and that − the smaller of 512 MiB and 3% of that, not below 0.
+The cards are those of `gpus` (the estimate's, else the model's), else every card; their usable memory is added up. For fitting at load, free memory is first taken next to the models already loaded (S-12.32), and 320 MiB is kept back on `cuda` and `rocm` builds (S-12.33). The 0.97 default, 512 MiB, 3%, 1 GiB and 320 MiB: **Flag: only source is Studio**.
+**Inputs.** The cards (S-12.9); `[local] vram_fraction`; `gpus`.
+**Outputs.** Usable memory per card and in total.
+**Errors.** `vram_fraction` out of range: S-2.23.
+**Related.** S-2.23, S-12.9, S-12.11, S-12.27, S-12.32, S-12.33.
+
+### S-12.27 Whether it fits, and the largest context that does
+
+**Status:** built and tested with a real model
+**What it does.** `fits`: with no cards, `ram` when the total fits in the computer's free memory, else `no`; when the card part fits in the usable memory, `gpu`; else, unless every card used shares the computer's memory, `partial` when the total fits in usable plus free computer memory; else `no`. `max_context`: the largest multiple of 256, from 256 up to the model's own context, whose card part fits in the usable memory; `null` when none does or nothing is usable.
+**Inputs.** S-12.25, S-12.26; free computer memory.
+**Outputs.** `fits`, `max_context`.
+**Errors.** None.
+**Related.** S-12.25, S-12.26, S-12.29.
+
+### S-12.28 Experts kept in the computer's memory are not priced
+
+**Status:** built and tested with a real model
+**What it does.** The estimate does not price experts kept in the computer's memory: its numbers stay as if they were on the card, and the answer's `moe_offload_unpriced` is `true` when layers are set by hand (0 or more) and `n_cpu_moe` is above 0, or when the options as launched (load settings, adapters, `extra_args`) hold `-ot`/`--override-tensor`, `-cmoe`/`--cpu-moe`, or a positive `-ncmoe`/`--n-cpu-moe` or `-ncffn`/`--n-cpu-ffn` (also as `--option=value`). `gpu_bytes` then reads high. Fitting (S-12.33) and the room check of S-10.12 do not run for layers set by hand, so they are not affected.
+**Inputs.** The load's settings and options.
+**Outputs.** `moe_offload_unpriced`.
+**Errors.** None.
+**Related.** S-10.12, S-12.29, S-12.33, S-12.39.
+
+### S-12.29 The estimate's answer and errors
+
+**Status:** built and tested with a real model
+**What it does.** Answers the estimate of S-12.19.
+**Inputs.** As S-12.19.
+**Outputs.** 200 `{"model", "available": true, "reason": null, "architecture", "layer_count", "context", "native_context", "parallel", "cache_type_k", "cache_type_v", "flash_attention", "kv_estimable", "gpu_fraction", "weights_bytes", "kv_bytes", "compute_bytes", "projector_bytes", "gpu_bytes", "ram_bytes", "total_bytes", "gpus", "gpu_usable_bytes", "ram_free_bytes", "vram_fraction", "fits", "max_context", "moe_offload_unpriced", "adapters_unsized", "draft_bytes", "draft_path"}`: `model` its name as the model lists show it (S-9.9); `context` the estimated context and `native_context` the header's; `weights_bytes` the model files, projector file, adapters and helper; `projector_bytes` the projector's working memory; `gpus` one `{"index", "name", "integrated", "free_bytes", "usable_bytes"}` per card counted; `draft_path` a location shown to key holders as its code (S-3.9). When there is nothing to estimate: 200 `{"model", "available": false, "reason", "message"}`, `reason` one of `not_downloaded` (a Hugging Face model not wholly on disk, or a missing file), `not_gguf`, `unsizable` (a damaged header) and `unsupported_source` (no file at all).
+**Errors.** The body is not JSON or not an object, or has neither `model` nor `repo`, or both: 400 `malformed_request`. A value out of range or not one of its values: 400 `invalid_load_settings`, every problem listed, joined by `; ` (for example `` `parallel` must be a whole number from 1 to 64 ``). Cards refused: 400 `invalid_gpus` (S-12.12, S-12.13). No such model: 404 `model_not_found`. An online model: 400 `model_not_local`, `` `<name>` is an online model; memory is only estimated for local models``. A keyless request: 401 (S-3.2).
+**Related.** S-3.2, S-3.9, S-9.9, S-9.20, S-9.21, S-12.12, S-12.13, S-12.19 to S-12.28.
+
+### S-12.30 The estimate for a downloaded version on disk
+
+**Status:** built and tested with a real model
+**What it does.** `POST /admin/estimate-memory` with `repo` and `version` (and no `model`) estimates one version of a Hugging Face repo whose files are already on the computer, for the Settings page's list of a repo's versions (S-17). Nothing is fetched from Hugging Face. The files are `<repo>:<version>` looked up on disk without asking Hugging Face, as S-19 finds a downloaded version (the version label in any letter case); the projector is S-12.31's. Numbers: context = `context`, else the header's; slots `parallel`, else 1; memory formats `cache_type_k` and `cache_type_v`, else `f16`; flash attention unless `flash_attention` is `false`; micro-batch `n_ubatch`, else 512; one device, every layer on the card, conversation memory on the card, the projector on the card unless `mmproj_offload` is `false`; then S-12.20 to S-12.23 and S-12.25.
+**Inputs.** A JSON object: `repo` (`org/repo`) and `version` (a quant label), both required; optionally `context` (1 to 16,777,216), `parallel` (1 to 64), `n_ubatch` (1 to 1,048,576), `cache_type_k` and `cache_type_v` (S-12.19's values), `flash_attention`, `images` and `mmproj_offload` (`true` or `false`), `speculative` with its `type` (any text).
+**Outputs.** 200 `{"weights_bytes", "kv_bytes", "native_context", "context", "projector_bytes", "gpu_bytes", "compute_bytes", "total_bytes", "gpu_floor_bytes", "context_given", "speculative_unpriced"}`: `weights_bytes` the version's files (every part, not the projector); `kv_bytes` `null` when 0; `projector_bytes` the projector file × 1.4, rounded down (**Flag: only source is Studio**), `null` without a projector, with `images` false, or with it kept off the card; `gpu_bytes` on the card (files, conversation memory, working memory, projector with its working memory); `gpu_floor_bytes` the card part at a 256-token context, at most `gpu_bytes`; `context_given` whether `context` was given; `speculative_unpriced` `true` when `speculative.type` names a DSpark or DFlash helper (S-15), whose helpers are not priced. When there is nothing to estimate (an invalid repo, a label that cannot be named, the version's files not all on disk, an unreadable header, no context), every field is `null` except `speculative_unpriced`.
+**Errors.** `version` missing: 400 `malformed_request`, `` `version` is required ``. A value out of range or not one of its values: 400 `invalid_load_settings`, naming the field. A keyless request: 401 (S-3.2).
+**Related.** S-3.2, S-12.19, S-12.20 to S-12.25, S-12.31, S-15, S-17, S-19, S-20.
+
+### S-12.31 Which projector the version estimate counts
+
+**Status:** built, tested with the fake server only
+**What it does.** Unless `images` is `false`, S-12.30 counts the repo's projector on disk for that version: the one the version's download record lists, when its file is there (S-18); else the one picked from the projector files found by name beside the version's files in the program's models folder and the Hugging Face cache (read only): F16, else BF16, else F32, else the first. A version downloaded without the projector still counts the repo's projector on disk.
+**Inputs.** The files on disk; the download record.
+**Outputs.** The projector priced.
+**Errors.** None.
+**Related.** S-12.30, S-14, S-18, S-19.
+
+### S-12.32 Memory free next to the models already loaded
+
+**Status:** built and tested with a real model
+**What it does.** For fitting (S-12.33), the offload planner (S-12.42) and the room check of S-10.12, each running model holds card memory by its plan: its whole card part when its plan put every layer on the card, and at most the budget when the model server spread it; split evenly over the cards it was planned on. A model with layers set by hand, a model running on the processor (S-13), the default embedding model (S-10.13) and an entry's `vram_gb` (S-11.25) hold nothing. For each card that does not share the computer's memory and reports a total, free memory = the smaller of its measured free memory and its total − what the other running models hold on it. Cards that share the computer's memory keep their measured free memory, which already counts the other models. Then S-12.26 applies. `vram_gb` in `GET /admin/status` (S-10.24) is the sum of what running models hold, in GB.
+**Inputs.** The running models' plans; the cards.
+**Outputs.** Free memory per card next to the loaded models; the held memory.
+**Errors.** None.
+**Related.** S-10.12, S-10.13, S-10.24, S-11.25, S-12.26, S-12.33, S-12.42, S-13.
+
+### S-12.33 When a load is fitted
+
+**Status:** built and tested with a real model
+**What it does.** Every load of a local model (by a request, a load route call or the start-up profile) is fitted to the graphics card, unless its layers are set by hand (S-11.6, S-11.7: a whole number from 0 up, or `-ngl`, `--gpu-layers`, `--n-gpu-layers`, `--fit` or `-fit` in `extra_args`), `gpu_layers` is −1 (S-10.29), or it runs on the processor (S-13). To fit, the cards are detected afresh (S-12.9) and narrowed to the model's `gpus`; the budget is the total usable memory next to the loaded models (S-12.26, S-12.32), less 320 MiB on `cuda` and `rocm` builds. No plan is made when no card is left, the model file's header cannot be read, an adapter file cannot be read, or the budget is 0: the model server then starts with its own fitting (`--fit on`) and, unless a context is set, its own context (S-11.4).
+**Inputs.** The load's settings; the cards; the header.
+**Outputs.** A plan (S-12.34, S-12.35), or none.
+**Errors.** None: fitting never refuses a load.
+**Related.** S-10.29, S-11.4, S-11.6, S-11.7, S-12.9, S-12.26, S-12.32, S-12.34 to S-12.38, S-13.
+
+### S-12.34 The plan when no context is set
+
+**Status:** built and tested with a real model
+**What it does.** Memory needs are worked out as S-12.25 with a GPU share of 1 and the load's slots, memory formats, flash attention, micro-batch and offload options; the card count is the cards used. Ceiling = the model's own context (header), else the set context, else 8,192; floor = the smaller of 8,192 and the ceiling. With no context set (no `context`, no `-c` or `--ctx-size` in `extra_args`): for slots from the asked-for number (`parallel`, else 1) down to 1, the largest multiple of 256 up to the ceiling whose card part fits the budget is found; the first that reaches the floor wins, and the model starts with that context, those slots, and every layer on the card. When none does, it starts with the floor as its context and the model server's own fitting, `fit` is `partial`, and the warning is `This model does not fit fully in the graphics card's memory, so llama.cpp will keep part of it in RAM and generation will be slower.`; `max_context` is then the largest that fits with the asked-for slots, or `null`. The 8,192 floor: **Flag: only source is Studio**.
+**Inputs.** As S-12.33.
+**Outputs.** The planned context, slots and placement.
+**Errors.** None.
+**Related.** S-11.4, S-12.25, S-12.33, S-12.37.
+
+### S-12.35 The plan when a context is set
+
+**Status:** built and tested with a real model
+**What it does.** A context C that is set (S-11.4) is never shortened. For slots from the asked-for number down to 1, when C's card part fits the budget, the model starts with C, those slots and every layer on the card. When none fits, it starts with C and the model server's own fitting, `fit` is `partial`, with S-12.36's warning. When a plan fits, `max_context` is the largest multiple of 256 up to the larger of the ceiling and C that fits with the chosen slots.
+**Inputs.** As S-12.33.
+**Outputs.** The planned slots and placement.
+**Errors.** None.
+**Related.** S-11.4, S-12.33, S-12.36, S-12.37.
+
+### S-12.36 The warning when a set context does not fit
+
+**Status:** built, tested with the fake server only
+**What it does.** `A context of <C> tokens does not fit in this GPU's memory with this model. The largest that fits is <M> tokens. The GPU cannot hold it, so layers will be moved to the CPU and generation will be slower. Lower the context to <M> or less, or leave it unset.` (numbers with thousands separators); when nothing fits, without the sentence naming M and without "to <M> or less" (`... with this model. The GPU cannot hold it, so ...`). When the memory format is `f16` and C would fit with `q8_0`, followed by ` Setting the KV cache to q8_0 makes this context fit without shortening it.` The warning is also written to the log.
+**Inputs.** The plan.
+**Outputs.** `memory_warning` (S-12.37).
+**Errors.** None.
+**Related.** S-12.35, S-12.37.
+
+### S-12.37 How a plan reaches the model server, and the load report
+
+**Status:** built and tested with a real model
+**What it does.** The planned context is passed as `-c`; fewer slots as `--parallel`; every layer on the card as `--n-gpu-layers all --fit off`, after the Gateway's default `--fit on` and before `extra_args` (whose own options still win, S-11.3). These are llama.cpp's options (llama-server README). The load route's answer (S-10.5), the model's entry in `/admin/status` (S-10.25) and its library row (S-9.7) carry:
+- `fit`: `gpu` when every layer was put on the card and that start worked; `partial` when a plan was made otherwise; `null` without a plan or on the processor (S-13);
+- `memory_warning`: the plan's warning, then any other section's (S-12.44, S-18) after a space, or `null`;
+- `fit_retries`: S-12.38's steps used, in order;
+- `context` and `max_context` (S-10.25); `gpus`: the cards the model was started on, or `null`;
+- `n_cpu_moe` and `expert_layer_count` (S-12.39); `offload_plan` (S-12.43).
+For a model that is not running these are `null` (and `[]`).
+**Inputs.** The plan.
+**Outputs.** The options and report fields above.
+**Errors.** None.
+**Related.** S-9.7, S-10.5, S-10.25, S-11.3, S-11.12, S-12.34 to S-12.36, S-12.38, S-12.39, S-12.43, S-12.44, S-13.
+
+### S-12.38 Retries after running out of graphics memory
+
+**Status:** built, tested with the fake server only
+**What it does.** A start counts as out of memory when the model server exits during the load and a line of its last output (lower-cased) holds one of `out of memory`, `failed to allocate`, `cudamalloc failed`, `hiperroroutofmemory`, `vk_error_out_of_device_memory` and one of `cuda`, `hiperror`, `hipmalloc`, `ggml_backend_hip`, `rocm`, `vulkan`, `vk_`, `metal`, `sycl`, `oneapi`, `musa`, `gpu`, `device memory` (words from the vendors' own errors, such as Vulkan's `VK_ERROR_OUT_OF_DEVICE_MEMORY`; the choice of words: **Flag: only source is Studio**). It is then started again with the next of these steps that applies, each keeping the earlier ones, at most 3 retries (4 starts) in all: (1) when every layer was put on the card, that is dropped (`fit_on`); else, when the model server's own fitting was on, `--fit off` (`fit_off`); (2) with more than one slot, `--parallel 1` (`one_slot`); (3) `--flash-attn off` (`flash_attention_off`); (4) with a projector, `--no-mmproj-offload` (`projector_on_cpu`). A start with an offload plan that fails is retried as S-12.43 says, counting among these. Any other failure, or out of memory with no step left, fails the load (502 `model_load_failed` with the model server's last output, S-10.28); helper-model and processor retries follow (S-15, S-13). The order of the steps: **Flag: only source is Studio**.
+**Inputs.** The model server's exit and output.
+**Outputs.** Starts with safer settings; `fit_retries`.
+**Errors.** As S-10.28.
+**Related.** S-10.28, S-11.8, S-12.37, S-12.43, S-13, S-15.
+
+### S-12.39 Experts kept in the computer's memory: `n_cpu_moe`
+
+**Status:** built and tested with a real model
+**What it does.** `n_cpu_moe`, a whole number from 0 to 2147483647, is how many of a mixture-of-experts model's expert layers keep their experts in the computer's memory while the rest of each layer goes on the card; 0 means none. It is a key of the model's entry and a load route field (S-11.1, kept as S-10.6 says). It applies only when the load's layers are set by hand (S-11.6, S-11.7); otherwise nothing is passed and fitting decides. Expert layers: `block_count` less `leading_dense_block_count` (0 when absent) when `expert_count` is above 0, else 0. At launch, right after `--n-gpu-layers <n> --fit off`: `--n-cpu-moe <leading dense layers + the smaller of n_cpu_moe and the expert layers>` (llama.cpp counts from layer 0, and the leading dense layers have no experts); nothing when `n_cpu_moe` is 0, the model has no expert layers or its header cannot be read. `--n-cpu-moe`, `-ncmoe`, `--cpu-moe` or `-ot` in `extra_args` are still passed after it and win. The load report has `n_cpu_moe` (the number asked for when `--n-cpu-moe` was passed, else 0) and `expert_layer_count` (0 for a dense model or an unreadable header). `n_cpu_moe` counts toward `reload_required` (S-10.7) only while layers are set by hand; 0 and left out are the same.
+**Inputs.** `n_cpu_moe`; the header.
+**Outputs.** The option; the report fields.
+**Errors.** Not a whole number in range: `` `n_cpu_moe` must be a whole number from 0 to 2147483647 ``; `true` or `false`: `` `n_cpu_moe`: Expected a number, got a boolean. `` On the load route 400 `invalid_load_settings` (S-11.2); in the configuration a problem of S-2.4.
+**Related.** S-2.4, S-10.6, S-10.7, S-11.1, S-11.2, S-11.6, S-11.7, S-12.28, S-12.37.
+
+### S-12.40 The offload planner: when it runs
+
+**Status:** built, tested with the fake server only
+**What it does.** An experimental planner, off by default, that keeps every layer on the card and moves only some blocks' experts to the computer's memory, for a model that does not fit wholly on the card. It is on when the environment variable `RUNVIL_SMART_OFFLOAD` is `1`, `true`, `yes`, `on` or `enabled` (letter case and surrounding spaces ignored), read at each load; otherwise loads are exactly as without it. It runs only when a load's plan is `partial` (S-12.34, S-12.35). It declines, the load going on with the model server's own fitting and a log line saying why, when: the build is Metal; any card used shares the computer's memory; `extra_args` or the environment (the model's `env`, then the Gateway's) already place tensors or devices (`-ot`/`--override-tensor`, `-cmoe`/`--cpu-moe`, a positive `-ncmoe`/`--n-cpu-moe` or `-ncffn`/`--n-cpu-ffn`, `-ngl`/`--gpu-layers`/`--n-gpu-layers`, `--device`/`-dev`, `--main-gpu`/`-mg`, `-devd`/`--device-draft`/`--spec-draft-device`, `-sm`/`--split-mode` `row` or `tensor`, `--fit`/`-fit`, a non-empty `--rpc`, `-fitt`/`--fit-target`; or `LLAMA_ARG_OVERRIDE_TENSOR`, `LLAMA_ARG_CPU_MOE` on, a positive `LLAMA_ARG_N_CPU_MOE` or `LLAMA_ARG_N_CPU_FFN`, `LLAMA_ARG_N_GPU_LAYERS`, `LLAMA_ARG_DEVICE`, `LLAMA_ARG_MAIN_GPU`, `LLAMA_ARG_SPLIT_MODE` `row`, `tensor` or `none`, `LLAMA_ARG_FIT`, `LLAMA_ARG_RPC`, `LLAMA_ARG_FIT_TARGET`); `--parallel`, `-np` or `--n-parallel` in `extra_args` above the planned slots; the conversation memory cannot be estimated, or the model's size, its conversation memory or the cards are unknown; the layout (S-12.41) is incomplete; `-ts`/`--tensor-split` in `extra_args` (else `tensor_split`) cannot be read as numbers or has fewer shares than cards; free computer memory cannot be read; adapters cannot be sized, or are present with more than one card; a helper-model file is present with more than one card; or `-C`/`--cpu-mask`/`-Cr`/`--cpu-range` are in `extra_args`, or `-t`/`--threads` is above the computer's physical cores.
+**Inputs.** `RUNVIL_SMART_OFFLOAD`; the plan; the options and environment.
+**Outputs.** The planner runs or declines.
+**Errors.** None: declining is never an error.
+**Related.** S-12.34, S-12.35, S-12.41 to S-12.43.
+
+### S-12.41 The offload planner: the model's layout
+
+**Status:** built, tested with the fake server only
+**What it does.** From the header and tensor list (S-12.18); a split model (`split.count` above 1) is incomplete. Layers = `block_count` less `nextn_predict_layers`; attention layers = ⌈layers ÷ `full_attention_interval`⌉ (all layers when absent). The KV heads must be one number (a per-layer list is incomplete), with key and value lengths (`key_length`, else `embedding_length` ÷ `head_count`; `value_length`, else the key length). Attention memory per token at `f16` = attention layers × KV heads × (key + value) × 2 bytes; recurrent state as S-12.21 when known; sliding-window models are marked. Each tensor's size = elements ÷ block size × bytes per block of its ggml type (a type not in ggml's table, or elements not filling whole blocks: incomplete). In tensors named `blk.<i>.<rest>`, `rest` being `ffn_up_exps.weight`, `ffn_gate_exps.weight`, `ffn_down_exps.weight`, `ffn_gate_up_exps.weight` or their `chexps` forms (routed experts) is movable, and for a model without experts so are `ffn_up.weight`, `ffn_gate.weight` and `ffn_down.weight`; everything else in a block stays on the card. Outside blocks, `per_layer_token_embd*` and `token_embd*` (not `token_embd_norm`) stay in the computer's memory, `output.weight` is the output head, the rest stays on the card; with no `output.weight`, the input embedding also counts on the card. Blocks numbered at or past the layer count are left out. A memory per token, recurrent state or tensor total above 1 PiB (2⁵⁰ bytes), or one that overflows 64 bits, makes the layout incomplete. Tensor names follow llama.cpp's GGUF naming (`gguf-py/gguf/constants.py` in https://github.com/ggml-org/llama.cpp).
+**Inputs.** The header and tensor list.
+**Outputs.** The layout, or incomplete.
+**Errors.** None.
+**Related.** S-12.18, S-12.21, S-12.40, S-12.42.
+
+### S-12.42 The offload planner: the plan and the launch
+
+**Status:** built, tested with the fake server only
+**What it does.** The context is the one the plan starts with (at most the model's own) and is never shortened; the memory format is never made smaller. Per card, usable memory is S-12.26's next to the loaded models (S-12.32); kept free per card = 320 MiB on `cuda` and `rocm` builds + the working memory that grows with the context (S-12.23's per-card part); charged once: the projector and its working memory (unless `--no-mmproj-offload`), adapters, a helper model, and the flat working memory; 1 GiB more per card after the first. Budget = the sum over cards of (usable − kept free) − 1 GiB × (cards − 1) − what is charged once. The conversation memory is the larger of the layout's and S-12.22's at that context and slots (0 with `-nkvo`). Needed = everything that stays + conversation memory + recurrent state + every movable byte. When needed fits the budget, nothing moves. Otherwise whole blocks' movable weights are moved, each time the smallest block that covers what is left, else the largest; with several cards, card by card using llama.cpp's split of layers by free memory (or the shares); a plan that still does not fit card by card first also moves the output head, else gives up. When every block is not enough, the output head moves too; when that is not enough either, nothing moves and the planner declines. When something moves, the launch has `--n-gpu-layers all --fit off` and one `-ot <pattern>=CPU` per pattern (llama.cpp's `--override-tensor`), after the Gateway's own `--fit on` and before `extra_args`: `^blk\.(<i>|<j>|...)\.ffn_(up|gate|down|gate_up)_(exps|chexps)\.weight$` for the chosen blocks (`ffn_(up|gate|down)\.weight$` for a model without experts; `\d+` instead of the list when every movable block moves and none were left out), and `^output\.weight$` for the output head. Such a launch is not "wholly on a card of its own" (S-11.12). The 1 GiB per extra card and the block choice: **Flag: only source is Studio**.
+**Inputs.** The layout; the cards; the plan.
+**Outputs.** The options above, or no plan.
+**Errors.** None.
+**Related.** S-11.12, S-12.22, S-12.23, S-12.26, S-12.32, S-12.40, S-12.41, S-12.43.
+
+### S-12.43 The offload planner: report and retry
+
+**Status:** built, tested with the fake server only
+**What it does.** The load report's `offload_plan` (S-12.37; `null` without one) is `{"context", "override_tensor_patterns", "blocks_in_ram", "output_head_in_ram", "gpu_bytes", "ram_bytes", "predicted_slowdown_ms", "reason"}`: `gpu_bytes` needed less moved; `ram_bytes` the input and per-layer embeddings plus the moved bytes (plus the conversation memory with `-nkvo`); `reason` a short explanation. `fit` stays `partial`, with S-12.34's or S-12.36's warning. The predicted slowdown: moved expert bytes × (experts used ÷ experts) at rate 2.49, moved dense weights at 1.0, the output head at 1.77, each × 5.544 ms per GiB, × 1.06 with more than one group, × the processor's slowdown (the larger of 138.4 ÷ threads + 5.57 and 278.2 ÷ threads + 1.03, divided by the same at 192 threads); threads = `-t`/`--threads` when set (0 or less: the logical cores), else the physical cores. A launch with a plan that fails while starting, for any reason, is started again without it, with the model server's own fitting: `fit_retries` gets `offload_plan_dropped` and `offload_plan` is `null`; later failures follow S-12.38's later steps, within its 4 starts. The cost model's numbers: **Flag: only source is Studio**.
+**Inputs.** The plan; the start's outcome.
+**Outputs.** `offload_plan`; the retry.
+**Errors.** As S-12.38.
+**Related.** S-12.34, S-12.36 to S-12.38, S-12.42.
+
+### S-12.44 The Windows virtual-memory warning
+
+**Status:** built, tested with the fake server only
+**What it does.** On Windows, after a model has started on the card (not on the processor, S-13) with a `cuda`, `rocm` or `vulkan` build, the Gateway reads the model server's private commit less its private working set ("untouched", in MiB, rounded down) and the system's commit limit less the commit in use ("headroom", in MiB) (Windows' process and performance counters, `PROCESS_MEMORY_COUNTERS_EX2` and `PERFORMANCE_INFORMATION` in Microsoft's documentation; Windows 10 1809 or later). When untouched is at least 2,048 and headroom below 4,096, `memory_warning` (after the plan's warning and a space, or alone) gets: `On Windows the GPU driver reserves system commit for the model's GPU memory: llama-server holds about <untouched ÷ 1024, 1 decimal> GiB of commit it never uses in RAM, and only <headroom ÷ 1024, 1 decimal> GiB of commit is left on this system. The Gateway cannot release it, and when the commit limit runs out other apps can fail to start or crash. Let Windows manage the page file size, or raise it by at least <untouched ÷ 1024, rounded up> GiB, under System > About > Advanced system settings > Performance > Advanced > Virtual memory.` It is also logged. Anything unreadable: no warning; a load never fails because of it. Other systems: nothing is measured. The 2,048 and 4,096 MiB thresholds: **Flag: only source is Studio**.
+**Inputs.** Windows' memory counters.
+**Outputs.** The warning, or none.
+**Errors.** None.
+**Related.** S-12.37, S-13.
+
+### S-12.45 AMD built-in graphics that share the computer's memory
+
+**Status:** planned, not yet built
+**What it does.** A graphics chip built into an AMD processor is recognized as sharing the computer's memory, as Intel's and Apple's are (S-12.26), so its estimates, fitting and offload decisions budget it from the computer's free memory instead of treating it as a card with memory of its own.
+**Inputs.** The detected cards.
+**Outputs.** `integrated: true` for such chips, and the shared-memory budget.
+**Errors.** None.
+**Related.** S-12.4 to S-12.6, S-12.26, S-12.46.
+
+### S-12.46 Advice to give built-in graphics more memory
+
+**Status:** planned, not yet built
+**What it does.** When a model does not fit on an AMD processor's built-in graphics because little memory is set aside for it, the load report's `memory_warning` advises raising the graphics memory set aside in the computer's firmware (BIOS or UEFI) settings.
+**Inputs.** The cards; the plan.
+**Outputs.** The advice in `memory_warning`.
+**Errors.** None.
+**Related.** S-12.37, S-12.45.
+
+### S-12.47 Live card use
+
+**Status:** planned, not yet built
+**What it does.** For NVIDIA and AMD cards, each card in `GET /admin/system` also shows how busy it is (percent), its temperature and its power draw, read live; `null` for other cards.
+**Inputs.** The cards.
+**Outputs.** Live fields per card.
+**Errors.** None.
+**Related.** S-12.3, S-12.4, S-12.10.
+
+### S-12.48 Splitting one model across cards by tensors
+
+**Status:** planned, not yet built
+**What it does.** A per-model choice `split_mode` (`layer`, the default with several cards, or `tensor`) lets one model be split across several cards by tensors instead of by layers (llama.cpp's `--split-mode`), which is faster on several cards; the estimate and fitting count it.
+**Inputs.** `split_mode`; the chosen cards.
+**Outputs.** The model split as chosen.
+**Errors.** A value other than `layer` or `tensor`: a problem of S-2.4 or 400 `invalid_load_settings`.
+**Related.** S-12.16, S-12.50.
+
+### S-12.49 The fewest cards that fit
+
+**Status:** planned, not yet built
+**What it does.** When no cards are chosen and several are detected, fitting tries the fewest cards first (one, then two, and so on) and starts the model on the smallest set it fits on wholly, so a small model stays on one card.
+**Inputs.** The cards; the plan.
+**Outputs.** The cards used, shown in the load report's `gpus`.
+**Errors.** None.
+**Related.** S-12.16, S-12.33, S-12.37.
+
+### S-12.50 More of the estimate
+
+**Status:** planned, not yet built
+**What it does.** The memory estimate also prices helper-model decoding (its helper's draft depth and memory format, and its working memory), conversation checkpoints, the batch size, splitting by tensors (S-12.48), memory pools per slot or shared, full sliding-window caches, and the model server's own slot count as the default; and the version estimate (S-12.30) also takes a folder or file in place of a repo. Today those parts are not priced and the fields are ignored.
+**Inputs.** The extra settings.
+**Outputs.** Extra figures in the estimate.
+**Errors.** As S-12.29.
+**Related.** S-12.19, S-12.29, S-12.30, S-12.48.
+
+### S-12.51 An estimate before downloading
+
+**Status:** planned, not yet built
+**What it does.** The version estimate (S-12.30) gives real numbers for a version that is not downloaded yet, from its GGUF header read from Hugging Face (the first part of the file only), so a user can see whether a version fits before downloading it.
+**Inputs.** `repo` and `version`.
+**Outputs.** As S-12.30, for a version not on disk.
+**Errors.** As S-12.30; Hugging Face unreachable: every figure `null`.
+**Related.** S-12.30, S-17, S-18.
