@@ -534,6 +534,12 @@ These are the Gateway's own behavior as SPEC.md describes it. They are not bugs 
 - **What the limit is:** after an upgrade from the existing Gateway, its pinned llama.cpp in `~/.runvil/llama.cpp/<release>-<platform>/` has no record of this spec's kind, so it is not found. Because that folder is not empty, the automatic install does not run (it never replaces anything, S-13.41), and local models fail until the owner presses the Settings page's **Install llama.cpp** button (or runs the install command); that install asks first, then replaces the folder (S-13.42). Workshop warns when the Gateway's version is below its pinned minimum (0.3.1 today). The existing Gateway's corrected Gemma 4 templates say in their own header that they were made for an AGPL program, so they are neither copied nor used as a source (REQUIREMENTS.md R-15, R-62); the builder writes them from Google's own template. The owner may want to tell the existing Gateway's maintainer that an AGPL-derived file may sit in a Boost-licensed project.
 - **Rewrite:** Live with.
 
+### K-93 What does not work inside Workshop's Settings panel (expect it when testing)
+
+- **Related:** S-3.8, S-3.9, S-3.21, S-17.8, S-20.4, S-20.36, S-21.2, C-8.4, K-19
+- **What the limit is:** asked for by the owner, so it is expected when testing. Inside Workshop's Settings panel, the page's requests reach the Gateway through Workshop's proxy with the Gateway's key, not the page's sign-in cookie (C-8.4), so the panel counts as a program holding the key (S-20.4, K-19). There, four things do not work: the request monitor and the load logs (the log viewer) answer only the sign-in cookie (S-21.2, S-20.36); real file locations show as codes instead (S-3.9); and the owner's saved Hugging Face token is not used, so downloads, Discover and repo questions get no token and gated repos are refused (S-3.8, S-17.8). The public address cannot be turned on there either (S-3.21). All of these work in a browser opened from the tray's sign-in link.
+- **Rewrite:** Live with (the owner's decisions, DECISIONS.md D-79, D-83 and D-86; a bridge that tells the panel apart is Workshop's work).
+
 ## 5. Lessons for writing reliable tests
 
 General traps to avoid in the builder's own tests. None names a real test.
