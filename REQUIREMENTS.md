@@ -218,7 +218,7 @@ Tests never touch:
 A test stops only the processes it started itself, by the handle or process id it got, never by program name. No test ever stops Unsloth Studio's processes or another app's model servers. Every process a test started is gone when the test ends.
 
 ### R-44 Downloads in tests
-A test downloads only into its own temporary folder; the folder is deleted afterwards and checked to be gone. No test downloads more than 3 GB, or downloads at all with less than 5 GB free; a larger download needs the owner's OK.
+A test downloads only into its own temporary folder; the folder is deleted afterwards and checked to be gone. No test downloads more than 3 GB, or downloads at all with less than 5 GB free (the owner's numbers, confirmed for the new Gateway's tests); a larger download needs the owner's OK.
 
 ### R-45 Intermittent failures
 A test that fails once and then passes is not simply run again: which test, what it printed and what else was running are recorded with the project's known problems, and it is fixed by waiting for states (R-23), not by lengthening every wait.
