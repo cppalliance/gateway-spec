@@ -2187,3 +2187,365 @@ The answer is read without its `<think>...</think>` thinking (S-6.16). Plain pro
 **Outputs.** One reply.
 **Errors.** None of its own.
 **Related.** S-6.16, S-7.10, S-7.13, S-7.20, S-7.21, S-7.23, S-7.24.
+
+## 8. Streaming, waiting and cancelling
+
+This section covers what happens while a reply is on its way: keep-alive comments while a prompt is read and while a request waits, the first-word and stall time limits, the error events sent in a stream, a caller that goes away, characters split across chunks, the waiting line each local model keeps (its slots, its limit, its time limit and admission by memory), request ids, stopping replies and the list of replies in progress, and what happens when a conversation is too long for the model's context. The streamed reply format, its error events and the status table are the contract's (C-4.2, C-4.3, C-11); the behaviors below name those items and describe what goes beyond them. Tool-call repair inside streams is section 7's; the request monitor is section 21's.
+
+### S-8.1 Keep-alive comments in a stream
+
+**Status:** built and tested with a real model
+**What it does.** For a streamed reply (one whose `Content-Type` starts with `text/event-stream`), from a local model or an online one, whenever nothing has come from the model server or provider for `[timeouts] keepalive_seconds`, the Gateway sends the comment `: keep-alive` followed by a blank line (exactly `: keep-alive\n\n`), and again after each further `keepalive_seconds` of silence, before and after the first word. A comment is sent only between events: before anything has been relayed, or when the last relayed bytes ended with `\n\n` or `\r\n\r\n`; in the middle of an event nothing is added. Keep-alives do not count as the model server answering, so they do not reset the stall limit (S-8.6). Callers ignore comment lines (C-4.2), and the comments keep a client's own time limit between chunks from running out (C-4.5). Before the model server has sent its reply's headers, S-8.2 applies.
+**Inputs.** `[timeouts] keepalive_seconds` (whole seconds, default 5, at least 1; S-2.22).
+**Outputs.** Comment lines between the events of the stream; the events themselves are untouched.
+**Errors.** None.
+**Related.** C-4.2, C-4.5, S-2.22, S-8.2, S-8.4, S-8.6.
+
+### S-8.2 A streamed request that has to wait gets its stream at once
+
+**Status:** built, tested with the fake server only
+**What it does.** Applies to `POST /v1/chat/completions`, `/v1/completions`, `/v1/messages` and `/v1/responses` requests whose body has `"stream": true`, for local and online models. If the request has its reply (or its error) within `keepalive_seconds`, that is sent as usual, with its own status and headers. Otherwise the Gateway answers at once with status 200, `Content-Type: text/event-stream`, `Cache-Control: no-cache`, `X-Accel-Buffering: no`, the request's `X-Runvil-Request-Id` (S-8.17) when it has one, and the headers of S-3.20, and then, until the request is done:
+- `: queued` and a blank line as soon as the request has to wait in its model's line (S-8.12; this starts the stream at once, without waiting `keepalive_seconds`), and again every `keepalive_seconds` while it still waits;
+- `: admitted` and a blank line when it is let in;
+- `: keep-alive` and a blank line every `keepalive_seconds` while it waits for anything else (the model loading, the model server answering).
+
+Then, when the reply is a stream (200, `text/event-stream`), that stream follows unchanged. When it is an error, the error goes out as one event and the stream ends:
+- `/v1/chat/completions` and `/v1/completions`: `data: {"error": <the error object of the envelope the Gateway would have sent, C-11.1>}`, then `data: [DONE]`, each followed by a blank line;
+- `/v1/messages`: `event: error` with Anthropic's error body (S-4.8);
+- `/v1/responses`: `event: response.failed` with `data: {"type": "response.failed", "response": {"status": "failed", "error": {"code": <the error's code, else its type>, "message": <its message>}}}`.
+
+An error body that is not the usual JSON gives its text as the message, with type `server_error` for a 5xx status and `invalid_request_error` otherwise. A successful reply that is not a stream is passed on as its bytes. Headers the finished reply would have had (other than the request id, for example `Retry-After`) cannot be added once the stream has started. The stream has started when its headers are sent, so a failure after that is an event, as C-4.3 asks.
+One exception: a request that reaches the checks for downloading a model a request names (S-18) is never turned into a stream; it waits for those checks and gets their answer with its own status, body and `Retry-After`, exactly as a request without `stream`, and no comments are sent meanwhile.
+**Inputs.** `stream`; `[timeouts] keepalive_seconds`; whether and why the request waits.
+**Outputs.** An early event stream with comment lines, then the reply's stream or one error event.
+**Errors.** As the request's own; the app going away drops the request (S-8.10).
+**Related.** C-4.2, C-4.3, C-11.1, S-3.20, S-4.8, S-8.1, S-8.12, S-8.14, S-8.17, S-10, S-18.
+
+### S-8.3 Progress while a long prompt is read
+
+**Status:** built and tested with a real model
+**What it does.** A streamed `POST /v1/chat/completions` or `/v1/completions` request to a local model is sent to the model server with `"return_progress": true` (added to the body S-5.13 builds), so the model server sends progress events while it reads the prompt. An event counts as progress only when it has a `prompt_progress` object, no `usage` (or `null`), and no choice with a non-null `finish_reason`, a non-empty `content`, `reasoning_content` or `text`, or a non-empty `tool_calls` list.
+- An app that sent `"return_progress": true` itself gets the progress events as they came.
+- Any other app does not: they are dropped, leaving nothing behind (no blank line), and in their place `: prompt-progress` and a blank line is sent at most once per `keepalive_seconds`, the first no sooner than `keepalive_seconds` after the reply started.
+- Before the first word, each progress event whose `processed` is larger than any before starts the first-word limit (S-8.5) again. Progress events are not the first word: a reply whose progress stops and whose first word does not follow within the limit still ends as S-8.5 says.
+
+Requests that are not streamed are not asked for progress.
+**Inputs.** `stream`, the app's `return_progress`; the model server's progress events.
+**Outputs.** Progress events or `: prompt-progress` comments; keep-alives go on as S-8.1 says.
+**Errors.** None of its own.
+**Related.** C-4.2, S-5.13, S-8.1, S-8.5.
+
+### S-8.4 The Gateway's comment lines and the reply fixes
+
+**Status:** built, tested with the fake server only
+**What it does.** The Gateway's own comment lines (`: keep-alive`, `: prompt-progress`, `: queued`, `: admitted`) pass unchanged through every later stage that reads a stream, at the same times as when no stage runs: the thinking split (S-6.17), tool-call repair on every route (S-7.11, S-7.14, S-7.16) and one call at a time (S-7.21, S-7.22), including while repair is holding text. Other comment lines from the model server are dropped where section 7 says.
+**Inputs.** The stream.
+**Outputs.** The same comment lines, in place.
+**Errors.** None.
+**Related.** S-6.17, S-7.11, S-7.14, S-7.16, S-7.21, S-7.22, S-8.1 to S-8.3.
+
+### S-8.5 The first-word time limit
+
+**Status:** built, tested with the fake server only
+**What it does.** Applies to every reply the Gateway relays from a model server or an online provider, on every relayed route. The clock starts when the Gateway begins handling the request for its model, so time spent loading or restarting the model (S-1.17, S-10) counts; time spent waiting in the model's line (S-8.12) is added back and does not count.
+1. The model server's (or provider's) reply headers must arrive within the time left. If not, the answer is 504, for streamed and plain requests alike, since nothing has been sent yet (unless S-8.2 has already opened the stream: then it is S-8.2's error event).
+2. Once the headers have arrived, the first body bytes other than progress events (S-8.3) must still arrive before the same deadline. If not: a streamed reply gets the error event of S-8.7 and ends; a plain reply's body is cut off (the connection is closed mid-body) with nothing added.
+
+"Streamed" means the reply's `Content-Type` starts with `text/event-stream`, whatever the request's `stream` said. Reading progress restarts the clock (S-8.3).
+**Inputs.** `[timeouts] first_token_seconds` (whole seconds, default 1200; 0 = no limit; S-2.22).
+**Outputs.** The reply, or the time-out.
+**Errors.** Headers too late: 504, type `server_error`, code `first_token_timeout`, `no reply within <N> s`. In a stream: S-8.7's event with the same message and code.
+**Related.** C-4.5, S-1.17, S-2.22, S-8.2, S-8.3, S-8.7, S-8.12, S-10.
+
+### S-8.6 The stall time limit
+
+**Status:** built, tested with the fake server only
+**What it does.** Once any body bytes of a relayed reply have arrived, a gap longer than `[timeouts] stream_stall_seconds` between chunks from the model server or provider ends the reply. The Gateway's keep-alive comments do not reset this clock. A streamed reply gets the error event of S-8.7 and ends; a plain reply's body is cut off with nothing added. The model server's request is dropped, so it stops working on it.
+**Inputs.** `[timeouts] stream_stall_seconds` (whole seconds, default 120, at least 1; S-2.22).
+**Outputs.** The reply, or its end.
+**Errors.** In a stream: S-8.7's event, `the reply stalled for <N> s`, code `stream_stall_timeout`.
+**Related.** C-4.5, S-2.22, S-8.1, S-8.7.
+
+### S-8.7 Error events the Gateway sends in a stream
+
+**Status:** planned, not yet built
+**What it does.** Whenever the Gateway itself ends a stream that has already started, it first sends one error event, then ends the stream. The event is `data: {"error": {"message": "<one line>", "type": "<type>", "code": "<code>"}}` followed by a blank line, always with all three fields and a type from the contract's four (C-4.3, C-11.1); the message names no product. If the last bytes relayed did not end an event (`\n\n` or `\r\n\r\n`), a blank line goes first, so the event stands on its own. No `data: [DONE]` follows (an early stream's error, S-8.2, is the one case followed by `[DONE]`); a caller treats the event as the end of the round (C-4.3).
+
+| When | `message` | `type` | `code` |
+|---|---|---|---|
+| The first word is late (S-8.5) | `no reply within <N> s` | `server_error` | `first_token_timeout` |
+| The reply stalls (S-8.6) | `the reply stalled for <N> s` | `server_error` | `stream_stall_timeout` |
+| The request is cancelled (S-8.21) | `the request was cancelled` | `server_error` | `request_cancelled` |
+| The model is unloaded with `force` while it answers (S-10) | ``the model `<name>` was unloaded while it was answering`` | `server_error` | `model_unloaded` |
+| The connection to the model server or provider breaks, or its stream ends without `data: [DONE]` and without an error event of its own | `could not reach llama-server for model <name>: <detail>` (an online model: `could not reach the provider for model <name>: <detail>`) | `server_error` | `upstream_transport` |
+| The Gateway stops and the stream is still open when the stop sequence's 10 seconds run out (S-1.24) | `the Gateway is shutting down` | `server_error` | `gateway_stopping` |
+
+In each case the request to the model server or provider is dropped, so it stops working on it. On the Anthropic routes the event becomes Anthropic's `event: error` (S-4.8). A plain reply cut off for the same reasons cannot carry an error (its status was already sent): its body ends early. The Harness client reads these messages as a transport failure (C-4.3).
+**Inputs.** The conditions above.
+**Outputs.** One error event, then the end of the stream.
+**Errors.** None of its own.
+**Related.** C-4.2, C-4.3, C-11.1, S-1.13, S-1.24, S-4.8, S-8.2, S-8.5, S-8.6, S-8.21, S-10.
+
+### S-8.8 The model server's own error events in a stream
+
+**Status:** planned, not yet built
+**What it does.** An event in which the model server reports an error after its stream has started (`data: {"error": {...}}`) reaches the caller as one event in the contract's shape (C-4.3): `message` is the model server's own message (except the out-of-room explanation of S-8.25), so the words a caller looks for ("context size", "overloaded") survive; `type` and `code` follow S-4.18's rule, read from the error's numeric `code` (or, when it has none, its `type`): 429 gives `rate_limit_error` and `upstream_rate_limited`; another 4xx, or a type `invalid_request_error` or `exceed_context_size_error`, gives `invalid_request_error` and `upstream_client_error`; anything else gives `server_error` and `upstream_error`. The model server's other fields in the error object (such as `n_prompt_tokens` and `n_ctx`) are kept beside them. No `data: [DONE]` is added after it. An event whose data is not JSON passes unchanged. On the Anthropic routes it becomes Anthropic's `event: error` (S-4.8).
+**Inputs.** The model server's error event.
+**Outputs.** The event in the contract's shape.
+**Errors.** None of its own.
+**Related.** C-4.3, C-11.1, S-4.8, S-4.18, S-8.25.
+
+### S-8.9 Characters split across chunks
+
+**Status:** built, tested with the fake server only
+**What it does.** Wherever the Gateway reads the text of a stream to change it (the thinking split, S-6.17; tool-call repair, S-7.11 to S-7.16; online providers' streams translated into another format, section 16), the bytes are read as UTF-8 across chunk boundaries. When a chunk ends in the middle of a character (its last bytes start a character that needs more bytes than came, judged from those last bytes alone, so an invalid byte earlier in the chunk does not matter), those bytes wait for the next chunk; at the end of the stream any left over become U+FFFD. Bytes that are invalid in themselves become U+FFFD. So an emoji or an accented letter split by the network arrives whole. A stream passed on unchanged is passed byte for byte (S-4.2).
+**Inputs.** The stream's bytes.
+**Outputs.** The same text, whole.
+**Errors.** None.
+**Related.** S-4.2, S-6.17, S-7.11 to S-7.16, S-16.
+
+### S-8.10 A caller that goes away
+
+**Status:** built and tested with a real model
+**What it does.** When the caller closes its connection while a reply is being relayed, the reply is dropped, which closes the request to the model server, so the model server stops generating. The request's place as a request in progress (S-10), its slot, its place in line and its cancel ids (S-8.18) are released. A caller that leaves before its reply starts (while the model loads, while it waits in line, or before the model server's headers) has its request abandoned at that point, and its place in line is freed. When the leaving request was the one driving a model's load, S-1.19 applies. Several answers: S-5.30. The request monitor marks the request cancelled (S-21).
+**Inputs.** The caller closing the connection.
+**Outputs.** Nothing to the caller that left; the model server stops.
+**Errors.** None.
+**Related.** S-1.19, S-5.30, S-8.18, S-10, S-21.
+
+### S-8.11 Request slots per model
+
+**Status:** built and tested with a real model
+**What it does.** Each loaded local model runs at most as many generation requests at once as it has request slots: its `parallel` setting (S-11) when set, otherwise the `total_slots` its model server reports at `GET /props` (at least 1), or 1 when that cannot be read. The count is set at every load, a restart included (S-1.17), and each load starts a fresh line. The routes that take a slot, for a local model: `POST /v1/chat/completions`, `/v1/completions`, `/v1/embeddings` (S-15), `/v1/messages` and `/v1/responses`. The routes that never wait for one (S-4.2's table: token counting, `/tokenize`, `/detokenize`, `/props`) still count as a request in progress and still load the model if needed. Online models have no line. A slot is held until the reply's body has been sent or dropped. A request waiting in line counts as a request in progress, so the model is not unloaded for idleness, to make room, or by an unload without `force` while anything waits for it (S-10).
+**Inputs.** `parallel`; the model server's `total_slots`.
+**Outputs.** The model's slot count.
+**Errors.** None of its own.
+**Related.** S-1.17, S-4.2, S-8.12, S-10, S-11, S-15.
+
+### S-8.12 Waiting for a slot
+
+**Status:** built and tested with a real model
+**What it does.** After the model is loaded and before the request is sent to its model server, a generation request takes a free slot at once if one is free; otherwise it waits in the model's line, first come, first served (strictly, also when memory decides, S-8.15). Time spent in line does not count against the first-word limit (S-8.5). A streamed request that has to wait says so at once (S-8.2).
+**Inputs.** The model's free slots and line.
+**Outputs.** The request goes on when let in.
+**Errors.** A full line: S-8.13. Too long in line: S-8.14. A cancel: S-8.21. The caller going away: S-8.10.
+**Related.** S-8.2, S-8.5, S-8.11, S-8.13 to S-8.15, S-8.21.
+
+### S-8.13 A full line
+
+**Status:** planned, not yet built
+**What it does.** When a request arrives and the number already waiting in its model's line is at or above the limit, the request is refused at once, so at most the limit can wait. The limit is `[local] max_queue`; left out, it is 16 per slot and at least 64 (64 for 1 to 4 slots, 128 for 8). The refusal is an ordinary error answer (it comes before any stream starts). Its status is the contract's 503 (C-11.2), which the Harness client reads as "overloaded" and may try again later (C-4.4).
+**Inputs.** `[local] max_queue` (S-2.23; takes effect at the next load); the number waiting.
+**Outputs.** The refusal.
+**Errors.** 503, type `server_error`, code `queue_full`, ``<n> request(s) are already waiting for `<name>` (limit <max>); try again shortly``.
+**Related.** C-4.4, C-11.2, S-2.23, S-8.11, S-8.12.
+
+### S-8.14 A time limit in the line
+
+**Status:** built, tested with the fake server only
+**What it does.** A request that has waited `[timeouts] queue_wait_seconds` in its model's line without being let in is refused. With 0 (the default) there is no limit. A streamed request whose stream has already opened (S-8.2) gets the refusal as S-8.2's error event.
+**Inputs.** `[timeouts] queue_wait_seconds` (whole seconds, default 0; S-2.22; takes effect at the next request).
+**Outputs.** The refusal.
+**Errors.** 503, type `server_error`, code `queue_timeout`, `Timed out waiting for an available local llama-server generation slot (active=<A>, queued=<Q>, capacity=<C>)`, where A is how many requests are running, Q how many others are waiting, and C the model's slots.
+**Related.** C-11.2, S-2.22, S-8.2, S-8.12.
+
+### S-8.15 Letting requests in by memory
+
+**Status:** built, tested with the fake server only
+**What it does.** When a model's slots share one pool of conversation memory, requests are let in by free slots and by memory, so several long conversations at once take turns instead of failing partway.
+- **Whether the slots share:** read from the options the model server was started with (the Gateway's own and the model's `extra_args`, S-11). When the number of slots is left to the model server (no `-np`, `--parallel` or `--n-parallel`, or a negative one), they share; otherwise they share only when `-kvu` or `--kv-unified` is given, the last of it and `-no-kvu` or `--no-kv-unified` counting. `--option=value` forms count too. When they do not share, only free slots decide (S-8.12).
+- **The pool:** the context the model server reports at load (`default_generation_settings.n_ctx` in `/props`).
+- **A request's cost:** its prompt plus a reply allowance, at least 1 and at most the whole pool. The prompt is counted as S-4.5 counts a chat (`/apply-template`, then `/tokenize`), plus 4,224 tokens for each picture, sound or video part; a request with `messages` that cannot be counted costs the whole pool. The reply allowance is `max_completion_tokens`, else `max_tokens`, when below the pool size; otherwise the smallest of 1,024, the pool minus the prompt, and one slot's share (pool ÷ slots) minus the prompt, never below 0. A request with no conversation to count costs one slot's share.
+- **Letting in:** a request goes in when a slot is free and its cost fits in what is left of the pool, and gives its cost back when its reply ends. A request bigger than the pool waits until nothing else holds memory, then runs alone (the model server then refuses it clearly if it is too long, S-8.24). Waiting stays strictly first come, first served: a large request waiting for memory is not overtaken.
+**Inputs.** The model server's start options; its `/props`; each request's messages, parts and reply length.
+**Outputs.** Requests let in by slot and memory.
+**Errors.** None of its own; a count that fails costs the whole pool.
+**Related.** S-4.5, S-8.11, S-8.12, S-8.24, S-11, S-14.
+
+### S-8.16 The waiting line in `/admin/status`
+
+**Status:** built, tested with the fake server only
+**What it does.** Each local model's entry in `GET /admin/status` (C-7.2 allows extra fields) has `slots` (its slot count), `running` (slots in use) and `waiting` (requests in line). All three are `null` until the model's first load; after an unload they keep the last line's values.
+**Inputs.** None.
+**Outputs.** The three fields.
+**Errors.** None.
+**Related.** C-7.2, S-8.11 to S-8.13.
+
+### S-8.17 Request ids
+
+**Status:** built and tested with a real model
+**What it does.** Every generation request (chat, old-style completions, Anthropic messages, Responses and embeddings, local or online) gets an id `req-<n>`, where `<n>` counts up from 1 in each run of the Gateway. It is sent in the header `X-Runvil-Request-Id: req-<n>` on every relayed generation reply, the model server's own error answers included, and on an early stream (S-8.2); not on errors the Gateway makes itself before relaying, and not on other routes. The id can stop the request (S-8.19) and names it in the list of replies in progress (S-8.22).
+The extension fields the Gateway reads for this section (opt-in, C-16.1) are removed from the body before it goes to the model server or provider, on every relayed `POST` route (also the token counts, `/tokenize` and `/detokenize`): `cancel_token` and `conversation_id` (ids the request can be stopped by, S-8.18), and `client_thread_id` and `client_run_id` (shown in the list, S-8.22). Each must be a string or `null`; an empty string counts as not given. Several requests may share a value.
+**Inputs.** The generation request; the four fields.
+**Outputs.** The id and its header.
+**Errors.** One of the four fields of another kind: 400 `malformed_request`, ``<field>` must be a string`, before anything is loaded.
+**Related.** C-16.1, S-4.2, S-4.3, S-8.2, S-8.18, S-8.19, S-8.22.
+
+### S-8.18 The ids a reply can be stopped by
+
+**Status:** built and tested with a real model
+**What it does.** While a generation request runs (from the moment it is registered, before it loads or waits, until its reply ends or fails), it can be found by each of these ids:
+- its own `req-<n>` (S-8.17);
+- its `cancel_token` and its `conversation_id`, when given (a conversation's several replies share one);
+- for a streamed reply, the reply's own id, once seen: the first id found in its first 32 events, an OpenAI chunk's `id` (`chatcmpl-...`), an Anthropic `message_start`'s `message.id` (`msg_...`) or a Responses event's `response.id` (`resp_...`). A plain reply has no such id (it is finished before an app could know it).
+
+A request sent again by the Gateway for the same app (the second try of S-7.24, a resend after shortening, S-8.26, and each of several answers, S-5.27) is registered again with the same ids. Each id is forgotten when its reply ends.
+**Inputs.** The request's fields; the reply's first events.
+**Outputs.** The ids, used by S-8.19 and S-8.20.
+**Errors.** None of its own.
+**Related.** S-5.27, S-7.24, S-8.17, S-8.19, S-8.20, S-8.26.
+
+### S-8.19 Stopping replies: `POST /admin/replies/cancel`
+
+**Status:** built and tested with a real model
+**What it does.** Stops replies in progress. The body is a JSON object; a body that is not one (not JSON, or not an object) counts as `{}`. Each field is used only when it is a non-empty string, and every value given is matched against every id of every running request (S-8.18), whichever field it came in:
+- `cancel_token`: when given, it alone is used and the other fields are ignored; when no running request has it, it is kept for later (S-8.20);
+- otherwise `reply_id` (the reply's own id), `conversation_id`, `client_message_id` (also looked up among the replies' own ids, for apps that use Anthropic's word) and `request_id` (`req-<n>`) are all used, and every request matching any of them is stopped; these are never kept for later.
+
+What a stopped request sees: S-8.21. Only key and sign-in cookie holders may call this route (S-3.6). The contract's `POST /admin/queue/cancel` and `POST /admin/queue/cancel-pending` (C-8.5) act on the queue of commands (downloads and the like, S-18) and never stop a reply.
+**Inputs.** `cancel_token`, `reply_id`, `conversation_id`, `client_message_id`, `request_id`.
+**Outputs.** Always 200 `{"cancelled": <n>}`, where n is how many different requests were stopped (one matched by several ids counts once); 0 when nothing matched or nothing was given.
+**Errors.** None of its own. A keyless request: 401 (S-3.2).
+**Related.** C-8.5, S-3.2, S-3.4, S-3.6, S-8.18, S-8.20 to S-8.22, S-18.
+
+### S-8.20 A cancel that arrives before its request
+
+**Status:** built, tested with the fake server only
+**What it does.** A `cancel_token` sent to S-8.19 that matches no running request is kept for 30 seconds. A request that registers within that time with that value as its `cancel_token` or its `conversation_id` is stopped the moment it registers, before it loads, waits or reaches a model server (it gets S-8.21's 499), and the kept value is then used up. Kept values older than 30 seconds are dropped. So an app may send its cancel before its request has reached the Gateway.
+**Inputs.** `cancel_token`.
+**Outputs.** The kept value; the later request stopped.
+**Errors.** None.
+**Related.** S-8.18, S-8.19, S-8.21.
+
+### S-8.21 What a stopped request sees
+
+**Status:** built and tested with a real model
+**What it does.** What a request stopped by S-8.19 or S-8.20 sees depends on where it is:
+
+| Where the request is | What happens |
+|---|---|
+| Waiting for its model to load | The 499 answer below; a load it was driving is abandoned (S-1.19) |
+| Waiting in its model's line | The 499 answer; its place is freed and it never reaches the model server |
+| Waiting for the model server's reply headers | The 499 answer |
+| An early stream (S-8.2) still waiting | The 499 answer's error as S-8.2's event |
+| A streamed reply in progress | S-8.7's `request_cancelled` event, then the stream ends; the request to the model server is dropped, so it stops generating |
+| A plain reply's body in progress | The body is cut off |
+
+The 499 status reads as "rejected" for the Harness client (C-4.4), so a stopped round is not retried. Several answers: S-5.30.
+**Inputs.** A cancel.
+**Outputs.** As the table says.
+**Errors.** 499, type `server_error`, code `request_cancelled`, `the request was cancelled`.
+**Related.** C-4.4, S-1.19, S-5.30, S-8.2, S-8.7, S-8.19, S-8.20.
+
+### S-8.22 The list of replies in progress: `GET /admin/replies`
+
+**Status:** built and tested with a real model
+**What it does.** Lists the replies local models are generating now: chat, old-style completions, Anthropic messages and Responses requests, from the moment they are registered (before loading or waiting in line) until their reply ends. Embeddings and replies from online providers are not listed. Several answers to one request show once (S-5.30). Only key and sign-in cookie holders may call it (S-3.6).
+**Inputs.** Optional query `model`: only that model's replies (an alias counts as its model; a name no model has gives an empty list).
+**Outputs.** 200 `{"replies": [...], "count": <n>, "client_thread_ids": [...], "slots": <s>}`:
+- `replies`, oldest first, each `{"request_id": "req-<n>", "client_thread_id": <string or null>, "client_run_id": <string or null>, "model": "<local model name>", "kind": "chat" | "completions" | "messages" | "responses", "started_at": <seconds since 1970, with fractions>}`; the `request_id` stops it (S-8.19);
+- `count`: how many;
+- `client_thread_ids`: the distinct non-null `client_thread_id` values, in the order of the list;
+- `slots`: the slots of the model asked about, or of all loaded local models together, at least 1.
+**Errors.** None of its own. A keyless request: 401 (S-3.2).
+**Related.** S-3.2, S-3.6, S-5.30, S-8.11, S-8.17, S-8.19.
+
+### S-8.23 What counts as "too long" and "out of room"
+
+**Status:** built, tested with the fake server only
+**What it does.** For a chat to a local model (all of S-8.23 to S-8.30) and for old-style completions (S-8.23 to S-8.25 only), when the model server answers with a status other than 200, its error is read: when the body is JSON, the message is `error.message` (or a top-level `message`) and the type `error.type`; a body that is not JSON is the message; in a stream, an error event's message is read the same way. Only the model server's own message and type are read, never the rest of the body, which can quote the request (an app's tool descriptions, for example).
+1. **Too long:** the type is `exceed_context_size_error`, or the message, with blanks at its start ignored and in any letter case, starts with `request`, `the request` or `input`, optionally followed by ` (N tokens)` or ` (N token)`, then ` exceeds the available context size`, ` exceeds the context size` or ` is larger than the max context size`.
+2. **Out of room while generating:** otherwise, the message starts with `context size has been exceeded`, `failed to find free space in the kv cache` or `failed to find a memory slot` (any letter case).
+3. Anything else is passed on as S-4.18 and S-8.8 say, and never shortened.
+
+**The counts** (prompt tokens N, context size M) come from the model server's sentence `request (N tokens) exceeds the available context size (M tokens)` (`token` or `tokens`), else from its fields `n_prompt_tokens` and `n_ctx` (both needed; also read when written with escaped quotes inside a text).
+**Inputs.** The model server's error answer or event.
+**Outputs.** "Too long" (S-8.24, S-8.26), "out of room" (S-8.25), or neither.
+**Errors.** None of its own.
+**Related.** S-4.18, S-8.8, S-8.24 to S-8.26.
+
+### S-8.24 The "too long" answer
+
+**Status:** built and tested with a real model
+**What it does.** When the model server refuses a chat or old-style completions request as too long (S-8.23) and the conversation is not shortened (S-8.26), the caller gets OpenAI's own error for it. The model server refuses before its stream starts, so a streamed request gets a real 400 too (or S-8.2's event, when its early stream has opened). The message names the context window, so the Harness client reads it as context overflow (C-4.4). On the Anthropic and Responses routes the model server's own refusal is passed on as S-4.18 says.
+**Inputs.** The model server's "too long" refusal; its counts.
+**Outputs.** The refusal below.
+**Errors.** 400, type `invalid_request_error`, code `context_length_exceeded`. With counts: `Message too long: <N> tokens exceeds the <M>-token context window. Try increasing the Context Length in Model settings, or shorten the conversation.` Without: `Message too long for the model's context window. Try increasing the Context Length in Model settings, or shorten the conversation.`
+**Related.** C-4.4, S-4.18, S-4.19, S-8.2, S-8.23, S-8.26.
+
+### S-8.25 The "out of room" explanation
+
+**Status:** built, tested with the fake server only
+**What it does.** When a local model runs out of shared conversation memory while generating (S-8.23), the caller gets a plain explanation instead of the model server's terse error: the slots of one model share one pool of context, so several replies at once can use it up. For chat and old-style completions, a plain answer with that error is replaced by the error below. In a streamed chat, an error event whose message reads as out of room gets the message below in place of its own, and is otherwise sent as S-8.8 says; other events are untouched.
+**Inputs.** The model server's "out of room" error.
+**Outputs.** The explanation.
+**Errors.** 500, type `server_error`, code `upstream_error`, `The model ran out of context space while generating. This happens when several chats or research runs generate at the same time, because they all draw on one shared pool of context. Try again with fewer running at once, or raise the Context Length in Model settings.`
+**Related.** S-8.8, S-8.15, S-8.23.
+
+### S-8.26 Shortening a conversation that is too long: `trim_context`
+
+**Status:** built and tested with a real model
+**What it does.** An opt-in extension (C-16.1) for chats to local models: the request field `trim_context` asks the Gateway to shorten a conversation the model server refuses as too long, and send it again.
+- **Values:** missing, `null` or `"off"`: off (the refusal of S-8.24). `"oldest"`: on, dropping the oldest turns (S-8.29). `"middle"`: on, dropping turns from the middle (S-8.28), but only for a tool-or-format request (S-5.1); on any other chat it acts as `"off"`. The field is checked before anything is loaded and never reaches the model server.
+- **When:** after a "too long" refusal (S-8.23), the request's `messages` are cut (S-8.27) and the request is sent again through all the usual steps (sections 5 to 7, waiting in line, the same cancel ids, S-8.18); up to 3 times, so at most 4 sends. It stops when a send is answered 200 (that reply is used, S-8.30), when the model server gives another error (passed on as usual), or when nothing more can be cut (then the "too long" refusal of S-8.24, from the last refusal's counts).
+
+Several answers use one shortening (S-5.27); the second try of S-7.23 works on the shortened conversation.
+**Inputs.** `trim_context`; the conversation; the model server's refusals.
+**Outputs.** A reply to the shortened conversation, or the refusal.
+**Errors.** Any other value: 400 `malformed_request`, `'trim_context' must be one of: off, middle, oldest.`, before any load.
+**Related.** C-16.1, S-4.3, S-5.1, S-5.27, S-7.23, S-8.18, S-8.23, S-8.24, S-8.27 to S-8.30.
+
+### S-8.27 One cut: how much to keep
+
+**Status:** built and tested with a real model
+**What it does.** Each cut of S-8.26 works on an estimate, without tokenizing: a message's size is its JSON text, written with a space after each `,` and `:` and with non-ASCII characters as they are, counted in characters and divided by 4 (rounded down), at least 1. Then:
+1. `middle` only: long thinking is clipped (S-8.28).
+2. **The ratio to keep:** with counts (N, M; S-8.23) the target is T = 0.75 × M. If step 1 clipped something, N is first scaled by the estimate after clipping over the estimate before. If N ≤ T everything is kept (ratio 1); otherwise the ratio is the smaller of 0.95 and T ÷ N. Without counts the ratio is 0.6.
+3. **Dropping** (none when the ratio is 1): turns are dropped as S-8.28 or S-8.29 says until the estimate is at most the ratio times the estimate before dropping.
+4. `middle` only: if the estimate is still over that target, long texts are clipped (S-8.28).
+5. When nothing was dropped or clipped, the request is not sent again. Otherwise, with counts, the reply length sent becomes the smaller of the request's own `max_tokens` (when above 0) and the larger of 1,024 and 0.25 × M (rounded down); a `max_completion_tokens` above 0 is capped the same way.
+**Inputs.** The messages; the counts.
+**Outputs.** The shortened messages and reply length.
+**Errors.** None of its own.
+**Related.** S-5.14, S-8.23, S-8.26, S-8.28, S-8.29.
+
+### S-8.28 Dropping from the middle
+
+**Status:** built and tested with a real model
+**What it does.** For `trim_context: "middle"` (S-8.26):
+- **Thinking clipped first:** each `assistant` message's `reasoning_content` longer than 800 characters plus the marker becomes its first 400 characters, the marker `"\n[... trimmed by trim_context=middle ...]\n"`, and its last 400.
+- **Turns dropped:** leading `system` and `developer` messages stay. The rest is split into turns, each message starting one except `tool` messages, which join the turn before. The first turn and the last min(3, max(1, turns − 1)) turns stay; the turns between are dropped, oldest first; nothing is dropped when there are none between. Where two `user` messages end up side by side, they become one: two texts joined with a blank line (an empty one gives the other), otherwise their parts in one list (a text as `{"type": "text", "text": ...}`).
+- **Texts clipped last:** text contents longer than 3,000 characters plus the marker become their first and last 1,500 characters with the marker between; then, if needed, again to 400 at each end; in this order: `tool` messages, `user` messages other than the last message, then the last message; stopping as soon as the estimate is within the target (S-8.27).
+
+The marker is sent to the model inside the conversation. Its wording (apart from the field's name): **Flag: only source is Studio.**
+**Inputs.** The messages.
+**Outputs.** The shortened messages.
+**Errors.** None.
+**Related.** S-8.26, S-8.27.
+
+### S-8.29 Dropping the oldest turns
+
+**Status:** built and tested with a real model
+**What it does.** For `trim_context: "oldest"` (S-8.26): a turn starts at a `system`, `developer` or `user` message, at an `assistant` message with `tool_calls`, at the first message, or at the message after a `system` or `developer` turn; other messages join the turn before. The last turn, the latest turn with a `user` message, and every turn with a `system` or `developer` message stay. A droppable unit is a `user` turn together with the turns after it up to the next `system`, `developer` or `user` turn (a unit holding a turn that stays is not dropped), or any other turn on its own. Units are dropped oldest first. Where two `user` turns end up side by side, `{"role": "assistant", "content": "[Earlier tool exchange omitted from the rolling context window.]"}` is put between them. That message's wording: **Flag: only source is Studio.**
+**Inputs.** The messages.
+**Outputs.** The shortened messages.
+**Errors.** None.
+**Related.** S-8.26, S-8.27.
+
+### S-8.30 The reply says it was shortened
+
+**Status:** built and tested with a real model
+**What it does.** When a shortened request (S-8.26) is answered 200, the reply says so. A plain reply gets a top-level `"context_trimmed": {"messages_dropped": <D>, "fits": true}`, D being how many fewer messages were sent in all (0 when only clipping happened). A streamed reply gets one extra first event, before the model server's own: `data: {"id": "chatcmpl-<12 lowercase hex digits>", "object": "chat.completion.chunk", "created": <now, in seconds>, "model": "<the model's name>", "choices": [], "context_trimmed": {...}}`. Only requests that asked for shortening ever get it (C-16.1). Several answers: S-5.29.
+**Inputs.** The shortening's result.
+**Outputs.** The note in the reply.
+**Errors.** None.
+**Related.** C-4.2, C-16.1, S-5.29, S-8.26.
+
+### S-8.31 Passing on a provider's "try again in N seconds"
+
+**Status:** planned, not yet built
+**What it does.** When an online provider refuses a request because it is busy or rate-limited and says how long to wait (a `Retry-After` header on its 429 or 503 answer), the caller's error answer carries the same `Retry-After`, so the app waits the time the provider asked before trying again. A refusal that comes inside an early stream (S-8.2) cannot carry the header. Online providers: section 16.
+**Inputs.** The provider's status and `Retry-After`.
+**Outputs.** The error answer with `Retry-After`.
+**Errors.** As section 16 and S-4.18 say for the provider's error.
+**Related.** C-4.4, S-4.18, S-8.2, S-16.
