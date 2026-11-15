@@ -396,6 +396,43 @@ The left-out words in the logprobs line are about several answers, which D-60 re
 
 *Conductor's summary:* shrinking video clips is not built (on the "later" list); recordings in phone formats (Opus and the like) and HEIC and AVIF photos are "planned, not yet built".
 
+### 3.6 Answers to six open questions (2026-11-15, item 67)
+
+The owner answered six of the open questions of [part 5](#5-open-questions-for-the-owner) (the numbers are part 5's). The owner's answer, whole:
+> Answers to the most important questions: 25, the Gateway installs llama.cpp itself from llama.cpp's official releases, with a button on the Settings page too, as Studio does. 15, changing a saved provider's address clears its key, so it must be entered again (a security fix). 13, only the Settings page can read the request monitor, not programs with the key, as Studio does and as I decided for the load logs. 21, use the model makers' values wherever they publish them; where only Studio has a value, keep it but flag it for the later legal check. 43, copyright "The C++ Alliance, Inc.", like the other Runvil repos. 44, allow exactly the licenses the other Runvil repos allow.
+
+Each answer was applied to the documents on its own.
+
+### D-77 llama.cpp installed by the Gateway itself (question 25)
+> 25, the Gateway installs llama.cpp itself from llama.cpp's official releases, with a button on the Settings page too, as Studio does.
+
+*Conductor's summary:* when no model server program is found at all, the Gateway installs llama.cpp from the official releases by itself, in the background after it is already answering, with its progress in the progress stream and status (S-1.4, S-13.41); the Settings page gets an Install button and its route, `POST /admin/llama/install` (S-13.42, S-20.31). Settled by the conductor within this answer (the owner may overrule): the automatic install asks no large-download question, since it must never wait for an answer (S-13.10); and it runs only into an empty llama.cpp folder, so it never replaces an existing install (D-40), while the button asks first and then may replace one (for example the existing Gateway's builds, K-81). Planned, not yet built.
+
+### D-78 Changing a provider's address clears its key (question 15)
+> 15, changing a saved provider's address clears its key, so it must be entered again (a security fix).
+
+*Conductor's summary:* a staged change of a connection's `base_url` removes that connection's key unless the same change carries a new key, so a program holding the Gateway's key cannot send a saved provider key to an address of its choosing; hand edits of `gateway.toml` keep the key (S-2.7, S-2.11, S-16.27, S-16.36, E-1.10, E-3.5). Planned, not yet built.
+
+### D-79 The request monitor and the load logs for the Settings page only (questions 13 and 12)
+> 13, only the Settings page can read the request monitor, not programs with the key, as Studio does and as I decided for the load logs.
+
+*Conductor's summary:* the request monitor and the log routes answer only the Settings page's sign-in cookie, never the key alone, of any scope (S-3.6, S-21.2, E-1.18). This also answers question 12 (the load logs) the same way. Inside Workshop's panel the page's requests arrive with the key, so the monitor and the log viewer work only when the page is opened in a browser from the tray's sign-in link (S-20.4, S-20.36, K-19). Planned, not yet built.
+
+### D-80 The makers' values, and values only Studio has (questions 21 and 22)
+> 21, use the model makers' values wherever they publish them; where only Studio has a value, keep it but flag it for the later legal check.
+
+*Conductor's summary:* in the recommended-settings tables, every value the makers publish is used in place of a different copied value (S-6.4, S-6.5); values only Studio has are kept, and every such flag now reads **Flag: only source is Studio (for the later legal check)** (SPEC.md's introduction). This also answers question 22: every flagged value stays, for the later legal check. Settled by the conductor within this answer: for `mistral-large` the makers give a range ("below 0.1"), so 0.05 was chosen inside it; for `qwen2.5-math` the makers turn sampling off, read as temperature 0.
+
+### D-81 The copyright line (question 43)
+> 43, copyright "The C++ Alliance, Inc.", like the other Runvil repos.
+
+*Conductor's summary:* the Gateway's `LICENSE` names The C++ Alliance, Inc., with the same copyright line as the other Runvil repositories (R-9).
+
+### D-82 Allowed licenses (question 44)
+> 44, allow exactly the licenses the other Runvil repos allow.
+
+*Conductor's summary:* libraries may use only the 15 licenses that `runvil-gateway`, `runvil-harness` and `runvil-workshop` all allow in their `deny.toml` (MPL-2.0 included); no other license is used, and where those lists differ only what all three allow counts (R-10, R-11).
+
 ---
 
 ## 4. Settled by the conductor (the owner may overrule)
@@ -421,7 +458,7 @@ The left-out words in the logprobs line are about several answers, which D-60 re
 
 ## 5. Open questions for the owner
 
-**Open: not decided.** Until the owner answers, SPEC.md describes what it says "as written", and the builder asks before relying on it. Questions 1 to 36 were gathered on 2026-11-15 from every SPEC.md section's notes, duplicates merged; questions 37 to 47 came from writing ENHANCEMENTS.md and REQUIREMENTS.md afterwards. "As written" is what the documents say now.
+**Open: not decided**, except the questions marked **Answered**, whose answers are in part 3 (D-77 to D-82). Until the owner answers, SPEC.md describes what it says "as written", and the builder asks before relying on it. Questions 1 to 36 were gathered on 2026-11-15 from every SPEC.md section's notes, duplicates merged; questions 37 to 47 came from writing ENHANCEMENTS.md and REQUIREMENTS.md afterwards. "As written" is what the documents say now.
 
 **Settings and the Settings page**
 1. *Favourites.* Starring a favourite model is a setting, so it shows only after Apply. Fine, or should starring save at once, like loading a model? (S-2.30, S-20.35)
@@ -438,10 +475,10 @@ The left-out words in the logprobs line are about several answers, which D-60 re
 
 10. *Workshop's panel counts as a program with the key.* Inside Workshop, the Settings panel's requests arrive with the key, so there it shows file locations as codes, downloads and Discover work without your saved Hugging Face token (gated repos refused), and the public address cannot be turned on. In a browser opened from the tray everything works. Accept, or treat every key holder on this computer as the owner for these? (S-3.8, S-3.9, S-3.21, S-20.4)
 11. *Public address.* It can be turned on only from the Settings page in a browser or by editing gateway.toml, never by a program with the key or from Workshop's panel. Fine? (S-3.21)
-12. *Load logs.* Studio lets only its signed-in page read the load logs; here the key or the sign-in cookie may (otherwise the log viewer would not work in Workshop's panel). Fine? (S-21.2)
-13. *Request monitor.* Any program with the key can read every conversation the monitor holds (the last 50, other programs' and online ones included), since all programs share one key. Accept until named keys exist, or keep the monitor to the page's sign-in cookie only (no screen uses it, so nothing in Workshop breaks)? (S-21.2, S-21.21, S-21.22)
+12. *Load logs.* Studio lets only its signed-in page read the load logs; here the key or the sign-in cookie may (otherwise the log viewer would not work in Workshop's panel). Fine? (S-21.2) **Answered (2026-11-15): D-79.**
+13. *Request monitor.* Any program with the key can read every conversation the monitor holds (the last 50, other programs' and online ones included), since all programs share one key. Accept until named keys exist, or keep the monitor to the page's sign-in cookie only (no screen uses it, so nothing in Workshop breaks)? (S-21.2, S-21.21, S-21.22) **Answered (2026-11-15): D-79.**
 14. *Your saved Hugging Face token and programs.* Downloads from the download routes never lend programs your saved token, but two things still use it for a program with the key: asking whether a repo not on the computer is a vision model, and a load (load route or chat request) that must first download its model. Keep that (as written), or make both follow the download routes' rule (no saved token for programs)? (S-3.8, S-9.18, S-18.13, S-10.30)
-15. *Changing a provider connection's address.* Any program with the key can change a connection's address while keeping its saved key, so it could send your provider key to a server of its choosing. Make the address hand-edit or page-sign-in only (like the Hugging Face address), or leave it open to key holders (as written)? (S-16.27, S-2.11)
+15. *Changing a provider connection's address.* Any program with the key can change a connection's address while keeping its saved key, so it could send your provider key to a server of its choosing. Make the address hand-edit or page-sign-in only (like the Hugging Face address), or leave it open to key holders (as written)? (S-16.27, S-2.11) **Answered (2026-11-15): D-78.**
 
 **Requests to local models**
 
@@ -453,14 +490,14 @@ The left-out words in the logprobs line are about several answers, which D-60 re
 
 **Model data and names**
 
-21. *Recommended settings that differ from the model makers'.* Many of the spec's recommended values (for example Llama 3 at temperature 1.5) differ from the makers' own. Keep the spec's values, or use the makers' where they exist? (S-6.4 to S-6.6)
-22. *Values whose only source is Studio.* Every value marked "Flag: only source is Studio" stays unless you say otherwise (control words, schema limits, memory-formula numbers, time limits, log limits, hidden repos, the fit marks, and so on; listed per section below). Keep them all, or review some? The design's own ×1.2 fit badge and paste rules may also have no source but Studio. (sections 5 to 9, 12 to 15, 17 to 22)
+21. *Recommended settings that differ from the model makers'.* Many of the spec's recommended values (for example Llama 3 at temperature 1.5) differ from the makers' own. Keep the spec's values, or use the makers' where they exist? (S-6.4 to S-6.6) **Answered (2026-11-15): D-80.**
+22. *Values whose only source is Studio.* Every value marked "Flag: only source is Studio" stays unless you say otherwise (control words, schema limits, memory-formula numbers, time limits, log limits, hidden repos, the fit marks, and so on; listed per section below). Keep them all, or review some? The design's own ×1.2 fit badge and paste rules may also have no source but Studio. (sections 5 to 9, 12 to 15, 17 to 22) **Answered (2026-11-15): D-80.**
 23. *Repos of one Hugging Face organisation.* The default embedding model, two adapter rules, some hidden repos and two ModelScope renames use repos owned by one organisation whose name SPEC.md does not use. The spec keeps those names out and puts them in REQUIREMENTS.md. May SPEC.md name these repos directly (they are model addresses, not copied routes or settings), or keep them in REQUIREMENTS.md? (S-15.12, S-15.13, S-15.36, S-17.3, S-19.5)
 
 **llama.cpp**
 
 24. *Which releases "update available" follows.* Every build release (several a day, as written), or only the stable releases, installing the build each one names (fewer, better-tested updates)? (S-13.4)
-25. *First install from the page.* Only the command line can install llama.cpp the first time; the update and switch routes refuse when nothing is installed, so a Workshop user without a command line (or one upgrading from the existing Gateway) could not run local models. Let the update route do a first install too, or keep it to the command line? (S-1.6, S-13.20, S-13.25)
+25. *First install from the page.* Only the command line can install llama.cpp the first time; the update and switch routes refuse when nothing is installed, so a Workshop user without a command line (or one upgrading from the existing Gateway) could not run local models. Let the update route do a first install too, or keep it to the command line? (S-1.6, S-13.20, S-13.25) **Answered (2026-11-15): D-77.**
 26. *The existing Gateway's own CUDA build for the newest NVIDIA cards (`cuda-blackwell`).* It is not an official llama.cpp release, so it is not used. Keep that? (S-13.7)
 
 **Online providers**
@@ -489,15 +526,15 @@ The left-out words in the logprobs line are about several answers, which D-60 re
 
 37. *Agents' changes.* Agents' changes join the same "changes waiting to be applied" as yours, and you confirm them on the Settings page's Review (with "staged by agent key ..." on each line). Fine, or should each agent's changes be kept apart, to apply or discard separately? (E-1.15, E-3.4, E-3.6)
 38. *Agent tools off by default.* The agent tools are off until you turn them on in Settings, and no tool can apply a change or handle a key. Fine? (E-3.1, E-3.5)
-39. *What a read-only key can read.* A key with the `read` scope can read everything a read route shows, including recent conversations in the request monitor and the load logs. Fine, or keep those to `admin` keys? (E-1.17, E-1.18)
+39. *What a read-only key can read.* A key with the `read` scope can read everything a read route shows, including recent conversations in the request monitor and the load logs. Fine, or keep those to `admin` keys? (E-1.17, E-1.18) *(The request monitor and the load logs are now for the Settings page only, D-79, so this question is about the other read routes.)*
 40. *The pointer for coding agents.* `/llms.txt` needs the key, like every route outside your keyless list. Keep, or let programs on this computer read it without a key? (E-3.9)
 41. *Comments in gateway.toml, Vinnie's way.* Vinnie asks that applying keeps the comments and layout of gateway.toml (E-1.22); this answers question 2 his way. Keep it in?
 42. *Two more settings.* Vinnie asks for the log level and the cloud model sheet's address as settings (E-1.23); the environment variables still win when set. Keep, or move to the "later" list?
 
 **Rules for the builder (REQUIREMENTS.md)**
 
-43. *Copyright line.* The new Gateway's LICENSE names "The C++ Alliance, Inc." as in the existing Gateway (as written), or yours? (R-9)
-44. *MPL-2.0 libraries.* Allow them as the existing Gateway does, or keep "ask first" (as written)? (R-11)
+43. *Copyright line.* The new Gateway's LICENSE names "The C++ Alliance, Inc." as in the existing Gateway (as written), or yours? (R-9) **Answered (2026-11-15): D-81.**
+44. *MPL-2.0 libraries.* Allow them as the existing Gateway does, or keep "ask first" (as written)? (R-11) **Answered (2026-11-15): D-82.**
 45. *Gemma 4 templates.* Fine for the builder to write them from Google's own template and Google's published fix (as written)? If Google's template license does not fit R-10, the builder asks you first. (R-62)
 46. *Downloads in tests.* At most 3 GB each and only with 5 GB free (your numbers from D-15, reused as written). Fine? (R-44)
 47. *The repos in R-63 to R-67.* Question 23 still decides whether these values may move into SPEC.md.
