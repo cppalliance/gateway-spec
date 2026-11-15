@@ -4307,7 +4307,7 @@ Among CUDA builds, the one with the highest CUDA version whose major number is a
 ### S-13.21 `[local] llama_backend` from the existing format
 
 **Status:** planned, not yet built
-**What it does.** An existing `gateway.toml` may hold `[local] llama_backend` (`auto`, `cuda-blackwell`, `cuda` or `vulkan`), with which the existing Gateway chose the build it downloaded at start (C-12.3). It is accepted, kept when the file is written, and has no effect, since builds are installed only when someone asks (S-13.20); a log line at start-up says so once.
+**What it does.** An existing `gateway.toml` may hold `[local] llama_backend` (`auto`, `cuda-blackwell`, `cuda` or `vulkan`), with which the existing Gateway chose the build it downloaded at start (C-12.3). It is accepted, kept when the file is written, and has no effect, since builds are installed only when someone asks (S-13.20); a log line at start-up says so once. The existing Gateway's own `cuda-blackwell` build is never installed or used, since it is not an official llama.cpp release (the owner's decision: official releases only, R-51); NVIDIA cards get the official `cuda` builds of S-13.7.
 **Inputs.** `[local] llama_backend`.
 **Outputs.** A log line.
 **Errors.** Another value: a problem of S-2.4, `local.llama_backend must be auto, cuda-blackwell, cuda, or vulkan`.
