@@ -44,13 +44,13 @@ IDs `K-<n>` are never reused. The last group holds general lessons for writing r
 - **Rewrite:** Avoid. The "not busy" check and the stop should be one step that a new request cannot slip into, and a save in progress should finish or be cancelled cleanly, not lost.
 - **Test idea:** hold a fake model server's stop for a moment, send a request in that moment, and check it is never sent to the stopping server.
 
-### K-5 Load progress shows a finished load for an unloaded model
+### K-5 Load progress shows a finished load for an unloaded model (kept as specified)
 
 - **Related:** S-10.22
-- **What goes wrong:** load progress numbers were not reset by an unload, so a model once loaded showed `fraction` 1.0 while unloaded.
+- **What it is:** load progress numbers are not reset by an unload, so a model once loaded shows `fraction` 1.0 while unloaded. A page that polls progress should read `phase` (`unloaded`) as well as `fraction`.
 - **When:** any page that polls progress after an unload.
-- **Rewrite:** Avoid. S-10.22 does not require the stale value.
-- **Test idea:** load, unload, read the progress route: it must not report a finished load.
+- **Rewrite:** Kept as specified: S-10.22 describes the behavior as it was built (the conductor's settlement, DECISIONS.md D-91).
+- **Test idea:** load, unload, read the progress route: `phase` is `unloaded` and `fraction` is 1.0, as S-10.22 says.
 
 ### K-6 Early cancels kept without any limit
 

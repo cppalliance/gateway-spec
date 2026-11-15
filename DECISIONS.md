@@ -563,6 +563,7 @@ Each answer was applied to the documents on its own.
 - **D-88** An existing gateway.toml must load: every key of the existing format is accepted, each with its effect or "accepted, no effect" for keys of features on the "later" list, such as dominions (S-2.5, S-2.32).
 - **D-89** An existing profile must keep working: the chosen profile's local models always load at start, even when they are more than `max_loaded_models`; the limit applies to loads after start. This amends D-73 (an existing file has no `max_loaded_models`, so it gets 1, and a profile with two local models would otherwise stop the Gateway from starting) (S-1.2, S-2.4, S-10.11, S-10.32).
 - **D-90** Request key order is kept: REQUIREMENTS.md R-7 asks for JSON handling that keeps keys in the order they arrived (S-5.16 wins over the existing Gateway's library setting, which sorts them) (R-7, S-4.2, S-5.16).
+- **D-91** Load progress after an unload stays as it was built: the numbers are not reset by an unload, so a model once loaded shows `fraction` 1.0 while `unloaded`; KNOWN-ISSUES.md K-5 now agrees with S-10.22 (S-10.22, K-5).
 
 ---
 
