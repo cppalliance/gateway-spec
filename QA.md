@@ -178,9 +178,9 @@ No special hardware: any Windows, Linux or macOS computer that runs a small mode
     3. Send ten 100-megapixel PNGs as `data:` URLs from several requests at once; watch the Gateway's memory.
   - *Expected:* step 1: each described; step 2: the photo the right way up, transparency readable, a GIF read as its first frame, HEIC and AVIF refused with `Failed to process image.` until S-14.41 is built (then described); step 3: every picture answered, later ones slower, and the Gateway's memory rising by at most about 2 GiB for pictures (S-14.25, S-14.26).
 
-- [ ] **Q-16. Request monitor, log routes and key masking with a real model server** — covers S-21.3, S-21.5, S-21.7 to S-21.13, S-21.16, S-21.19, S-21.20, S-21.22 to S-21.25 — priority **low**
+- [ ] **Q-16. Request monitor, log routes and key masking with a real model server** — covers S-21.2, S-21.3, S-21.5, S-21.7 to S-21.13, S-21.16, S-21.19, S-21.20, S-21.22 to S-21.25 — priority **low**
   - *Status:* fake only (reading a real failed load's log and the monitor after a real chat were tried).
-  - *Steps:* run a few chats (plain, streamed, cancelled, failed); read `GET /admin/requests`, one row in full, `DELETE /admin/requests`; follow a model server log with `GET /admin/logs` and a cursor; export with `GET /admin/logs/export`; put a made-up key in an endpoint's settings and in `extra_args` and look for it in every log.
+  - *Steps:* run a few chats (plain, streamed, cancelled, failed); read `GET /admin/requests`, one row in full, `DELETE /admin/requests`; follow a model server log with `GET /admin/logs` and a cursor; export with `GET /admin/logs/export`; put a made-up key in an endpoint's settings and in `extra_args` and look for it in every log. These routes need the Settings page's sign-in cookie, not the key (S-21.2): open Settings in a browser from the tray, then call them from that browser (the address bar, or its developer tools); also call one with only the key and expect 403 `sign_in_required`.
   - *Expected:* rows end as S-21.19 says, with the monitor id on replies (S-21.24); speed lines in the log match the model server's own `/metrics` and `/slots` (S-21.25); the made-up key appears nowhere (S-21.11 to S-21.13).
 
 ---
@@ -665,7 +665,7 @@ A computer with Runvil Workshop and the new Gateway installed side by side (any 
 - [ ] **Q-90. The Settings page in Workshop's panel** — covers C-8.1, C-8.2, C-8.4, C-8.5, S-20.2, S-20.4 — priority **high**
   - *Status:* planned.
   - *Steps:* open the Gateway panel in Workshop; click through every screen; stage and apply a change; start a download; compare with the page in a browser.
-  - *Expected:* the page works through Workshop's bridge with no request of its own; paths shown empty and location codes used (key holder rules); no stop button, no progress line; apply, revert and download announced to Workshop.
+  - *Expected:* the page works through Workshop's bridge with no request of its own; paths shown empty and location codes used (key holder rules); no stop button, no progress line; the Logs view says to open Settings in a browser from the tray (S-20.36); apply, revert and download announced to Workshop.
 
 - [ ] **Q-91. Profiles and progress from Workshop** — covers C-7.1 to C-7.4; planned S-10.23, S-10.26 — priority **high**
   - *Status:* planned.

@@ -171,15 +171,15 @@ The three layers, built in this order:
 
 | Scope | May use |
 |---|---|
-| `read` | Every `GET` and `HEAD` route the key's address may reach (S-3.4), except `GET /admin/api-keys`; every serving route that answers a model request (`/v1/...`, `/tokenize`, `/detokenize`, `/props`, but not `POST /models/load` or `POST /models/unload`); the checks that change nothing: `POST /admin/validate-model`, `POST /admin/estimate-memory`, `POST /admin/validate-chat-template`, `POST /admin/library/remove-preview`, `POST /admin/hf/token/validate`; and every dry run (E-1.4) |
+| `read` | Every `GET` and `HEAD` route the key's address may reach (S-3.4), except `GET /admin/api-keys` and the log and request-monitor routes (below); every serving route that answers a model request (`/v1/...`, `/tokenize`, `/detokenize`, `/props`, but not `POST /models/load` or `POST /models/unload`); the checks that change nothing: `POST /admin/validate-model`, `POST /admin/estimate-memory`, `POST /admin/validate-chat-template`, `POST /admin/library/remove-preview`, `POST /admin/hf/token/validate`; and every dry run (E-1.4) |
 | `stage` | Everything `read` may, plus the configuration writes that stage (E-1.6 to E-1.13, `PUT /admin/config`, the endpoint routes), as long as the write carries no new key (E-3.5), and a revert of its own changes only (E-3.6) |
 | `admin` | Everything, as S-3.6 says: applying, secrets, loads and unloads, downloads, Remove from disk, clearing caches, llama.cpp and engine jobs, cancels, profile switches, named keys, `/shutdown` |
 
-So a `stage` key can never apply a change, write a key, or change anything at once. Keyless programs on this computer keep exactly the narrow list of S-3.2, which already reaches no `/admin/` route but the identity proof.
+So a `stage` key can never apply a change, write a key, or change anything at once. No key of any scope reaches the request monitor or the load logs (`/admin/requests*`, `/admin/logs*`): only the Settings page's sign-in cookie does (S-21.2); inside Workshop's panel the page's requests arrive with the key, so the monitor and the log viewer work only when the page is opened in a browser from the tray's sign-in link. Keyless programs on this computer keep exactly the narrow list of S-3.2, which already reaches no `/admin/` route but the identity proof.
 **Inputs.** The key's scope; the route.
 **Outputs.** None of its own.
 **Errors.** A route the scope does not allow: 403, type `authentication_error`, code `api_key_scope_refused`, `This API key's scope (<scope>) does not allow this: <what was asked>.`, before the route runs; nothing changes.
-**Builds on.** S-3.2, S-3.4, S-3.6, S-3.16, E-1.4, E-1.6, E-1.17, E-3.5, E-3.6.
+**Builds on.** S-3.2, S-3.4, S-3.6, S-3.16, S-21.2, E-1.4, E-1.6, E-1.17, E-3.5, E-3.6.
 
 ### E-1.19 The change log: `GET /admin/config-log`
 

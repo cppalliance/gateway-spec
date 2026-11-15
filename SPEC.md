@@ -758,12 +758,12 @@ Every other route is reachable from any peer the listener admits, with the key: 
 
 ### S-3.6 What always needs the key or the sign-in cookie
 
-**Status:** built, tested with the fake server only
-**What it does.** Keyless requests (S-3.2) never reach these, which are kept to the owner: embeddings and rerank (S-15); online models (S-3.7) and online provider connections (S-16); downloads, started from the download routes or by a request (S-18); `/slots` and `/metrics` (checked before the model is chosen, so the model server is never asked; S-4); choosing or clearing the embedding model and unloading it (S-15); loading and unloading models through the load routes, `POST /models/load` and `POST /models/unload` (S-10); the request monitor, the list of replies in progress and stopping replies (S-8, S-21); the load logs (S-21); every settings route (S-2); and every other management route. Every holder of the key or the cookie has the owner's full powers: there is one owner, and the key is shared by every program given it, until named keys (S-3.16) let the owner give each program its own. Within those powers, the refusals of other computers' and other apps' paths still apply (S-2.18, S-2.19).
+**Status:** planned, not yet built
+**What it does.** Keyless requests (S-3.2) never reach these, which are kept to the owner: embeddings and rerank (S-15); online models (S-3.7) and online provider connections (S-16); downloads, started from the download routes or by a request (S-18); `/slots` and `/metrics` (checked before the model is chosen, so the model server is never asked; S-4); choosing or clearing the embedding model and unloading it (S-15); loading and unloading models through the load routes, `POST /models/load` and `POST /models/unload` (S-10); the list of replies in progress and stopping replies (S-8); every settings route (S-2); and every other management route. Every holder of the key or the cookie has the owner's full powers, with one exception: the request monitor and the load logs (the log routes) are for the Settings page's sign-in cookie only, never for the key alone (S-21.2). Inside Workshop's panel the page's requests arrive with the key (C-8.4), so the monitor and the log viewer work only when the page is opened in a browser from the tray's sign-in link. There is one owner, and the key is shared by every program given it, until named keys (S-3.16) let the owner give each program its own. Within those powers, the refusals of other computers' and other apps' paths still apply (S-2.18, S-2.19).
 **Inputs.** As S-3.1 to S-3.3.
 **Outputs.** None of its own.
-**Errors.** A keyless request: as S-3.2.
-**Related.** S-2, S-2.18, S-2.19, S-3.2, S-3.7, S-3.16, S-4, S-8, S-10, S-15, S-16, S-18, S-21.
+**Errors.** A keyless request: as S-3.2. A request with the key but not the cookie on the monitor or log routes: S-21.2.
+**Related.** C-8.4, S-2, S-2.18, S-2.19, S-3.2, S-3.7, S-3.16, S-4, S-8, S-10, S-15, S-16, S-18, S-21, S-21.2.
 
 ### S-3.7 Online models need the key
 
@@ -793,7 +793,7 @@ Every other route is reachable from any peer the listener admits, with the key: 
 - `GET /admin/download-progress`: the folder field is `""` and `location_code` gives the folder's code (when no folder exists the folder field is null and there is no code, for every caller);
 - `POST /admin/load-model` and `POST /admin/unload-model`: the model name in the answer;
 - `GET /admin/system`: the disk reading's `path` is `""` (S-12.10).
-Model names that are not locations are shown as they are. Shown to key holders as they are: `GET /admin/config` (S-2.6), `GET /admin/model-path`, the folder routes, the cache routes (`/admin/caches*`) and `POST /admin/reveal` (S-19), the adapter routes (`/admin/adapters*`, S-15.11, S-15.13) and the log routes (S-21.2). The model lists' public names for models found by their file, for every caller, are section 9's.
+Model names that are not locations are shown as they are. Shown to key holders as they are: `GET /admin/config` (S-2.6), `GET /admin/model-path`, the folder routes, the cache routes (`/admin/caches*`) and `POST /admin/reveal` (S-19), the adapter routes (`/admin/adapters*`, S-15.11, S-15.13). The log routes and the request monitor are for the sign-in cookie only (S-21.2), so key holders never reach them. The model lists' public names for models found by their file, for every caller, are section 9's.
 **Inputs.** The request's credentials.
 **Outputs.** Codes and `<path>` in place of paths, as above.
 **Errors.** None of their own.
@@ -7509,7 +7509,7 @@ Differences in panel mode: no stop button (S-20.28), no downloads roll-up in the
 - **Context.** `{type: "rv-context", theme, route}` opens the screen whose address is `route` (S-20.7; `""` or an unknown one opens `#/local`). The page has one look, the owner's dark design, whatever `theme` says.
 - **Calls.** Each call is posted as `{type: "rv-api", id, method, path, body}`: `id` a text unique among the page's calls, `path` the route with its query (always under `/admin/`, C-8.4), `body` the JSON text or `null`. The reply `{type: "rv-api-result", id, status, body, contentType}` with the same `id` is read as that call's answer; a reply with an unknown `id` is ignored. `status` 0 means Workshop could not reach the Gateway (S-20.6). The page sets no time limit of its own on a call (Workshop bounds its wait, C-8.4).
 - **Actions.** After `POST /admin/config-apply` answers 200 with `applied` true, the page posts `{type: "rv-action", action: "apply"}`; after `POST /admin/config-revert` answers 200, `revert`; after `POST /admin/downloads` answers 200 or 202, `download-started`.
-- **Never in panel mode:** `GET /admin/progress`, any overall progress line, any network request of its own (pictures aside, S-20.29), or the stop button.
+- **Never in panel mode:** `GET /admin/progress`, any overall progress line, any network request of its own (pictures aside, S-20.29), or the stop button. The log routes and the request monitor are not called either: they are for the sign-in cookie only and Workshop's calls arrive with the key (S-21.2), so the log viewer shows a line saying to open Settings in a browser from the tray (S-20.36).
 **Inputs.** The address's `mode` and `bridge`; messages from Workshop.
 **Outputs.** Messages to Workshop.
 **Errors.** As S-20.6.
@@ -7832,11 +7832,11 @@ The format box shows GGUF, with MLX, ONNX and Safetensors shown but not choosabl
 ### S-20.36 The log viewer
 
 **Status:** planned, not yet built
-**What it does.** The owner can see why a model failed to load from the page: a Logs view in Settings lists the log sources (`GET /admin/logs/sources`), shows the chosen one (`GET /admin/logs?source=`) and, while "Follow" is on, adds new lines as they come, and "Export" saves the logs as a file (`GET /admin/logs/export`); keys are masked in what is shown (section 21). Its address is `#/settings/logs`. It works in a browser and in Workshop's panel.
+**What it does.** The owner can see why a model failed to load from the page: a Logs view in Settings lists the log sources (`GET /admin/logs/sources`), shows the chosen one (`GET /admin/logs?source=`) and, while "Follow" is on, adds new lines as they come, and "Export" saves the logs as a file (`GET /admin/logs/export`); keys are masked in what is shown (section 21). Its address is `#/settings/logs`. It works only when the page is opened in a browser from the tray's sign-in link: the log routes are for the sign-in cookie only, and inside Workshop's panel the page's requests arrive with the key (S-21.2, C-8.4), so there the Logs view shows only a line saying to open Settings in a browser from the tray.
 **Inputs.** The log routes (section 21).
 **Outputs.** The log view; an exported file.
 **Errors.** As S-20.6, with the log routes' refusals (section 21).
-**Related.** S-3.6, S-3.15, S-20.5.
+**Related.** C-8.4, S-3.6, S-3.15, S-20.4, S-20.5, S-21.2.
 
 ### S-20.37 Sharing a model's load settings as a link
 
@@ -7926,11 +7926,11 @@ This section covers the logs the Gateway keeps and the routes that read them, th
 ### S-21.2 Who may use the log routes and the request monitor
 
 **Status:** planned, not yet built
-**What it does.** `GET /admin/logs/sources`, `GET /admin/logs`, `GET /admin/logs/export`, `GET /admin/requests`, `GET /admin/requests/{id}` and `DELETE /admin/requests` answer only requests from this computer (S-3.4) that carry the key or the Settings page's sign-in cookie (S-3.1, S-3.3, S-3.6). So the log viewer works both in a browser opened from the tray and in Workshop's panel, which sends the key (S-20.36). Programs without a key never reach them, even with `trust_loopback` on, so they can neither read stored conversations nor clear them. Paths in these routes (the log folder, each log's path, model names) are shown as they are to every caller let in: S-3.9's hiding does not apply here, as the logs themselves name files.
+**What it does.** `GET /admin/logs/sources`, `GET /admin/logs`, `GET /admin/logs/export`, `GET /admin/requests`, `GET /admin/requests/{id}` and `DELETE /admin/requests` answer only requests from this computer (S-3.4) that carry the Settings page's sign-in cookie (S-3.3): only the Settings page can read the request monitor and the load logs. The key alone, the Gateway's or a named key of any scope, is never enough, so programs holding the key can neither read stored conversations or logs nor clear them; programs without a key never reach them either, even with `trust_loopback` on. Inside Workshop's panel the page's requests arrive with the key, not the cookie (C-8.4), so the monitor and the log viewer work only when the page is opened in a browser from the tray's sign-in link (S-20.36). Paths in these routes (the log folder, each log's path, model names) are shown as they are: S-3.9's hiding does not apply here, as the logs themselves name files.
 **Inputs.** The peer address; the request's credentials.
 **Outputs.** None of its own.
-**Errors.** From another computer: 403 with an empty body (S-3.4). Without the key or the cookie: 401, type `authentication_error`, code `unauthorized`, with S-3.2's message.
-**Related.** S-3.1 to S-3.4, S-3.6, S-3.9, S-20.36.
+**Errors.** From another computer: 403 with an empty body (S-3.4). With the key but without the cookie: 403, type `authentication_error`, code `sign_in_required`, `Only the Settings page can read this: open it in a browser from the tray.` Without any credential: 401, type `authentication_error`, code `unauthorized`, with S-3.2's message.
+**Related.** C-8.4, S-3.1 to S-3.4, S-3.6, S-3.9, S-3.16, S-20.36.
 
 ### S-21.3 Which model server logs are log sources
 

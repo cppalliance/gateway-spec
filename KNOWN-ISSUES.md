@@ -144,14 +144,14 @@ These are the Gateway's own behavior as SPEC.md describes it. They are not bugs 
 
 ### K-18 One shared key gives full powers
 
-- **Related:** S-3.1, S-3.16, S-21.2, S-21.21, S-8.19, S-8.22, C-10.1
-- **What it is:** any program given the key (or able to read `gateway.json` or `gateway.toml`) has the owner's full powers: paid provider keys, downloads, settings, every recorded conversation in the request monitor (other programs' and online ones included), and stopping any reply. Reply ids `req-<n>` are guessable, and a program can stop another app's reply by its `conversation_id` or in advance with a `cancel_token`.
+- **Related:** S-3.1, S-3.6, S-3.16, S-8.19, S-8.22, C-10.1
+- **What it is:** any program given the key (or able to read `gateway.json` or `gateway.toml`) has the owner's full powers: paid provider keys, downloads, settings, and stopping any reply. Only the request monitor and the load logs are kept from it (Settings page's sign-in cookie only, S-21.2). Reply ids `req-<n>` are guessable, and a program can stop another app's reply by its `conversation_id` or in advance with a `cancel_token`.
 - **Rewrite:** Kept as specified until named keys (S-3.16, ENHANCEMENTS.md) exist.
 
 ### K-19 Workshop's panel counts as a program holding the key
 
-- **Related:** S-3.8, S-3.9, S-3.21, S-20.4, C-8.4
-- **What it is:** Workshop's proxy forwards only the bearer key, so the Gateway cannot tell the owner's Settings panel inside Workshop from any program with the key. In the panel, real paths show as location codes (and empty file paths), downloads and Discover get no saved Hugging Face token (gated repos refused), the public address cannot be turned on, and "Show in Explorer" does not work for a file without a repo. Workshop's proxy also adds the Gateway's own key (scope `admin`) to every `/admin/` call, so anything that can reach Workshop's proxy bypasses key scopes, and the change log records the panel as the Gateway key, not the page.
+- **Related:** S-3.8, S-3.9, S-3.21, S-20.4, S-20.36, S-21.2, C-8.4
+- **What it is:** Workshop's proxy forwards only the bearer key, so the Gateway cannot tell the owner's Settings panel inside Workshop from any program with the key. In the panel, real paths show as location codes (and empty file paths), downloads and Discover get no saved Hugging Face token (gated repos refused), the public address cannot be turned on, the log viewer and the request monitor do not work (the owner's decision: Settings page's sign-in cookie only; they work in a browser opened from the tray), and "Show in Explorer" does not work for a file without a repo. Workshop's proxy also adds the Gateway's own key (scope `admin`) to every `/admin/` call, so anything that can reach Workshop's proxy bypasses key scopes, and the change log records the panel as the Gateway key, not the page.
 - **Rewrite:** Kept as specified (owner question 10). A tighter Workshop-side bridge is Workshop's work.
 
 ### K-20 An open Settings page stops working after a restart
@@ -513,7 +513,7 @@ These are the Gateway's own behavior as SPEC.md describes it. They are not bugs 
 ### K-78 Workshop's panel frame and bridge
 
 - **Related:** C-8.2, C-8.4, S-20.1, S-20.6, S-20.16, S-20.36, S-21.10, S-3.13
-- **What the limit is:** Workshop's panel frame allows scripts and same-origin only, so browser dialogs (`confirm`, `prompt`, `alert`) are blocked (the page draws its own), links cannot open a new tab, and the log viewer's Export may not be able to save a file. The bridge carries bodies as text, so a binary ZIP may arrive damaged. Workshop relays only the body and `Content-Type` and adds its own policy and `Cache-Control`, so the Gateway's page headers apply only in a browser; this is why the page may have no inline script.
+- **What the limit is:** Workshop's panel frame allows scripts and same-origin only, so browser dialogs (`confirm`, `prompt`, `alert`) are blocked (the page draws its own) and links cannot open a new tab. The bridge carries bodies as text, so a binary file such as the log export's ZIP could arrive damaged; the log viewer works only in a browser anyway (S-21.2). Workshop relays only the body and `Content-Type` and adds its own policy and `Cache-Control`, so the Gateway's page headers apply only in a browser; this is why the page may have no inline script.
 - **Rewrite:** Live with (Workshop's code).
 
 ### K-79 Workshop's proxy waits at most 30 seconds for headers
