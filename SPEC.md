@@ -6358,3 +6358,486 @@ These are Hugging Face's public model API shapes ([Hub API](https://huggingface.
 **Outputs.** The notice.
 **Errors.** None of its own.
 **Related.** S-9.20, S-10, S-17.7.
+
+## 18. Downloads
+
+This section covers fetching a model's files onto the computer: downloads a load starts for a model whose `source` is a Hugging Face model, the download routes the Settings page and programs use, and downloads started by a request naming a model that is not on the computer. It also covers how each file is fetched (plain HTTP with resume, Xet, ModelScope, the speed limit, checksums), which Hugging Face token is used, the free-space check, the projector and helper files a download brings, a folder per download, progress read from the disk, unfinished downloads across a restart, updates, and how downloads feed the contract's progress stream and command queue. Which files make up a version and which copies on the computer count are section 17's (S-17.16, S-17.18); models already on the computer, Remove from disk and "clear" are section 19's.
+
+### S-18.1 Where downloads go, and what they write
+
+**Status:** built and tested with a real model
+**What it does.** A download of `org/repo:QUANT` writes each file of the version at `<models_dir>/<org>/<repo>/<path in the repo>` (subfolders kept), in the program's models folder (S-2.16), unless a folder was chosen for it (S-18.22). Beside the files, in `<models_dir>/<org>/<repo>/`, it writes the version's download record `.runvil-<QUANT>.json` (S-18.6) and, when it is cancelled, its mark `.runvil-<QUANT>.cancelled` (S-18.29). An unfinished file is `<path>.part` (plain HTTP, S-18.3) or `<path>.xet.part` (Xet, S-18.10). Files keep their Hugging Face names whatever the source (S-17.1). Folders are created as needed. The Hugging Face cache is read only: copies found there are used where they are (S-17.18) and nothing is ever created, changed or deleted in it; an outdated copy there is passed over and the new file goes into the models folder (S-18.30). Nothing is written in or deleted from other apps' folders (S-2.19), and no download deletes anything outside the models folder (a kept decision, DECISIONS.md). Every request to Hugging Face or ModelScope sends `User-Agent: runvil-gateway/<version>`, allows 15 seconds to connect and 60 seconds for each read, and follows redirects as S-17.4 says.
+**Inputs.** The version's files (S-17.16); `[local] models_dir`.
+**Outputs.** Files, records and marks in the models folder.
+**Errors.** A folder that cannot be created or a file that cannot be renamed fails the download with an error naming the path (`saving <path>: <reason>`).
+**Related.** S-2.16, S-2.17, S-2.19, S-17.1, S-17.4, S-17.16, S-17.18, S-18.3, S-18.6, S-18.10, S-18.22, S-18.29, S-18.30.
+
+### S-18.2 A load that downloads its model first
+
+**Status:** built and tested with a real model
+**What it does.** A local model's `source` is a GGUF file on this computer, an `https` link with a `sha256` pin (S-18.37), or a Hugging Face model `org/repo:QUANT`. For `org/repo:QUANT`, each load (from a request, a load route or the start-up profile, S-1.2, S-10) first makes sure the version's files are on the computer:
+1. The repo's file list is read from the download source in effect (S-17.3) and the version's files, and the projector when the model's projector `source` is `"auto"` (S-14.34), are picked as S-17.16 says.
+2. Each file with a counted copy (S-17.18: the models folder first, then the Hugging Face cache) is used where it is; a copy in the Hugging Face cache is passed to the model server as it is, never copied.
+3. The other files are downloaded into the models folder (S-18.3 to S-18.12), model files first (every part of a split version), the projector last.
+4. The download record is written (S-18.6), any download mark of the version is removed (S-18.29), and the model file is checked for being an adapter (S-15.7). Then the helper files are fetched (S-15.27) and the model server is started with the first file (the first part of a split version) and `--mmproj <projector>` when there is one.
+During steps 1 to 3 the model's state is `downloading` (S-10.1), even when nothing needs fetching; `GET /admin/load-progress` (S-10.22) shows `bytes_total` as the sizes of all chosen files and `bytes_loaded` as the bytes already on the computer plus those fetched so far (counted as they arrive, and counted again from a `.part` file at each try). An unload (S-10.9) or the stop sequence cancels the download at once: what was fetched stays in the `.part` file and the next load resumes it (S-18.4). When the file list cannot be read or the version cannot be picked, S-18.7 is tried before the load fails. A load whose version another download is writing: S-18.21.
+**Inputs.** `source`; `[local_model.multimodal_projector] source`; the file list; the copies on the computer.
+**Outputs.** The files on the computer; the started model server.
+**Errors.** `source` that does not have the shape `org/repo:QUANT` when it is not a path or a link: problems of S-2.4, prefixed `local_model "<name>": `. The shape: split at the last `:`; the part before must be exactly two `/`-separated parts and the part after one part; every part not empty, not `.` or `..`, and only ASCII letters, digits, `-`, `_` and `.`. Messages: no `:`: `"<text>" should look like org/repo:QUANT (for example ggml-org/gemma-3-1b-it-GGUF:Q4_K_M)`; a bad repo: `"<text>" is not a Hugging Face repo name (org/repo)`; a bad quant: `"<text>" is not a quant name (for example Q4_K_M)`. A projector `source` of `"auto"` on a repo with no projector: the load fails, `multimodal_projector source is "auto" but the repo has no mmproj file`. Any failure to list, pick or fetch: 502, type `server_error`, code `model_load_failed`, `model "<name>": <the reasons, outermost first>` (S-10.28), the state becomes `failed`, and no model server starts; a refused token: S-17.7. Cancelled: 503 `load_cancelled` (S-10.9).
+**Related.** C-11.3, S-1.2, S-2.4, S-10.1, S-10.9, S-10.22, S-10.28, S-14.34, S-15.7, S-15.27, S-17.3, S-17.7, S-17.16, S-17.18, S-18.3 to S-18.7, S-18.21, S-18.29, S-18.37.
+
+### S-18.3 Fetching one file over plain HTTP
+
+**Status:** built and tested with a real model
+**What it does.** A file from Hugging Face is fetched with `GET <[hf] base_url>/<org>/<repo>/resolve/main/<path>`, with the token of S-18.13 (sent only as S-17.4 allows). The data is written to `<target>.part`; when the expected length has arrived, the file is checked (S-18.5) and `<target>.part` is renamed to the target's name. Files of one download are fetched one after another. The number of bytes received counts toward the download's progress as they arrive.
+**Inputs.** The file's path, size and SHA-256 (S-17.3); the token.
+**Outputs.** The finished file.
+**Errors.** As S-18.4 and S-18.5.
+**Related.** S-17.3, S-17.4, S-18.4, S-18.5, S-18.13.
+
+### S-18.4 Resuming and retrying a plain download
+
+**Status:** built, tested with the fake server only
+**What it does.**
+- **Resuming:** when `<target>.part` exists, its length is where the download picks up: the request carries `Range: bytes=<length>-`. A `.part` file longer than the expected size is deleted and the file fetched from the start. When the answer is 200 (the range ignored), the `.part` file is emptied and the file fetched from the start. So a download cancelled, cut off by a stop or a crash, or interrupted by a dropped connection continues where it stopped, at the next try, load or download.
+- **Retries:** at most 4 tries per file in all, waiting 0.5, 1.0 and 1.5 seconds before the second, third and fourth. Retried: a dropped connection, a body that ended with the wrong length (`download ended early`), and an HTTP error other than 401, 403 and 404. Not retried: 401, 403, 404, a cancel, a failed checksum.
+**Inputs.** The `.part` file; the answers.
+**Outputs.** The file, resumed where possible.
+**Errors.** Every try used: `downloading <path> gave up after 4 tries: <last error>`. 401 or 403 while listing or fetching: S-17.3's refusal text; for a download made with a caller's own token (S-18.13), its advice ends `accept its license on huggingface.co and send a Hugging Face access token in the X-Runvil-HF-Token header` instead. A refused token first goes through S-17.6.
+**Related.** S-17.3, S-17.6, S-18.3, S-18.5, S-18.13.
+
+### S-18.5 Checksums
+
+**Status:** built and tested with a real model
+**What it does.** A finished file whose file list gave a SHA-256 is read in full and its SHA-256 compared with the listed one, letter case ignored, before it gets its final name; a file listed without one is checked by its length only. A file that fails is never used and the model server is never started with it.
+**Inputs.** The finished `.part` (or `.xet.part`) file; the listed SHA-256.
+**Outputs.** The file renamed into place, or discarded.
+**Errors.** A mismatch: the unfinished file is deleted and the download fails, `<path> failed its checksum (expected sha256 <listed>, got <found>); the download was discarded`. Not retried; the next try starts the file over.
+**Related.** S-17.3, S-18.3, S-18.10.
+
+### S-18.6 The download record
+
+**Status:** built and tested with a real model
+**What it does.** Once every file of a version is on the computer (downloaded or found), the Gateway writes `<models_dir>/<org>/<repo>/.runvil-<QUANT>.json` (the folder is created when needed, also when every file came from the Hugging Face cache), as indented JSON: `{"model": [{"path", "size", "sha256"}, ...], "mmproj": {"path", "size", "sha256"} or null, "helpers": [...]}`, with each `path` the file's path in the repo, `size` in bytes and `sha256` the listed checksum or null; `helpers` as S-15.27 says. It is rewritten with the new checksums after an update (S-18.30). A failure to write it is ignored. The record tells which copies in the models folder are which version (S-17.18), lets a load work without Hugging Face (S-18.7), and names the projector a version was downloaded with (S-12.31, S-19).
+**Inputs.** The version's files.
+**Outputs.** The record.
+**Errors.** None reported.
+**Related.** S-12.31, S-15.27, S-17.18, S-18.7, S-18.30, S-19.
+
+### S-18.7 Loading without Hugging Face
+
+**Status:** built, tested with the fake server only
+**What it does.** When a load of `org/repo:QUANT` cannot list the repo or pick the version, for any reason (no answer, a refusal, an unknown quant), the Gateway reads the version's download record (S-18.6). When every file it names has a copy of its recorded size (the models folder first, then the Hugging Face cache), those files are used, a log warning says the load used the files already on the computer, and the load goes on. Otherwise the original error stands.
+**Inputs.** The record; the copies.
+**Outputs.** The load from the files on the computer.
+**Errors.** As S-18.2.
+**Related.** S-17.7, S-17.34, S-18.2, S-18.6.
+
+### S-18.8 Downloading from ModelScope
+
+**Status:** built and tested with a real model
+**What it does.** When the download source is ModelScope (S-17.1), the file list is ModelScope's (S-17.3) and each file is fetched with `GET <ModelScope>/models/<name>/resolve/master/<path>` (`<ModelScope>` and `<name>` as S-17.3 says), with no token of any kind, the resume, retries, speed limit and checksum of S-18.3 to S-18.5 and S-18.12, and never through Xet. Everything else is as for Hugging Face: the version's files, the copies reused (S-17.18), where the files go (under their Hugging Face names) and the record.
+**Inputs.** The source in effect.
+**Outputs.** As S-18.2.
+**Errors.** A file answered 401, 403, 404 or 500: not retried, `<repo> is not on ModelScope. Switch the model source to Hugging Face in Settings to use it.`; other failures retried as S-18.4.
+**Related.** S-17.1, S-17.3, S-17.18, S-18.3 to S-18.6, S-18.12.
+
+### S-18.9 When Xet is used
+
+**Status:** built and tested with a real model
+**What it does.** Hugging Face stores many files in its Xet storage, which can be fetched in pieces ([Hugging Face's Xet documentation](https://huggingface.co/docs/xet)). For each file a download must fetch, Xet is tried only when the source is Hugging Face, no speed limit is set (S-18.12; only plain HTTP can be paced), and `[downloads] transport` (S-2.24) is `xet`, or `auto` (the default) while Xet is not switched off (S-18.11). With `http` it is never tried. Xet is tried as S-18.10 says; a file that is not in Xet storage goes over plain HTTP.
+**Inputs.** `[downloads] transport`; `[downloads] speed_limit_mbps`; the source.
+**Outputs.** Xet or plain HTTP for each file.
+**Errors.** None of its own.
+**Related.** S-2.24, S-18.10 to S-18.12.
+
+### S-18.10 A Xet transfer
+
+**Status:** built and tested with a real model
+**What it does.** Hugging Face's published Xet protocol ([huggingface.co/docs/xet](https://huggingface.co/docs/xet)):
+1. `HEAD <[hf] base_url>/<org>/<repo>/resolve/main/<path>`, without following redirects, with the token of S-18.13: an `X-Xet-Hash` header holds the file's Xet hash. Without it, or on 401, 403 or 404, the file goes over plain HTTP.
+2. `GET <[hf] base_url>/api/models/<org>/<repo>/xet-read-token/main` with the token: JSON `accessToken`, `exp`, `casUrl`.
+3. `GET <casUrl>/v2/reconstructions/<hash>` with `Authorization: Bearer <accessToken>`: `offset_into_first_range`, `terms` (each the `hash` of a xorb, its `unpacked_length` and its `range` of chunk indexes, the end not included) and `xorbs` (for each xorb hash, a list of `{url, ranges: [{chunks: {start, end}, bytes: {start, end}}]}`, chunk ends not included, byte ends included). Each term is matched to the first address of its xorb whose ranges together hold all its chunks.
+4. Each address the terms need, in the order first needed, at most 4 at a time: `GET <url>` with `Range: bytes=<s1>-<e1>,<s2>-<e2>,...`. With several ranges, a `multipart/byteranges` answer is split at its boundary; otherwise the body is cut into the ranges' lengths in order.
+5. Each range's bytes hold its chunks in order, starting at `chunks.start`. A chunk is: byte 0 the version (must be 0), bytes 1 to 3 the compressed size (little-endian), byte 4 the kind, bytes 5 to 7 the unpacked size (little-endian), then the data. Kind 0: stored as is; 1: an LZ4 frame; 2: an LZ4 frame of byte-grouped data (the unpacked data split into 4 groups, bytes 0, 4, 8, ..., bytes 1, 5, 9, ..., and so on, one after another, the first (length mod 4) groups one byte longer), put back in place.
+6. The terms are written in order, each the chunks joined, the first `offset_into_first_range` bytes skipped, to `<target>.xet.part`, always from the start (a Xet transfer never resumes). Up to 8 fetched addresses are kept for terms that use earlier chunks again; one needed again after being let go is fetched again.
+7. The file's length must be the listed size and its checksum must pass (S-18.5); then it gets its final name.
+Bytes written count toward the progress. Any failure deletes the `.xet.part` file and takes its bytes back out of the progress.
+**Inputs.** The file; the token.
+**Outputs.** The file rebuilt from its pieces.
+**Errors.** Step 2 answering 401, 403 or 404: the download fails, `Hugging Face refused a Xet token for <repo> (<status>)`, with no plain HTTP fallback. A non-success status at step 3 or 4, no bytes for 30 seconds while fetching (`RUNVIL_GATEWAY_TEST_XET_STALL_SECONDS` sets it in tests), a chunk of another version or kind, data shorter than stated, an unpacked size other than stated, a term whose chunks do not add up to its `unpacked_length`, or no address holding a term's chunks: S-18.11.
+**Related.** S-17.4, S-18.5, S-18.9, S-18.11, S-18.13.
+
+### S-18.11 Xet failures fall back to plain HTTP
+
+**Status:** built, tested with the fake server only
+**What it does.** A Xet transfer that fails for any reason other than a cancel or a refused token is logged and counted, and that file is fetched over plain HTTP (S-18.3, with resume). Two Xet failures in a row, with no Xet success between, switch Xet off for 24 hours under `auto`; a success resets the count. The switch belongs to the running Gateway and is forgotten when it stops. Under `xet`, Xet is tried even while switched off. The 30-second stall, the two failures and the 24 hours: **Flag: only source is Studio**.
+**Inputs.** Xet failures and successes.
+**Outputs.** Plain HTTP for that file; Xet switched off for a while.
+**Errors.** A cancel or a refused token: the download fails as for plain HTTP.
+**Related.** S-18.3, S-18.9, S-18.10.
+
+### S-18.12 The speed limit
+
+**Status:** built, tested with the fake server only
+**What it does.** `[downloads] speed_limit_mbps` (S-2.24) limits each download to the value × 125,000 bytes a second. The limit in effect when a download (or a load that downloads) starts applies to all of its files; running downloads keep theirs. While each try of a file is received, the download pauses whenever more bytes have arrived than the rate allows for the time since that try began; a cancel still works during a pause. A limit makes every file go over plain HTTP (S-18.9). 0 means no limit.
+**Inputs.** `[downloads] speed_limit_mbps`.
+**Outputs.** Paced downloads.
+**Errors.** The setting's checks: S-2.24.
+**Related.** S-2.24, S-18.9.
+
+### S-18.13 Which Hugging Face token a download uses
+
+**Status:** built, tested with the fake server only
+**What it does.** Programs holding the key never download with the owner's saved token:
+- **The download routes** (S-18.15, into the models folder or a chosen folder): S-3.8's rule: the caller's `X-Runvil-HF-Token` header when it sends a non-empty one; else, for a request with the sign-in cookie, the Gateway's own token (`[hf] token`, `HF_TOKEN` or the one saved from the page, S-2.2); else none.
+- **A download started by a request** (S-18.31): only the request's own `X-Runvil-HF-Token`; without it, none, also for a request with the sign-in cookie. The Gateway's own token is never used for these downloads.
+- **A load's download** (S-18.2): the `X-Runvil-HF-Token` header of the request or load route call that started the load, when it sends a non-empty one (S-10.30 for the load route); otherwise, for every load (start-up, load route, a request, the default embedding model), the Gateway's own token.
+- **The progress route and the version list:** S-17.5.
+The header is checked as S-17.5 says (text of at most 512 characters, surrounding spaces removed), never stored or logged, never passed to a model server, and sent only as S-17.4 allows. No token goes to ModelScope.
+**Inputs.** `X-Runvil-HF-Token`; the request's credentials; the Gateway's token.
+**Outputs.** The token sent, or none.
+**Errors.** A bad header: S-17.5's 400, before anything starts.
+**Related.** S-2.2, S-3.8, S-10.30, S-17.4, S-17.5, S-18.2, S-18.15, S-18.31.
+
+### S-18.14 A token Hugging Face refuses during a download
+
+**Status:** built, tested with the fake server only
+**What it does.** S-17.6 applies to each load's file list and file downloads (the Xet check included) and to each download from the download routes, which, once Hugging Face has refused the token, never sends it again for the rest of that download and logs the line S-17.6 gives once. What a load or download then shows is S-17.7: a load's notice ends its `memory_warning`, the field S-12.37 names; a download's row shows nothing more. Downloads started by a request do their checks without this retry (S-18.32).
+**Inputs.** Hugging Face's refusals.
+**Outputs.** As S-17.6 and S-17.7.
+**Errors.** As S-17.7.
+**Related.** S-12.37, S-17.6, S-17.7, S-18.32.
+
+### S-18.15 Starting a download: `POST /admin/downloads`
+
+**Status:** built and tested with a real model
+**What it does.** Starts a download of one version as a job that runs by itself, not tied to a load. In order: the `X-Runvil-HF-Token` header is checked (S-18.13); the body is read; `source` is checked; a load of the same repo in progress is refused (S-18.21); `target_dir` is checked (S-18.22); when a job for the same `source` (letter case ignored) is running, that job is answered and nothing new starts (`mmproj` and `target_dir` ignored). Otherwise a job is created and runs: the file list is read (S-17.3), the files picked (S-17.16, with the projector and helpers of S-18.19), the free space checked (S-18.20), any download mark of the version removed (S-18.29), then the missing files fetched (S-18.3 to S-18.12), with the token of S-18.13. Reachable from this computer only (S-3.4), with the key or the sign-in cookie (S-3.6).
+**Inputs.** A JSON object: `source` (required, `org/repo:QUANT`, S-18.2's shape); `mmproj` (`true`, `false` or null; S-18.19); `target_dir` (text, S-18.22). The header `X-Runvil-HF-Token`.
+**Outputs.** 202 with the new job (S-18.16), or 200 with the running job of the same `source`.
+**Errors.** Body not JSON or not an object, `source` missing or not text: 400 `malformed_request`. A bad `source`: 400 `malformed_request` with S-18.2's message. S-18.21's 409; S-18.22's 400s. A bad token header: S-17.5's 400. A keyless request: 401 (S-3.2); another computer: 403 (S-3.4). Failures while the job runs do not fail this request: the job ends `failed` with the reasons in `error` (Hugging Face's refusals, S-17.3; checksum, S-18.5; free space, S-18.20; folder errors, S-18.22).
+**Related.** S-3.2, S-3.4, S-3.6, S-17.3, S-17.5, S-17.16, S-18.2 to S-18.13, S-18.16, S-18.19 to S-18.22, S-18.29.
+
+### S-18.16 The download list: `GET /admin/downloads`
+
+**Status:** built, tested with the fake server only
+**What it does.** Lists every running job and the 50 newest finished ones (older finished jobs are forgotten when a new one starts), in the order they were created, then one row for each model whose load is fetching files right now (its state is `downloading` and bytes are still to come). Jobs are numbered from 1 in each run and kept only while the Gateway runs; after a restart the list is empty (S-18.29 for what survives on disk). Reachable as S-18.15.
+**Inputs.** None.
+**Outputs.** 200 `{"downloads": [<row>, ...]}`, each row:
+
+| Field | Meaning |
+|---|---|
+| `id` | The job's number; `null` for a load's row |
+| `source` | `org/repo:QUANT` (for a load's row, the model's `source`) |
+| `status` | `running`, `done`, `failed` or `cancelled` (a load's row: `running`) |
+| `error` | The failure's reasons, or `null` |
+| `bytes_done` | Bytes on the computer so far, those already there included |
+| `bytes_total` | All the job's bytes, set once the file list is read |
+| `fraction` | `bytes_done ÷ bytes_total`, at most 1.0; `null` while `bytes_total` is 0 |
+| `bytes_per_second` | While running, `bytes_done` ÷ seconds since the job started (a load's row: since its load began fetching), rounded; else 0 |
+| `eta_seconds` | `(bytes_total − bytes_done) ÷ bytes_per_second`, rounded, when the speed is above 0 and bytes remain; else `null` |
+| `model` | When done, the model it became (S-18.18); a load's row, the model's name; else `null` |
+| `started_by` | `download` for a job, `load` for a load's row |
+
+A load's row cannot be cancelled here (its `id` is `null`); unloading the model cancels it (S-10.9). For a request with the key, a `model` that is a location is given as its location code and paths in `error` are replaced (S-3.9, S-3.10).
+**Errors.** A keyless request: 401 (S-3.2); another computer: 403 (S-3.4).
+**Related.** S-3.2, S-3.4, S-3.9, S-3.10, S-10.9, S-18.15, S-18.18, S-18.29.
+
+### S-18.17 Cancelling a download: `DELETE /admin/downloads/{id}`
+
+**Status:** built, tested with the fake server only
+**What it does.** Cancels a running job at once: its unfinished files stay (an HTTP `.part` resumes next time, S-18.4), its mark is written (S-18.29), no model is added, and it ends `cancelled`. A job that has already ended is left as it is and the answer is the same. Reachable as S-18.15.
+**Inputs.** The job's number in the path.
+**Outputs.** 200 `{"cancelled": true, "id": <n>}`.
+**Errors.** No such job: 404, type `invalid_request_error`, code `download_not_found`, `no download <id>`. A keyless request: 401 (S-3.2); another computer: 403 (S-3.4).
+**Related.** S-3.2, S-3.4, S-18.4, S-18.15, S-18.29.
+
+### S-18.18 What a finished download becomes
+
+**Status:** built, tested with the fake server only
+**What it does.** A job that fetched every file ends `done`, its record written (S-18.6) and its mark removed (S-18.29). A version downloaded into the models folder is then a model found on disk (S-19), named `org/repo:QUANT` (S-9.8), with the projector its record lists, and loads with the context S-11.4 gives models found on disk; nothing is written to `gateway.toml` (S-2.7). The job's `model` is that name, or the name of the `[[local_model]]` entry whose `source` is exactly the job's `source`, when there is one. A version downloaded into a chosen folder: S-18.24.
+**Inputs.** The finished job.
+**Outputs.** The model, listed in `GET /admin/library` (S-9.7) and loadable.
+**Errors.** None of its own.
+**Related.** S-2.7, S-9.7, S-9.8, S-11.4, S-18.6, S-18.24, S-18.29, S-19.
+
+### S-18.19 The projector and helper files a download brings
+
+**Status:** built, tested with the fake server only
+**What it does.** A download from the download routes brings, beside the version's files:
+- **the projector:** with `mmproj` left out or null, the repo's projector whenever it has one, chosen as S-17.16 says; with `true`, the same, and a repo without one fails the job; with `false`, none;
+- **helper files:** the MTP head and DFlash helper of S-15.28, recorded as S-15.27 says.
+The projector and helpers count in the job's sizes and in the free-space check (S-18.20). A download started by a request brings the projector when the repo has one, and the same helpers (S-18.33).
+**Inputs.** `mmproj`; the file list.
+**Outputs.** The projector and helpers on the computer and in the record.
+**Errors.** `mmproj: true` and no projector: the job fails, `mmproj is true but the repo has no mmproj file`. A helper that cannot be fetched is left out with a log warning (S-15.27).
+**Related.** S-15.27, S-15.28, S-17.16, S-18.6, S-18.20, S-18.33.
+
+### S-18.20 Free space before a download
+
+**Status:** built, tested with the fake server only
+**What it does.** Before a job from the download routes fetches anything, once the file list is read, the bytes still to fetch are worked out: for each file of the version, its projector (when brought) and its helper files without a counted copy (S-17.18), its size less the length of its `.part` file (which will resume). When the free space on the drive of the folder the files go to (the models folder or the chosen folder, at itself or its nearest existing parent) is less than that, the job ends `failed` before anything is fetched or written. When the file list, the version or the free space cannot be read, the download goes on, so an estimate never blocks a real download. The job's `bytes_total` and `bytes_done` are set at this step. Downloads started by a request make their own check (S-18.32); loads make none (S-18.39).
+**Inputs.** The file list; the copies; the free space.
+**Outputs.** The job going on, or failed.
+**Errors.** `Not enough disk space to download <org/repo>: need about <N> GB free in <folder>, but only <M> GB is available. Free up space and try again.` (GB of 10⁹ bytes, one decimal; `<folder>` the absolute folder, replaced for key holders, S-3.10).
+**Related.** S-3.10, S-17.18, S-18.15, S-18.32, S-18.39.
+
+### S-18.21 A download and a load of the same repo
+
+**Status:** built, tested with the fake server only
+**What it does.**
+- **A download while a load runs:** `POST /admin/downloads` for a repo (any version) one of whose models is loading (fetching files or starting its model server) is refused, after `source` is checked and before a running job is joined.
+- **A load while a download runs:** a load of `org/repo:QUANT` while a job is writing that same version, or another version of the repo when this version is not complete on the computer, fails before fetching anything. A version complete on the computer loads while another version of its repo downloads.
+**Inputs.** Running loads and jobs.
+**Outputs.** The refusals.
+**Errors.** The download: 409, type `invalid_request_error`, code `model_load_in_progress`, `A model load for '<org/repo>' is in progress and may be downloading it. Wait for the load to finish (or cancel it), then start the download.` The load: 502 `model_load_failed`, `model "<name>": '<org/repo>' is currently being downloaded by the download manager` (S-10.28).
+**Related.** S-10.28, S-18.2, S-18.15, S-18.16.
+
+### S-18.22 Choosing a folder for a download: `target_dir`
+
+**Status:** built, tested with the fake server only
+**What it does.** A download from `POST /admin/downloads` may go into a folder the owner names instead of the models folder. `target_dir` not sent, null or only spaces means the models folder. Otherwise, after `source` and S-18.21's check, and before anything is created, written or fetched, the folder is checked in this order:
+1. At most 4,096 characters as sent.
+2. Surrounding spaces are removed. A path naming another computer or a device (S-2.18) is refused, judged from the text as sent, after a leading `~` is read as the home folder, and after `.` and `..` are worked out. A path inside another app's private folder (S-2.19) is refused, judged from the text and again where it leads once resolved in step 4. A folder that is, or is inside, one of the program's own folders `<home>/.runvil/run`, `<home>/.runvil/logs`, `<home>/.runvil/runtime` or `<cache_dir>/llama.cpp` (S-2.16), as written or as it resolves, is refused.
+3. It must be absolute; `.` and `..` are worked out from the text; a drive root or `/` is refused.
+4. It is taken as the disk names it (links followed as far as it exists; its parent's real name when only the parent exists). Inside a system folder, or with a part named as a credential or configuration folder (S-2.19): refused.
+5. The folder, or the repo's folder in it, inside the Hugging Face cache (S-2.17), or inside that cache's home when the cache's own folder is named `hub`: refused.
+6. Its parent must exist.
+7. The folder is created when missing (only it, not its parents), and an empty test file `.runvil-write-test-<process id>-<time>` is written in it and removed at once.
+8. The models folder itself (the same path, letter case ignored on Windows) means an ordinary download into the models folder. A folder inside the models folder is accepted (S-18.24).
+Callers: those of `POST /admin/downloads` (the key or the sign-in cookie, S-18.15). What the download then does there: S-18.23 to S-18.25.
+**Inputs.** `target_dir`.
+**Outputs.** The folder, checked and created.
+**Errors.** Each a 400, type `invalid_request_error`, code `invalid_folder`, with nothing created, written or fetched. Step 1: `` `target_dir` must be at most 4096 characters``. Step 2: `A network or device path can't be a download folder: only folders on this computer's drives may be named (Windows would contact the computer it names).`; `target_dir (<path>) is inside another app's private folder, which the Gateway never reads or writes.`; `The download folder can't be inside the Gateway's own <run, logs, runtime or llama.cpp> folder (<folder>).` Step 3: `The download folder must be an absolute path.`; `The download folder is invalid.`; `Choose a folder inside the filesystem or drive root.` Step 4: `System folders cannot be used for model downloads.`; `Credential or config folders cannot be used for model downloads.` Step 5: `The Hugging Face cache can't be a download folder: the Gateway never writes there.` Step 6: `The parent folder does not exist.` Step 7: `The Gateway does not have permission to write to this folder.`, or `The Gateway cannot use this folder: <the system's reason>`.
+**Related.** S-2.16 to S-2.19, S-18.15, S-18.21, S-18.23 to S-18.25.
+
+### S-18.23 Downloading into a chosen folder
+
+**Status:** built, tested with the fake server only
+**What it does.** A download into a chosen folder works as any download (S-18.3 to S-18.20), with that folder in place of the models folder: its files, unfinished files, record and mark are written there, laid out as S-18.25 says, and the projector and helper files are included. Only copies already complete in that folder are reused: the models folder and the Hugging Face cache are not looked at. The free-space check reads that folder's drive and names it. A running download of the same `source` is joined, whatever folder each names (S-18.15). A failure, a cancel or a refusal for space leaves the files there; a later download into the same folder resumes them. What the finished download becomes: S-18.24.
+**Inputs.** The checked folder (S-18.22).
+**Outputs.** The version's files in that folder.
+**Errors.** As any download (S-18.15).
+**Related.** S-18.3 to S-18.20, S-18.22, S-18.24, S-18.25.
+
+### S-18.24 Chosen folders are remembered, and their models listed
+
+**Status:** planned, not yet built
+**What it does.** The owner's decision (item 10, DECISIONS.md): a download folder is accepted, even inside the program's own models folder, and remembered, so the models downloaded there are always listed.
+- Each folder a download is started into is remembered in `<home>/.runvil/download-folders.toml`, a list `folders` (each folder once, letter case ignored on Windows; at most 64, the one used longest ago dropped when full). This is the Gateway's own record, not a setting: `gateway.toml` and `[local] scan_dirs` are not changed, so no staged edit is needed (S-2.7).
+- The models downloaded into a remembered folder are listed (S-9.7, S-19) whether or not the folder is also a scan folder, each by the full path of its first file (a location, S-9.8), with the projector its record lists; the same files are never listed twice. A folder inside the models folder is listed this way too, although the models folder's own listing does not look that deep.
+- The job's `model`, when done, is the name of the model found there (a location code for key holders, S-3.9); when none is found, `null`, and the log says so.
+- The version list (S-17.32), progress from the disk (S-18.26), the transport route (S-18.28) and updates (S-18.30) look at remembered folders as well as the models folder and the Hugging Face cache.
+- A remembered folder that is gone, or that a check of S-18.22 now refuses, is skipped without being read. When a folder leaves the list, and whether Remove from disk deletes in it, are section 19's.
+**Inputs.** The folders downloads went into.
+**Outputs.** The remembered list; the models listed.
+**Errors.** A failure to write the list is logged; the download goes on.
+**Related.** S-2.7, S-3.9, S-9.7, S-9.8, S-17.32, S-18.22, S-18.23, S-18.26, S-18.28, S-18.30, S-19.
+
+### S-18.25 Each version in its own subfolder in a chosen folder
+
+**Status:** planned, not yet built
+**What it does.** The owner's decision (item 13, DECISIONS.md): in a chosen download folder, each version of a repo is kept in its own subfolder, one for each published revision of the repo (Hugging Face's commit), under the repo's folder. So an update (S-18.30) puts the new version beside the old one and replaces nothing: no file in a chosen folder is ever replaced or deleted by a download. Files that did not change between the two revisions are not fetched again. Both versions stay on the computer and listed (S-18.24) until the owner removes the older one (section 19). A version's unfinished files, record and mark sit in its own subfolder.
+**Inputs.** A download into a chosen folder.
+**Outputs.** The new version beside the old one.
+**Errors.** As any download.
+**Related.** S-17.21, S-18.23, S-18.24, S-18.30, S-19.
+
+### S-18.26 Progress read from the disk: `GET /admin/download-progress`
+
+**Status:** built and tested with a real model
+**What it does.** A version's download progress from what is on the computer, whoever downloaded it. The files of the version come from the first of these that works:
+1. The file list from the download source in effect (every page; S-17.3), kept 60 seconds per Hugging Face address, repo and token (a failure to read it is kept too): the version's own files (S-17.16), the projector a download brings when the repo has one, and the helper files of S-15.28. The expected total is their sizes added up (`expected_bytes` is not used). A projector counts as done when any projector of the repo is on the computer (S-17.19).
+2. The version's download record (S-18.6): its files; the expected total is the larger of their sizes added up and `expected_bytes`.
+3. The files on the computer by name: the version's own GGUF files and their unfinished files, plus, when any of those is there, every projector and helper file of the repo on the computer. The expected total is `expected_bytes`; completed bytes are capped at it when it is above 0; `complete` is false.
+Completed bytes are the sizes of the files with a counted copy (S-17.18); bytes in progress the lengths of the `.part` and `.xet.part` files of the files not yet complete; downloaded bytes the two added up. `complete` is true when every file is complete (by 1 or 2), a projector is on the computer for a repo that has one, and the version has no download mark (S-18.29).
+**Inputs.** Query: `repo` (required, surrounding spaces removed); `version` (optional, likewise; left out or empty: the whole repo, S-18.27); `expected_bytes` (optional whole number, default 0; below 0 counts as 0). The header `X-Runvil-HF-Token` (the token of S-17.5; a refused token: S-17.6).
+**Outputs.** 200 `{"downloaded_bytes", "completed_bytes", "complete", "expected_bytes", "fraction", "folder"}`, plus `location_code` for key holders and `version_present` when a version is asked:
+- with an expected total of 0: the bytes as read, `complete` false, `expected_bytes` 0, `fraction` 0.0; else with nothing downloaded: zeros, `expected_bytes` the total, `fraction` 0.0; else `fraction` 1.0 when `complete`, otherwise downloaded ÷ expected, at most 0.99, rounded to 3 decimals;
+- `folder`: the repo's folder in the models folder when it exists, else the repo's folder in the Hugging Face cache when it exists, as an absolute path for the sign-in cookie; for a request with the key, `""`, with the folder's `location_code` (S-3.9, S-3.11); `null` (and no code) when neither exists;
+- `version_present`: whether any of the version's own files is complete or has an unfinished file.
+**Errors.** No `repo`: 400 `malformed_request`, `` `repo` is required``. `expected_bytes` not a whole number: 400 `malformed_request`, `` `expected_bytes` must be a whole number``. A bad token header: S-17.5's 400. A repo name that is not valid (S-17.17's rule) or a version name that is not valid (S-17.16): 200 with the empty reading `{"downloaded_bytes": 0, "completed_bytes": 0, "complete": false, "expected_bytes": <expected_bytes>, "fraction": 0.0, "folder": null}`. Access: this computer only (S-3.4), with the key or the sign-in cookie (S-3.6).
+**Related.** S-3.4, S-3.6, S-3.9, S-3.11, S-15.28, S-17.3, S-17.5, S-17.6, S-17.16 to S-17.19, S-18.6, S-18.27, S-18.29.
+
+### S-18.27 Progress of a whole repo
+
+**Status:** built, tested with the fake server only
+**What it does.** `GET /admin/download-progress` without `version` reads every GGUF file of the repo: completed bytes are the sizes of the repo's GGUF files on the computer (the models folder and the Hugging Face cache, one copy per path); bytes in progress the lengths of the unfinished files in the repo's folder whose finished file is not there; the expected total is `expected_bytes`; `complete` is false; there is no `version_present`. Progress of a full (non-GGUF) download: S-18.43.
+**Inputs.** As S-18.26, without `version`.
+**Outputs.** As S-18.26.
+**Errors.** As S-18.26.
+**Related.** S-18.26, S-18.43.
+
+### S-18.28 How an unfinished download would continue: `GET /admin/download-transport?repo=`
+
+**Status:** built and tested with a real model
+**What it does.** For one repo, says whether a version (or, without `version`, any file of the repo) has an unfinished download, which way it was being fetched, and whether it would pick up where it stopped. Read from the disk only; nothing is asked of Hugging Face. Without `repo`, the route gives the general answer of S-17.33.
+**Inputs.** Query: `repo` (surrounding spaces removed); `version` (optional, likewise; empty means the whole repo). The header `X-Runvil-HF-Token` is checked as S-17.5 says but not used.
+**Outputs.** 200 `{"unfinished", "transport", "resumable"}`: `unfinished` true when the version has a download mark (S-18.29) or a `.part` or `.xet.part` file of one of its own files (of any file, for the whole repo) is in the repo's folder; `transport` the mark's transport when there is one, else `http` when one of those files is a `.part` file, else `xet` when one is a `.xet.part` file, else `null`; `resumable` true only when `transport` is `http` and such a `.part` file is there (only a plain download picks up where it stopped, S-18.4).
+**Errors.** A repo or version name that is not valid: 200 `{"unfinished": false, "transport": null, "resumable": false}`. A bad token header: S-17.5's 400. Access: this computer only (S-3.4), with the key or the sign-in cookie (S-3.6).
+**Related.** S-3.4, S-3.6, S-17.5, S-17.20, S-17.33, S-18.4, S-18.29.
+
+### S-18.29 The download mark: unfinished downloads across a restart
+
+**Status:** built, tested with the fake server only
+**What it does.** The download list lives only while the Gateway runs (S-18.16). What survives a restart is on disk: the unfinished files, and a mark beside the version's files, so the version still reads as unfinished and starting it again picks up where it stopped.
+- **The file:** `.runvil-<QUANT>.cancelled` in the repo's folder (in the chosen folder for a download into one), JSON `{"format": 1, "repo", "quant", "transport", "cancelled_at"}` (`cancelled_at` in seconds since 1970), written through a temporary file and a rename; a failure to write it is only logged.
+- **When:** any mark of the version is removed when a job starts, once its free-space check has passed (S-18.20); nothing is written then. The mark is written when a job ends cancelled: by `DELETE /admin/downloads/{id}` (S-18.17) or the command queue (S-18.36), or because the Gateway is stopping, when every running job is cancelled and given up to 5 seconds to write it (S-1.25). A job that finishes or fails removes it, as does any load or download that makes every file of the version present (S-18.6). A load's own download writes no mark: its `.part` files resume at the next load (S-18.4). After a crash nothing is marked; the `.part` files still make the version read as unfinished (S-17.19).
+- **Its transport:** `http` when a `.part` file of the version's own files is in the folder, else `xet` when a `.xet.part` one is, else the transport the rules of S-18.9 would pick now.
+- **What it changes** (looked for in the models folder, the version's name in any letter case; a mark that cannot be read still counts, with no transport): the version list (S-17.19, S-17.20), the transport route (S-18.28) and the progress route (`complete` false, so `fraction` at most 0.99; S-18.26).
+- **Picking up:** starting the download again (or a load) resumes a plain `.part` file and starts a Xet file over (S-18.4, S-18.10); the mark goes when it finishes.
+**Inputs.** Cancels and stops; finished downloads.
+**Outputs.** The mark; the version read as unfinished.
+**Errors.** None reported.
+**Related.** S-1.25, S-17.19, S-17.20, S-18.4, S-18.6, S-18.9, S-18.10, S-18.16, S-18.17, S-18.20, S-18.26, S-18.28, S-18.36.
+
+### S-18.30 Updates fetch only the files that changed
+
+**Status:** built, tested with the fake server only
+**What it does.** When Hugging Face publishes a version again, the version list marks it `has_update` (S-17.21). Updating is downloading the version again (`POST /admin/downloads` with the same `source`) or loading it (a load reads the file list each time, S-18.2). Files with a counted copy (S-17.18: a copy known to be another version does not count) are reused; the others are fetched (S-18.3 to S-18.5) and renamed over the older file, only ever in the program's models folder; the record is rewritten with the new checksums (S-18.6). An outdated copy in the Hugging Face cache is passed over: the new file goes into the models folder and the cache is never written. If the model is running from the older file and the system refuses the replacement, the download fails with S-18.1's `saving <path>` error and the older file stays. In a chosen folder nothing is replaced: S-18.25.
+**Inputs.** The file list; the copies.
+**Outputs.** The changed files fetched; the record rewritten.
+**Errors.** As any download.
+**Related.** S-17.18, S-17.21, S-18.1 to S-18.6, S-18.25.
+
+### S-18.31 Downloading the model a request names
+
+**Status:** built and tested with a real model
+**What it does.** A request may start the download of a model that is not on the computer, so a program can name any GGUF repo. It applies to `POST /v1/chat/completions`, `/v1/completions`, `/v1/embeddings`, `/v1/messages`, `/v1/messages/count_tokens` and `/v1/responses` when all of these hold: the request's `model` (after an alias, S-9.12) matches no model by S-9.10 (a known repo without the named quant counts as no match), so its answer would be 404 `model_not_found` (S-9.15); the request has the key or the sign-in cookie (never a keyless one, S-3.2); `[downloads] on_request` and `[local] load_on_request` (S-2.23, S-2.24) are both `true` (both are `false` by default); and the request has passed its own checks (S-5.1, and the old-style completions' own), so a broken request never starts a download. `/tokenize`, `/detokenize` and the load routes never download.
+**Names that can be downloaded** (otherwise the usual answer, and Hugging Face is not asked): the name is split at its last `:` (surrounding spaces removed from it and its parts); a part after it holding `/` or `\` counts as a quant only when the part before is a valid repo, otherwise the whole name is the repo. The repo is `owner/name`, each part 1 to 96 characters of letters, digits, `.`, `_` and `-`, starting and ending with a letter, digit or `_`, with no `--` or `..`, not ending `.git`. A quant, when given, is at most 512 printable characters, with no empty, `.` or `..` part between `/`. A quant that looks like one (S-9.14) names a version; anything else (`latest`, for example) means the preferred version.
+Then S-18.32's checks run and S-18.33's download starts.
+**Inputs.** The request's `model`; its credentials; the two settings.
+**Outputs.** As S-18.32 and S-18.33.
+**Errors.** As S-18.32 and S-18.33.
+**Related.** S-2.23, S-2.24, S-3.2, S-5.1, S-9.10, S-9.12, S-9.14, S-9.15, S-18.32, S-18.33.
+
+### S-18.32 The checks before a download a request names
+
+**Status:** built, tested with the fake server only
+**What it does.** These checks use only the request's own `X-Runvil-HF-Token` (S-18.13) and send each read once (no S-17.6 retry). With ModelScope as the source (S-17.1), check 1's model page and check 2 are skipped, and "not on ModelScope" counts as 404.
+- **Remembered misses:** a repo Hugging Face says is not there, or that has no GGUF weights, is remembered for 10 minutes, per repo (lower case), token (the first 16 hexadecimal digits of its SHA-256, or none) and Hugging Face address; at most 256 are kept (all forgotten when full). While remembered, a name without a quant that looks like one gets the usual answer at once.
+- **One such download at a time** (kept while the Gateway runs), before anything is asked: the same repo (letter case ignored) as the download in hand: still being checked: 503 `Downloading '<repo>'. Retry shortly. Track it on the Settings page.`; its job running: the same with `'<repo>:<quant>' (<p>% done)` (bytes on the computer ÷ all bytes, rounded; no percentage while the total is not known); its job failed: 502 `model_download_failed`, `Downloading '<the name as requested>' failed: <the job's error>`, said once, after which the next request starts again; done: `(100% done)`; cancelled: no percentage. Another repo: its file list is read (within 8 seconds); when it cannot be read or has no GGUF weights, the usual answer; otherwise 503 `Already downloading '<label>'. Retry '<the name as requested>' once it finishes.` (`<label>`: `<repo>:<quant>`, or `<repo>` while it is still being checked). A failed download stops holding this place against other repos 90 seconds after it failed. None: this repo takes the place and the checks below run; any answer other than "downloading" gives it up.
+- **The checks, in order:**
+  1. `GET <[hf] base_url>/api/models/<repo>` (8 seconds), then the file list (S-17.3; all its pages within 8 seconds). When the model page's `id` is the repo in another letter case, that spelling is used from then on. A refusal is read as S-17.17 reads one (not found → 404, gated → 403, other 4xx as sent); 401 → the 401 below; 403 → check 2's 403; 404 → remembered, then the usual answer, or, with a quant that looks like one, the 404 below; no answer in time, a 5xx or anything else → 503 `model_lookup_failed`.
+  2. When the model page's `gated` is not `false` or missing and `GET <[hf] base_url>/api/models/<repo>/auth-check` (8 seconds) answers 401 or 403: 403. Any other answer leaves it to the download itself.
+  3. **Versions** (S-17.16). None: remembered, then the usual answer, or, with a quant that looks like one, the 400 `not_gguf`.
+  4. **Code that runs on load:** each of `config.json`, `tokenizer_config.json`, `preprocessor_config.json`, `processor_config.json` and `video_preprocessor_config.json` the repo lists is read (`resolve/main`; at most 4 MiB each, a file declared bigger refused without reading, reading stopped once past 4 MiB; 20 seconds for all). A non-empty `auto_map` object or list at any depth up to 12 (the [Transformers documentation](https://huggingface.co/docs/transformers/custom_models) describes `auto_map` as how a repo names its own code), or a non-empty `model_file` at the top: 403. A file that cannot be read or parsed, or the time running out: the same 403, saying it could not be checked. The list of files and `model_file`: **Flag: only source is Studio**.
+  5. **The version:** a quant matching a version's label (letter case ignored) is that version; a quant that looks like one and matches none: the 404 below; no quant, or a tag like `latest`: the preferred version (S-9.14).
+  6. **Pictures or recordings** in the request (as section 14 finds them) and the repo has no projector: 400.
+  7. **Disk:** the bytes of the version's files, its projector (when the repo has one) and its helper files (S-15.28; an MTP head is counted even when the model turns out to carry its own) that have no counted copy (S-17.18), plus 5 GiB, against the free space on the models folder's drive (at its nearest existing folder); when that cannot be read, the download goes ahead. The 5 GiB: **Flag: only source is Studio**.
+  8. A job for `<repo>:<quant>` already running (letter case ignored), or a model of that name: 503.
+**Inputs.** The request; Hugging Face's answers.
+**Outputs.** A refusal, or S-18.33's download.
+**Errors.** In the error envelope (C-11.1), on the Anthropic routes in Anthropic's shape (S-4.8); the 503s carry `Retry-After: 30`:
+- 401, type `authentication_error`, code `model_access_denied`: `Hugging Face rejected the token sent for '<repo>'. Replace the X-Runvil-HF-Token header with a valid token; retrying will not help.`
+- 403, type `authentication_error`, code `model_access_denied`: `'<repo>' is gated on Hugging Face. Accept its licence, then retry with your own token in the X-Runvil-HF-Token header: automatic download never uses this server's Hugging Face identity.`
+- 404, type `invalid_request_error`, code `model_not_found`: `'<repo>' was not found on Hugging Face, or is not accessible. If it is private, send a token in the X-Runvil-HF-Token header.`; or `'<repo>' has no quant '<quant>'. Available quants: <the labels sorted, the first 8 joined by ", ", then " and <n> more" when there are more>.`
+- 400, type `invalid_request_error`, code `not_gguf`: `'<repo>' has no GGUF weights. Automatic download serves GGUF only.`; code `malformed_request`: `'<repo>:<quant>' ships no mmproj companion, so it cannot answer the image or audio input in this request. It was not downloaded.`
+- 403, type `authentication_error`, code `custom_code_refused`: `'<repo>' ships custom code that runs on load. Automatic download refuses such repos; download it from the Settings page instead.`, or `'<repo>' could not be checked for custom code. Automatic download refuses such repos; download it from the Settings page instead.`
+- 507, type `server_error`, code `insufficient_disk_space`: `'<repo>:<quant>' needs <x> GB plus 5.4 GB headroom, but only <y> GB is free.` (GB of 10⁹ bytes, one decimal).
+- 503, type `server_error`, code `model_provisioning`: the "downloading" answers above, and check 8's `'<repo>' is already being downloaded or loaded. Retry shortly.`
+- 503, type `server_error`, code `model_lookup_failed`: `Could not reach Hugging Face to look up '<repo>'. Retry shortly.`
+- 502, type `server_error`, code `model_download_failed`: as above.
+**Related.** C-11.1, S-4.8, S-9.14, S-15.28, S-17.1, S-17.3, S-17.6, S-17.16 to S-17.18, S-18.13, S-18.31, S-18.33.
+
+### S-18.33 The download a request starts, and its answer
+
+**Status:** built and tested with a real model
+**What it does.** When the checks pass, a job like one from `POST /admin/downloads` starts (S-18.15): `source` `<repo>:<quant>`, the projector when the repo has one, the helper files of S-15.28, the request's own token only (S-18.13), into the models folder (never the Hugging Face cache); it is listed in `GET /admin/downloads` and can be cancelled there. The request is answered at once: 503, type `server_error`, code `model_provisioning`, `Retry-After: 30`, `Downloading '<repo>:<quant>' (<the size of its files, projector and helpers> GB). Retry shortly. Track it on the Settings page.` Once the job is done, the model is found on disk as `<repo>:<quant>` (S-18.18), so a later request naming it (exactly, or by the forgiving names of S-9.13) loads it (S-10.2) and is answered. The place of S-18.32 is checked every 2 seconds and given up when the job is done or cancelled; a failure is kept, with its error, for the next request naming the repo; after 24 hours it is checked every minute instead. Such a request is never turned into an early stream: a streamed request gets the same status, body and `Retry-After` as a plain one (S-8.2). The request monitor records it (S-21).
+**Inputs.** The checked request.
+**Outputs.** The job; the 503 answer.
+**Errors.** As S-18.32.
+**Related.** S-8.2, S-9.13, S-10.2, S-15.28, S-18.13, S-18.15, S-18.18, S-18.32, S-21.
+
+### S-18.34 A model that is still downloading: `model_provisioning`
+
+**Status:** planned, not yet built
+**What it does.** A request naming a local model that is `downloading` in a load it does not wait for (S-10.3: a load the start-up profile started, or, with `[local] load_on_request` off, a load route's) is answered at once, as the contract asks for a configured model still being downloaded (C-2.3, C-11.3), before any stream starts and without loading anything: 503 `model_provisioning`, naming the model and its progress, with `Retry-After`, so a program knows to try again (the Harness client reads 503 as "overloaded", C-4.4). `/admin/status` lists the model in `loading_models` meanwhile (S-10.24).
+**Inputs.** The request's model; its state.
+**Outputs.** The refusal.
+**Errors.** 503, type `server_error`, code `model_provisioning`, `Retry-After: 5`, `model is downloading: <name>`, followed by ` (<p>% done)` while its total is known (`<p>` the whole percent, rounded down).
+**Related.** C-2.3, C-4.4, C-11.3, S-1.2, S-10.3, S-10.24, S-10.28.
+
+### S-18.35 Downloads in the progress stream
+
+**Status:** planned, not yet built
+**What it does.** Downloads feed the contract's progress summary (`{busy, text}`, C-7.4), shown by `GET /admin/status` (`progress`), `GET /admin/progress`, Workshop's status bar and the tray's status line (C-3.9). While a download runs, the summary is busy with the text `Downloading <name>`, or `Downloading <name> <p>%` while its total is known and its fraction below 1, `<p>` the whole percent rounded down; the text changes when `<p>` does. `<name>` is the job's `source` (`org/repo:QUANT`) for a job from the download routes or a request, the model's public name (S-9.9) for a load's download, and the file's name for a pinned link (S-18.37). Several things at once follow S-10.23's rule (the one that started last; idle when the last ends). The text never holds a path, a folder or a key.
+**Inputs.** Running downloads and their fractions.
+**Outputs.** Progress events (C-7.4).
+**Errors.** None.
+**Related.** C-3.9, C-7.2, C-7.4, S-9.9, S-10.23, S-18.37.
+
+### S-18.36 The command queue: `POST /admin/queue/cancel` and `POST /admin/queue/cancel-pending`
+
+**Status:** planned, not yet built
+**What it does.** The contract's command queue (C-7.2, C-8.5) holds the jobs from the download routes and from requests (S-18.15, S-18.33) and a running apply (S-2.9); loads are not in it (they show in `loading_models`, S-10.24), and replies are stopped only by S-8.19. Jobs run side by side. `queue` in `GET /admin/status` (S-10.24) is `{"active": <the running command that started last, or null>, "pending": [<every other running or waiting command, oldest first>]}`, with `{"name", "started_at"}` for `active` and `{"name", "queued_at"}` for the others, times in seconds since 1970 (`queued_at` the time it was queued or started) and `name` the progress text's name (S-18.35; `applying settings` for an apply). So the command `active` names is the one whose text the progress stream shows.
+- `POST /admin/queue/cancel` cancels the `active` command, as `DELETE /admin/downloads/{id}` (S-18.17) or a cancelled apply (S-2.9) would.
+- `POST /admin/queue/cancel-pending` with `{"index": <n>}` cancels `pending[n]` (counting from 0).
+Both are reachable from any admitted peer with the key or the sign-in cookie (C-8.5, S-3.6), as in the existing Gateway.
+**Inputs.** `POST /admin/queue/cancel`: no body. `POST /admin/queue/cancel-pending`: `{"index": <whole number>}`.
+**Outputs.** 200 `{"cancelled": <true when a command was cancelled>}`; `false` when there was none at that place.
+**Errors.** `cancel-pending` with a body that is not JSON or has no whole-number `index`: 400 `malformed_request`. A keyless request: 401 (S-3.2).
+**Related.** C-7.2, C-8.5, S-2.9, S-3.2, S-3.6, S-8.19, S-10.24, S-18.15, S-18.17, S-18.33, S-18.35.
+
+### S-18.37 Files named by an `https` link with a `sha256` pin
+
+**Status:** planned, not yet built
+**What it does.** As the existing Gateway's format allows (C-12.3), a `[[local_model]]` `source`, a `[local_model.multimodal_projector] source` (S-14.34) and a `[local_model.speculative] source` (S-15.30) may be an `https://` link, each with a `sha256` key in the same table holding the file's SHA-256 (64 hexadecimal digits, any letter case). On the model's first load the file is downloaded into the models folder, one place per link (two links whose files share a name never collide), with the resume, retries, speed limit, progress and cancel of plain downloads (S-18.3, S-18.4, S-18.12; an unfinished file begun from another link is never resumed), and checked against its pin before it is used (S-18.5). A copy already downloaded is used as long as it matches its pin; one that no longer does is fetched again. No Hugging Face token is sent unless the link is the Hugging Face address (S-17.4). Such files are never fetched through Xet. A `sha256` given with a `source` that is a path is checked before each load.
+**Inputs.** `source` and `sha256` in those tables.
+**Outputs.** The pinned file on the computer.
+**Errors.** Problems of S-2.4, prefixed `local_model "<name>": `: a plain `http://` link, even with a pin: `<link> is plain http; only https links with a sha256 pin may be downloaded`; an `https` link without a pin: `an https source needs a sha256 pin`; a pin that is not 64 hexadecimal digits: `sha256 must be 64 hexadecimal digits`; a pin on an `org/repo:QUANT` source: `sha256 pins a link or a file; an org/repo:QUANT source is checked against Hugging Face's own checksums`. At load: a download that fails or does not match its pin, or a path that does not match: 502 `model_load_failed` (S-10.28) with S-18.4's or S-18.5's reason (`<path> does not match its sha256 pin` for a path).
+**Related.** C-12.3, S-2.4, S-10.28, S-14.34, S-15.30, S-17.4, S-18.3 to S-18.5, S-18.12.
+
+### S-18.38 Unfinished downloads listed after a restart
+
+**Status:** planned, not yet built
+**What it does.** After a restart, `GET /admin/downloads` also lists one row for each version with a download mark (S-18.29) in the models folder or a remembered download folder (S-18.24), with `status` `unfinished`, `id` `null`, its bytes on the computer and its transport, so the owner sees what was left half done and can start it again (`POST /admin/downloads` with the same `source`, which picks up where it stopped). The row goes when the version is downloaded again or its files are removed.
+**Inputs.** The marks on disk.
+**Outputs.** The extra rows.
+**Errors.** None of its own.
+**Related.** S-18.15, S-18.16, S-18.24, S-18.29.
+
+### S-18.39 The free-space check before a load downloads
+
+**Status:** planned, not yet built
+**What it does.** Before a load of `org/repo:QUANT` fetches anything, it checks the bytes it must fetch against the free space where they would go, as S-18.20 does for the download routes. When the version does not fit, the load picks the largest smaller version of the repo that does fit and loads that instead, saying so in its `memory_warning` (S-12.37); when no version fits, the load fails before anything is fetched, naming the space needed and the space free.
+**Inputs.** The file list; the free space.
+**Outputs.** The load, perhaps of a smaller version, with a notice.
+**Errors.** No version fits: 507, type `server_error`, code `insufficient_disk_space`, `Not enough disk space to download any version of <org/repo>: need about <N> GB free in <folder>, but only <M> GB is available.`
+**Related.** S-12.37, S-18.2, S-18.20.
+
+### S-18.40 More of the download manager
+
+**Status:** planned, not yet built
+**What it does.** The download list and routes (S-18.15 to S-18.17) can also say, for each job, which run of the download it is (`attempt`, counting restarts after failures), which way it is fetching now and which it would fall back to (`transport`, `fallback_transport`), and whether a load is waiting for it (`load_waiting`); a job's progress can count only the bytes the job itself fetches, leaving out files shared with other versions that were already on the computer when it started; and a job can be cancelled by its `source` as well as by its number.
+**Inputs.** As S-18.15 to S-18.17.
+**Outputs.** The extra fields.
+**Errors.** As S-18.15 to S-18.17.
+**Related.** S-18.15 to S-18.17.
+
+### S-18.41 Checking copies known only by their size
+
+**Status:** planned, not yet built
+**What it does.** A copy whose identity is only its size (S-17.18: in a Hugging Face cache without links, as on Windows) is read once to work out its SHA-256, and the result is kept until the file changes, so a version published again with the same size shows `has_update` (S-17.21) and the update fetches it (S-18.30), as already happens for copies whose checksum is known.
+**Inputs.** Copies known only by their size.
+**Outputs.** Their checksums.
+**Errors.** None of its own.
+**Related.** S-17.18, S-17.21, S-18.30.
+
+### S-18.42 An unfinished file left by an older version
+
+**Status:** planned, not yet built
+**What it does.** When a `.part` file was begun for an older version of a file (its published checksum has changed since), it is dropped before the download resumes, so the new version is fetched from the start at once instead of being resumed, failing its checksum (S-18.5) and starting over at the next try.
+**Inputs.** The `.part` file; the listed checksum.
+**Outputs.** A clean start for the new version.
+**Errors.** None of its own.
+**Related.** S-18.4, S-18.5, S-18.30.
+
+### S-18.43 Downloading full models
+
+**Status:** planned, not yet built
+**What it does.** For the other engines (section 22), a repo in another format than GGUF can be downloaded whole (all its files, with the resume, checksums, speed limit, folders and tokens of GGUF downloads), and `GET /admin/download-progress` without `version` then gives that whole download's progress.
+**Inputs.** A repo.
+**Outputs.** The repo's files on the computer.
+**Errors.** As S-18.15.
+**Related.** S-18.15, S-18.26, S-18.27, S-22.
