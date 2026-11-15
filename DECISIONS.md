@@ -418,10 +418,10 @@ Each answer was applied to the documents on its own.
 
 *Conductor's summary:* the request monitor and the log routes answer only the Settings page's sign-in cookie, never the key alone, of any scope (S-3.6, S-21.2, E-1.18). This also answers question 12 (the load logs) the same way. Inside Workshop's panel the page's requests arrive with the key, so the monitor and the log viewer work only when the page is opened in a browser from the tray's sign-in link (S-20.4, S-20.36, K-19). Planned, not yet built.
 
-### D-80 The makers' values, and values only Studio has (questions 21 and 22)
+### D-80 The makers' values, and values without a maker's source (questions 21 and 22)
 > 21, use the model makers' values wherever they publish them; where only Studio has a value, keep it but flag it for the later legal check.
 
-*Conductor's summary:* in the recommended-settings tables, every value the makers publish is used in place of a different copied value (S-6.4, S-6.5); values only Studio has are kept, and every such flag now reads **Flag: only source is Studio (for the later legal check)** (SPEC.md's introduction). This also answers question 22: every flagged value stays, for the later legal check. Settled by the conductor within this answer: for `mistral-large` the makers give a range ("below 0.1"), so 0.05 was chosen inside it; for `qwen2.5-math` the makers turn sampling off, read as temperature 0.
+*Conductor's summary:* in the recommended-settings tables, every value the makers publish is used in place of a different copied value (S-6.4, S-6.5); values without a maker's source are kept, and every such flag now reads **Flag: only source is Studio (for the later legal check)** (SPEC.md's introduction). This also answers question 22: every flagged value stays, for the later legal check. Settled by the conductor within this answer: for `mistral-large` the makers give a range ("below 0.1"), so 0.05 was chosen inside it; for `qwen2.5-math` the makers turn sampling off, read as temperature 0.
 
 ### D-81 The copyright line (question 43)
 > 43, copyright "The C++ Alliance, Inc.", like the other Runvil repos.
