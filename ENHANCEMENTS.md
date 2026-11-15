@@ -79,7 +79,7 @@ The three layers, built in this order:
 
 ### E-1.7 Settings sections: `/admin/settings/{section}`
 
-**What it does.** Reads and changes one settings section of `gateway.toml`. `{section}` is one of `server`, `timeouts`, `local`, `downloads`, `hf`, `ui`, `stt` and `tools.web_search` (S-2.21 to S-2.27, S-2.31). In a `PUT`, keys left out are removed (they return to their defaults), except the hand-edit-only settings of S-2.11, which keep their value on disk; changing one of those is refused as S-2.7 says. Scan folders are the `scan_dirs` key of `local` (S-2.23).
+**What it does.** Reads and changes one settings section of `gateway.toml`. `{section}` is one of `server`, `timeouts`, `local`, `downloads`, `hf`, `ui`, `stt` and `tools.web_search` (S-2.21 to S-2.27, S-2.31, S-23.2, S-23.8). In a `PUT`, keys left out are removed (they return to their defaults), except the hand-edit-only settings of S-2.11, which keep their value on disk; changing one of those is refused as S-2.7 says. Scan folders are the `scan_dirs` key of `local` (S-2.23).
 **Inputs.** `GET /admin/settings/{section}`; `PUT /admin/settings/{section}` with `{"<key>": <value>, ...}`; `PATCH /admin/settings/{section}` with a merge patch of the same.
 **Outputs.** `GET`: 200 `{"revision", "section", "settings": {"<key>": {...}}}`, each key's entry as in `GET /admin/config`'s `settings` (S-2.6: `value`, `default`, `source`, `applies`, `changeable`, and for secrets `status` and `hint`), plus `staged` (the staged value) when a staged edit changes it. Writes: as E-1.6, with `"section"`.
 **Errors.** An unknown section: 404, type `invalid_request_error`, code `settings_section_not_found`, listing the sections. Others as E-1.6.
@@ -127,7 +127,7 @@ The three layers, built in this order:
 
 ### E-1.13 Live transcription models: `/admin/stt-models`
 
-**What it does.** Reads and changes `[[stt_model]]` entries (live transcription, C-9, S-2.27); the `[stt]` section itself is `/admin/settings/stt` (E-1.7). Changes take effect at the next start (S-2.9). Removing an entry also removes it from every profile's `models`.
+**What it does.** Reads and changes `[[stt_model]]` entries (live transcription, C-9, S-2.27, S-23.3); the `[stt]` section itself is `/admin/settings/stt` (E-1.7). Changes take effect at the next start (S-2.9). Removing an entry also removes it from every profile's `models`.
 **Inputs.** `GET /admin/stt-models`; `POST /admin/stt-models` with an entry; `GET`, `PUT`, `PATCH` and `DELETE /admin/stt-models?name=<name>`.
 **Outputs.** List: 200 `{"revision", "stt_models": [...]}`. One: 200 `{"revision", "stt_model", "running"}`. Writes: as E-1.6; `DELETE` answers the profiles changed.
 **Errors.** 409 `stt_model_exists`; 404 `stt_model_not_found` (both type `invalid_request_error`). Others as E-1.6.

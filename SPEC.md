@@ -39,6 +39,7 @@ This file describes what the new Gateway does, behavior by behavior, seen from o
 20. The web pages
 21. Logs, monitoring and statistics
 22. Other engines
+23. Live transcription and web search
 
 ## 1. Starting, running and stopping
 
@@ -66,7 +67,7 @@ A request that would start a model server while step 6 is still running waits un
 ### S-1.2 Start-up models load after the Gateway is already answering
 
 **Status:** planned, not yet built
-**What it does.** A profile is the set of models loaded at start-up. Once the Gateway is serving, the start-up clean-up is done and any automatic llama.cpp install has ended (S-1.1, S-13.41), each local model named in the chosen profile's `models` list (`[[profile]]`) is loaded, one at a time, in the list's order, by the same steps as any other load (S-10); a model whose `source` is a Hugging Face model is downloaded first (S-18). Online models need no load, and speech models start as the contract says (C-2.3). While a start-up model is downloading or starting, a request naming it is answered as C-11.3 says, `/admin/status` lists it in `loading_models`, and the progress summary (C-7.4) is busy. Once it is ready it appears in `/v1/models` (C-5.1). Models can still be loaded and unloaded while the Gateway runs (S-10). With no profile chosen, no model loads at start.
+**What it does.** A profile is the set of models loaded at start-up. Once the Gateway is serving, the start-up clean-up is done and any automatic llama.cpp install has ended (S-1.1, S-13.41), each local model named in the chosen profile's `models` list (`[[profile]]`) is loaded, one at a time, in the list's order, by the same steps as any other load (S-10); a model whose `source` is a Hugging Face model is downloaded first (S-18). Online models need no load, and speech models start as the contract says (C-2.3, S-23.5). While a start-up model is downloading or starting, a request naming it is answered as C-11.3 says, `/admin/status` lists it in `loading_models`, and the progress summary (C-7.4) is busy. Once it is ready it appears in `/v1/models` (C-5.1). Models can still be loaded and unloaded while the Gateway runs (S-10). With no profile chosen, no model loads at start.
 **Inputs.** The profile selection (`--profile`, `RUNVIL_PROFILE`, `gateway.state.toml`; C-12.2); the profile's `models` list; the `[[local_model]]` entries it names.
 **Outputs.** Loaded models; their states in `/admin/status`.
 **Errors.** A profile that names more local models than `[local] max_loaded_models` (when that is not 0) makes the configuration invalid, so start-up stops at step 4 of S-1.1 with the reason in the log. A start-up model that fails to load: S-1.3.
@@ -339,7 +340,7 @@ For secret settings (S-2.12): the value in `gateway.toml` (a literal or a `${VAR
 **Status:** built, tested with the fake server only
 **What it does.** The whole configuration is checked at start-up, when an edit is staged (S-2.7) and again when it is applied (S-2.9). Every problem found is reported, not only the first. The checks:
 - `[timeouts] load_stall_seconds`, `load_max_seconds`, `stream_stall_seconds` and `keepalive_seconds` must be at least 1: `timeouts.<key> must be at least 1` (`first_token_seconds` and `queue_wait_seconds` take 0 for "no limit").
-- A model name used more than once among `[[model]]` and `[[local_model]]` entries: `model name "<name>" is used more than once`.
+- A model name used more than once among `[[model]]`, `[[local_model]]` and `[[stt_model]]` entries (S-23.3): `model name "<name>" is used more than once`.
 - A profile that names more local models than `[local] max_loaded_models` (when that is not 0): `profile "<name>" names <n> local models but local.max_loaded_models is <m>`. Every profile is checked, not only the chosen one, so switching profiles never leads to a configuration that cannot start.
 - A value of the wrong kind (text for a number, a negative count, a fraction for a whole number, and the like): `<section>.<key>: <what was expected>`.
 - The allowed values and ranges given with each setting in S-2.21 to S-2.31, with the messages given there.
@@ -489,6 +490,7 @@ While an apply runs, the progress summary is busy with the text `applying settin
 | `<home>/.runvil/runtime` | Processor-only copies of the model server; `llama-slots` (saved conversations); `chat-templates`; links to Ollama's model files (S-19.12) | S-1.16, S-10.18, S-6.20, S-11.19, S-19.12 |
 | `<model_storage_dir>` | Downloaded models; `npu` (planned) | C-12.4, S-18, S-22 |
 | `<cache_dir>/llama.cpp` | The program's own llama.cpp install | S-13 |
+| `<cache_dir>/whisper.cpp` | The speech runtime, one folder per build | S-23.4 |
 | `<cache_dir>/engines` | Other engines and their private Linux environment (planned) | S-22 |
 
 `<cache_dir>` is `[local] cache_dir`, `<home>/.runvil` by default (C-12.4); only a hand edit can change it (S-2.11). `<model_storage_dir>` is `[local] model_storage_dir`, `<cache_dir>/models` by default (C-12.4); the Settings page can change it by staging and applying an edit (S-2.7, S-2.9), and the new folder is used from the next download, and for listings and Remove from disk from then on. Changing either moves no files: models or the llama.cpp install left in an old folder are no longer found there (models in an old models folder can be listed again by adding it as a scan folder, S-19). Folders are created when first needed. Other sections place their own files in these folders (saved conversations, S-10; links to other apps' model files, S-19). The Gateway only reads the Hugging Face cache (S-2.17) and other apps' model folders (S-19), and never writes, creates or deletes anything there.
@@ -654,11 +656,11 @@ The new keys for planned features are in S-2.28 to S-2.31.
 ### S-2.27 The existing Gateway's other sections
 
 **Status:** planned, not yet built
-**What it does.** The existing format's other sections keep their meaning: `[[endpoint]]` and `[[model]]` (online providers and models, S-16, C-14.1), with the new `[[endpoint]]` key `headers` (extra headers sent with each request, S-16) and the `protocol` values `anthropic` and `gemini` beside `openai`; `[tools.web_search]` (C-6; its `api_key` is a secret, S-2.12); `[stt]` and `[[stt_model]]` (live transcription, C-9); `[[profile]]` (the models loaded at start-up, C-7, S-1.2). Changes to endpoints, online models and web search take effect at apply; changes to speech take effect at the next start; profiles as S-2.9 says. `[[dominion]]` and `[workshop]` are accepted with no effect (S-2.5).
+**What it does.** The existing format's other sections keep their meaning: `[[endpoint]]` and `[[model]]` (online providers and models, S-16, C-14.1), with the new `[[endpoint]]` key `headers` (extra headers sent with each request, S-16) and the `protocol` values `anthropic` and `gemini` beside `openai`; `[tools.web_search]` (C-6, S-23.8; its `api_key` is a secret, S-2.12); `[stt]` and `[[stt_model]]` (live transcription, C-9, S-23.2, S-23.3); `[[profile]]` (the models loaded at start-up, C-7, S-1.2). Changes to endpoints, online models and web search take effect at apply; changes to speech take effect at the next start; profiles as S-2.9 says. `[[dominion]]` and `[workshop]` are accepted with no effect (S-2.5).
 **Inputs.** Those sections.
 **Outputs.** As each linked behavior says.
 **Errors.** As S-2.4 and S-2.5, with each section's own checks.
-**Related.** C-6.1, C-7, C-9, C-12.3, C-14.1, S-1.2, S-2.5, S-2.9, S-16.
+**Related.** C-6.1, C-7, C-9, C-12.3, C-14.1, S-1.2, S-2.5, S-2.9, S-16, S-23.
 
 ### S-2.28 Home-network access
 
@@ -3168,15 +3170,15 @@ Only key and sign-in cookie holders may call it (S-3.6).
 - `local_children`: how many model servers are running now, helpers included;
 - `vram_gb`: the graphics-card memory planned by the running local models (S-12), in GB (10⁹ bytes), 0 when none;
 - `queue`: the command queue's running and waiting commands (`active` with `name` and `started_at`, `pending` with `name` and `queued_at`; S-18);
-- `endpoints`: one entry per capability route, `{"path", "name", "ready", "provisioning"}`, for `/v1/chat/completions` (`Chat completions`), `/v1/embeddings` (`Embeddings`) and `/v1/rerank` (`Rerank`), plus live transcription when it is built in (C-9): `ready` is whether `GET /v1/models` lists a model of that kind now, `provisioning` whether a model of that kind is downloading or loading;
-- `speech`: the state of live transcription, in the existing Gateway's shape (C-9);
+- `endpoints`: one entry per capability route, `{"path", "name", "ready", "provisioning"}`, for `/v1/chat/completions` (`Chat completions`), `/v1/embeddings` (`Embeddings`) and `/v1/rerank` (`Rerank`), plus the live-transcription row of S-23.6: `ready` is whether `GET /v1/models` lists a model of that kind now, `provisioning` whether a model of that kind is downloading or loading;
+- `speech`: the state of live transcription, `{"configured", "ready", "gpu"}` (S-23.6, C-9);
 - `version`: S-4.14;
 - `local_models`: the entries of S-10.25, for each `[[local_model]]` entry in the file's order, then for each other local model whose state is not `unloaded`;
 - `loaded`: the names of the local models whose state is `ready`;
 - `max_loaded_models` and `co_residency`: the values in effect (S-10.11, S-10.12).
 Names that are locations are shown to key holders as location codes, and paths in error texts are replaced (S-3.9, S-3.10).
 **Errors.** With `model`: no such model: 404 `model_not_found`; an online model: 400 `model_not_local`, `` `<name>` is an online model; there is nothing to load or unload``. A keyless request: 401 (S-3.2).
-**Related.** C-3.9, C-7.2, C-7.4, C-9, C-12.2, C-16.2, S-2.9, S-3.2, S-3.6, S-3.9 to S-3.11, S-4.14, S-9.1, S-9.9, S-9.11, S-10.11, S-10.12, S-10.23, S-10.25, S-10.26, S-12, S-18.
+**Related.** C-3.9, C-7.2, C-7.4, C-9, C-12.2, C-16.2, S-2.9, S-3.2, S-3.6, S-3.9 to S-3.11, S-4.14, S-9.1, S-9.9, S-9.11, S-10.11, S-10.12, S-10.23, S-10.25, S-10.26, S-12, S-18, S-23.6.
 
 ### S-10.25 Each local model's entry in `/admin/status`
 
@@ -8532,3 +8534,131 @@ SGLang's driver minimum is the one CUDA 13 needs (NVIDIA's CUDA Toolkit release 
 **Outputs.** The screen.
 **Errors.** Each route's error `message` is shown.
 **Related.** S-20.4, S-20.6, S-20.7, S-20.10, S-22.2 to S-22.7, S-22.11, S-22.14, S-22.19.
+
+## 23. Live transcription and web search
+
+Workshop's dictation (C-9) and the web search route (C-6) are used by Runvil's programs, so they work as the existing Gateway's do: compatibility comes first (DECISIONS.md D-87). This section describes what stands behind those contract items: the speech engine, where its files come from, the `[stt]`, `[[stt_model]]` and `[tools.web_search]` settings, and what `/admin/status` shows. The existing Gateway's guide (runvil-docs `src/gateway/05-speech.md` and `src/gateway/11-serving-and-observing.md`) describes the same behavior at more length; the builder may read the existing Gateway's code to match it, but never copies it (REQUIREMENTS.md R-4).
+
+### S-23.1 Live transcription is always part of the Gateway
+
+**Status:** planned, not yet built
+**What it does.** Live transcription is always built in (there is no build without it). It turns the audio Workshop streams over `WS /v1/realtime?intent=transcription` (C-9.1 to C-9.3) into text with whisper.cpp (https://github.com/ggml-org/whisper.cpp, MIT license), in English only and without translation. It is set up when the running profile names at least one `[[stt_model]]` (S-23.3), and it loads once per start, from the profile chosen at start (S-23.5). The upgrade request's query must be exactly `intent=transcription`: a missing, repeated, malformed or extra parameter is refused before the upgrade. A browser client must send an `Origin` on this computer (`http://127.0.0.1:<port>`, `http://localhost:<port>` or `http://[::1]:<port>`); a native client may send none. Within a session, the client events of C-9.2 are taken and the server events of C-9.3 are sent; the Runvil extension `item.input_audio_transcription.hypothesis` is sent only when the session asked for it. Only `null` noise reduction and turn detection are accepted.
+**Inputs.** The upgrade request (C-9.1); the running profile.
+**Outputs.** A Realtime transcription session (C-9.2, C-9.3).
+**Errors.** Before the upgrade, bare statuses with no body: a wrong query, 400; live transcription not set up, or not ready yet (S-23.5), 503; 8 sessions already open (S-23.7), 429. Credentials: C-9.1, S-3. Refused client events: S-23.7.
+**Related.** C-9.1 to C-9.3, S-3, S-23.3, S-23.5, S-23.7.
+
+### S-23.2 `[stt]` settings
+
+**Status:** planned, not yet built
+**What it does.** The optional `[stt]` section tunes live transcription:
+
+| Key | Meaning | Default | Allowed | Takes effect |
+|---|---|---|---|---|
+| `window_seconds` | Seconds of the latest audio transcribed in each pass | 15 | a whole number, at least 1 | Next start |
+| `interval_ms` | Milliseconds between passes while a take records | 500 | a whole number, at least 1 | Next start |
+| `vocabulary` | Words both passes are steered toward (names, terms) | `[]` (no steering) | a list of text | Next start |
+| `whisper_backend` | Which build of the speech runtime to use on Windows x86-64 and Linux x86-64 (S-23.4) | `auto` | `auto`, `cpu`, `cuda` | Next start |
+
+A vocabulary longer than the speech model's prompt room is cut to fit, with a warning in the log. A `stt` table inside `[workshop]` (the existing format's old place) is refused as an unknown key, as in the existing Gateway (S-2.5).
+**Inputs.** `[stt]`.
+**Outputs.** As S-23.5 and S-23.7 say.
+**Errors.** Problems of S-2.4: `stt.window_seconds must be at least 1`; `stt.interval_ms must be at least 1`; `stt.whisper_backend must be auto, cpu, or cuda`.
+**Related.** C-9, C-12.3, S-2.4, S-2.9, S-23.4, S-23.5.
+
+### S-23.3 `[[stt_model]]` entries and profiles
+
+**Status:** planned, not yet built
+**What it does.** Each `[[stt_model]]` entry is one speech model:
+
+| Key | Meaning | Required | Allowed |
+|---|---|---|---|
+| `name` | The name profiles use | yes | text, not used by any other `[[model]]`, `[[local_model]]` or `[[stt_model]]` entry |
+| `role` | `interim`: transcribes while a take is still recording; `final`: transcribes finished stretches of audio again, more accurately | yes | `interim`, `final` |
+| `source` | An `https://` link, or a file on this computer | yes | as S-2.18 and S-2.19 allow |
+| `sha256` | The file's SHA-256 pin | no | 64 hexadecimal digits |
+| `vram_gb` | The existing format's memory estimate | no | a number; accepted, no effect (as a local model's, S-11.25) |
+| `dominion` | The existing format's dominion | no | accepted, no effect (S-2.5) |
+
+A profile names speech models in its `models` list beside local models (C-7, S-2.5). It may name at most one `interim` and one `final` model, and a `final` model needs an `interim` one; a profile with only an `interim` model is allowed, and its interim model then also does the final pass. **The recommended speech models**, which the first-run file holds unless the installer declined speech (C-12.1, C-3.11), and which profile `default` then names: `whisper-base-en` (`role = "interim"`, `source = "https://huggingface.co/ggerganov/whisper.cpp/resolve/main/ggml-base.en.bin"`, `sha256 = "a03779c86df3323075f5e796cb2ce5029f00ec8869eee3fdfb897afe36c6d002"`, `vram_gb = 1.0`) and `whisper-small-en` (`role = "final"`, `source = "https://huggingface.co/ggerganov/whisper.cpp/resolve/main/ggml-small.en.bin"`, `sha256 = "c6138d6d58ecc8322097e0f987c32f1be8bb0a18532a3f88f734d1bbf9c41e5d"`, `vram_gb = 2.0`); the pins are the SHA-256 checksums Hugging Face publishes for those files. When the installer declined speech, the first-run file has no `[[stt_model]]` and profile `default` names nothing. Speech models are not local models: they never count toward `[local] max_loaded_models` and are never loaded or unloaded by S-10's routes.
+**Inputs.** `[[stt_model]]`; each `[[profile]]` `models` list.
+**Outputs.** The speech models live transcription loads (S-23.5); their entries in the model list once ready (S-9.3).
+**Errors.** Problems of S-2.4: a name used twice: `model name "<name>" is used more than once`; `stt_model "<name>".role must be interim or final`; `stt_model "<name>".sha256 must be 64 hexadecimal digits`; a plain `http://` link: `stt_model "<name>": <link> is plain http; only https links may be downloaded`; `profile "<profile>" names more than one <role> speech model: <a> and <b>`; `profile "<profile>" names the final speech model <name> without an interim one; add one interim speech model or remove the final one`. Path refusals: S-2.18, S-2.19.
+**Related.** C-7, C-9, C-12.3, S-2.4, S-2.5, S-2.18, S-2.19, S-9.3, S-11.25, S-23.4, S-23.5.
+
+### S-23.4 Where the speech files come from
+
+**Status:** planned, not yet built
+**What it does.** Nothing for speech is downloaded until speech loads (S-23.5), and nothing goes into the Hugging Face cache:
+- **The speech runtime** is whisper.cpp release b4938, from the builds the existing Gateway uses, published on the Runvil project's own release page: `https://github.com/cppalliance/runvil-gateway/releases/download/whisper-lib-b4938/whisper-b4938-<build>.zip`, where `<build>` is `windows-x86_64`, `windows-x86_64-cuda`, `macos-aarch64-metal`, `macos-x86_64`, `linux-x86_64`, `linux-x86_64-cuda` or `linux-aarch64`. Only 64-bit systems are served. Each file is checked against the SHA-256 GitHub publishes for it (REQUIREMENTS.md R-52) and unpacked into `<cache_dir>/whisper.cpp/b4938-<build>` (S-2.16), one folder per build; a build already there and checked is used without downloading again.
+- **Which build** (`[stt] whisper_backend`): on Windows x86-64 and Linux x86-64, `cpu` and `cuda` take that build without checking anything. `auto` takes the CUDA build only when `nvidia-smi` reports an NVIDIA card whose driver is new enough for it (580 or newer on Windows, 570 or newer on Linux), on Windows only for a card of compute capability 8.6, 8.9, 12.0 or 12.1, and on Linux only where the system's C++ runtime comes from GCC 12 or newer; a `CUDA_VISIBLE_DEVICES` that hides every card counts as no card. Otherwise `auto` takes the CPU build. Every other system has one build and ignores the setting. The finer rules (a card named by its `GPU-` or `MIG-` identifier, an explicit `cuda` on a computer that cannot run it) are those of the existing Gateway's guide (runvil-docs `src/gateway/05-speech.md`, "The runtime"). Every x86-64 build needs the processor features SSE4.2, AVX, AVX2, BMI2, FMA and F16C; a processor without one makes speech fail to load (S-23.5), with a message naming the build and the missing features.
+- **A voice-activity model** that tells speech from silence, not an `[[stt_model]]`: `https://huggingface.co/ggml-org/whisper-vad/resolve/main/ggml-silero-v6.2.0.bin` (MIT license, 885,098 bytes, SHA-256 `2aa269b785eeb53a82983a20501ddf7c1d9c48e33ab63a41391ac6c9f7fb6987`), downloaded and checked as the speech models are.
+- **Speech models** named by an `https` link are downloaded into the models folder and checked as S-18.37 says for pinned links (resume, retries, progress, cancel). A link with no `sha256` (the existing format allows that) is checked against the SHA-256 Hugging Face publishes for the file when the link is a Hugging Face address; any other link without a pin is not downloaded, and speech fails to load naming it (`stt_model "<name>": an https source needs a sha256 pin`). A file on this computer is used where it is, checked against its pin when it has one.
+**Inputs.** `[stt] whisper_backend`; the `[[stt_model]]` entries of the running profile; the hardware.
+**Outputs.** The runtime, the voice-activity model and the speech models on the computer.
+**Errors.** Each failure makes speech fail to load as S-23.5 says; a checksum mismatch removes the downloaded file (R-52).
+**Related.** C-12.4, S-2.16, S-18.3 to S-18.5, S-18.37, S-23.2, S-23.3, S-23.5.
+
+### S-23.5 Loading speech at start
+
+**Status:** planned, not yet built
+**What it does.** The Gateway serves first and loads speech second (C-2.3): once it is answering (step 5 of S-1.1), when the profile chosen at start names a speech model, a background job gets the files of S-23.4 and then loads each speech model in turn. It runs on its own, beside the start-up local models (S-1.2), and shows in the command queue and the progress summary (C-7.2, C-7.4) while it runs. Until it has finished, the Realtime route answers 503 (S-23.1), no speech model is listed in `/v1/models` (S-9.1, S-9.3), and `speech.ready` is false (S-23.6). Speech loads once per start, from the profile chosen at start: switching profiles (C-7.3) or applying a change to `[stt]`, `[[stt_model]]` or the running profile's speech models never loads, reloads or unloads it; the change takes effect at the next start, and the apply says `restart_required` (S-2.9). A stop during the speech load cancels its downloads at their next chunk, and the next start resumes them; a graceful stop ends running transcriptions after the step in hand, within the stop sequence's limits (S-1.24).
+**Inputs.** The profile chosen at start; `[stt]`; `[[stt_model]]`.
+**Outputs.** Live transcription ready; its state in `speech` (S-23.6).
+**Errors.** A failure never stops the Gateway and is never retried while it runs: speech stays unavailable, the reason goes to the log at error level naming the step that failed (opening the program's files, getting the speech runtime, getting the named speech model, loading the speech engine), and a restart is the way to try again.
+**Related.** C-2.3, C-7.2 to C-7.4, C-9, S-1.1, S-1.2, S-1.24, S-2.9, S-9.1, S-9.3, S-23.1, S-23.4, S-23.6.
+
+### S-23.6 `speech` and the live-transcription row in `/admin/status`
+
+**Status:** planned, not yet built
+**What it does.** `GET /admin/status` (S-10.24) always holds `speech`, in the existing Gateway's shape: `{"configured": <bool>, "ready": <bool>, "gpu": <bool>}`. `configured` is true when the profile chosen at start names a speech model; `ready` is true once the speech load has finished (S-23.5); `gpu` is true when the speech runtime in use runs on a graphics card. Its `endpoints` list (S-10.24) also has a row for live transcription: `{"path": "/v1/realtime", "name": "Live transcription", "ready": <speech.ready>, "provisioning": <the speech load is running>}`.
+**Inputs.** None.
+**Outputs.** The `speech` object and the row.
+**Errors.** None of its own.
+**Related.** C-7.2, C-9, S-10.24, S-23.5.
+
+### S-23.7 How a take is transcribed, and a session's limits
+
+**Status:** planned, not yet built
+**What it does.** Audio appends (C-9.2) are base64 PCM16 mono at 24 kHz; the Gateway keeps an odd trailing byte for the next append, turns the audio into 16 kHz, and starts over on `input_audio_buffer.clear`. A take is split at silences: a stretch of speech closes after 2 seconds of silence, sounds shorter than 250 ms are dropped as clicks, audio quieter than -60 dBFS counts as silence, and pieces shorter than half a second are not sent to the model, so the model does not invent text for them. While a take records, the interim model transcribes the latest `[stt] window_seconds` of audio every `[stt] interval_ms`; with a final model, finished stretches are transcribed again in the background and their text reported as each finishes; at commit, the take's text is completed. Continuous speech gets an accurate boundary every 10 seconds, each next pass repeating the 8 seconds before it, so no pass holds more than 18 seconds. One recording stays one item of any length. Limits: audio not yet finalized, held or waiting, may total 30 seconds; past that, an append gets the error `too_much_unfinalized_audio` (audio accepted before stays valid and can still be committed); one append decodes to at most 15 MiB; committed audio must be at least 100 ms; one connection may have 4 committed items finishing at once; at most 8 sessions are open at once. Every refused client event gets an `error` event (C-9.3), with the codes of the existing Gateway's Realtime test fixtures (C-9.2, C-9.3).
+**Inputs.** The session's client events; `[stt]`.
+**Outputs.** The server events of C-9.3.
+**Errors.** As above.
+**Related.** C-9.2, C-9.3, S-23.1, S-23.2.
+
+### S-23.8 `[tools.web_search]` settings
+
+**Status:** planned, not yet built
+**What it does.** The optional `[tools.web_search]` section sets up the search behind `POST /v1/tools/web_search` (C-6.1). Without it the route answers 404 `not_found` (C-6.2).
+
+| Key | Meaning | Default | Allowed |
+|---|---|---|---|
+| `provider` | The search provider | none: required | `brave` (Brave Search) |
+| `api_key` | The provider's key, a secret (S-2.12, S-2.13) | none | text, or a `${VAR}` reference |
+| `base_url` | The provider's address | `https://api.search.brave.com/res/v1` | an `http://` or `https://` address |
+| `default_count` | Results when a request gives no `count` | 10 | a whole number from 1 to 255, not above `max_count` |
+| `max_count` | Most results a request can get | 20 | a whole number from 1 to 255 |
+| `max_per_host` | Most results from one site | 2 | a whole number from 1 to 255 |
+| `default_freshness` | Freshness when a request gives none | `""` (none) | `""`, `pd`, `pw`, `pm`, `py` or `YYYY-MM-DDtoYYYY-MM-DD` |
+| `default_safesearch` | Safe search when a request gives none | `""` (the provider's own) | `""`, `off`, `moderate`, `strict` |
+| `strip_tracking` | Remove tracking parameters from result links | `true` | `true`, `false` |
+
+A change takes effect at apply (`apply`): the search is set up again from the new section (S-2.9).
+**Inputs.** `[tools.web_search]`.
+**Outputs.** As S-23.9 says.
+**Errors.** Problems of S-2.4: `tools.web_search.provider must be brave`; `tools.web_search.default_count must be at least 1`; `tools.web_search.max_count must be at least 1`; `tools.web_search.default_count must not exceed max_count`; `tools.web_search.max_per_host must be at least 1`; `tools.web_search.base_url must be an http:// or https:// address`; `tools.web_search.default_freshness "<value>" is not one of pd, pw, pm, py or a date range`; `tools.web_search.default_safesearch "<value>" is not off, moderate, strict or empty`.
+**Related.** C-6.1, C-6.2, C-12.3, S-2.4, S-2.9, S-2.12, S-2.13, S-23.9.
+
+### S-23.9 Running a search
+
+**Status:** planned, not yet built
+**What it does.** For `POST /v1/tools/web_search` (C-6.1), in order:
+1. The request is checked before the provider is asked (C-6.2): fields not listed in C-6.1 are refused; `query` is trimmed and must be 1 to 512 characters; `freshness` as in S-23.8; `safesearch` `off`, `moderate` or `strict`; `country` two letters; `search_lang` two or three letters; each `include_domains` and `exclude_domains` item a bare, valid domain name.
+2. `count` is `default_count` when left out, and is held to 1 to `max_count`. A `freshness` or `safesearch` left out takes the configured default (none when it is `""`).
+3. The provider is asked once: `GET <base_url>/web/search` with the key in the header `X-Subscription-Token`, and Brave's query parameters `q`, `count` (three times the request's count, at most `max_count`, so the filters below still leave enough), and `freshness`, `safesearch`, `country` and `search_lang` when they have a value (Brave Search API, https://api-dashboard.search.brave.com/app/documentation/web-search/query). A call that has not answered after 25 seconds is abandoned, so the reply still arrives within the client's 30 seconds (C-6.1).
+4. The results are cleaned, in this order: text has its markup removed, its spaces collapsed and its character references decoded, and is cut to 512 characters for `title`, 4,096 for `description`, 1,024 for each of at most 8 `extra_snippets`, and 64 for `age`; with `strip_tracking`, the link's query parameters named `fbclid`, `gclid`, `mc_cid` or `mc_eid`, or starting `utm_`, are removed; `site_name` is filled in; a result whose link is not an `http` or `https` address, or is longer than 2,048 characters, is dropped; `include_domains` and `exclude_domains` keep or drop results whose host is the domain or one of its subdomains; then at most `max_per_host` results per site are kept, up to `count` results.
+The key never appears in a log line or an error (S-3.15).
+**Inputs.** The request; `[tools.web_search]`.
+**Outputs.** C-6.1's answer, `{"query", "results": [...]}`.
+**Errors.** Request problems: 400 `malformed_request`, message starting `web_search: ` (C-6.2). No key in effect (none in the file, none saved, S-2.2): 503, type `server_error`, code `upstream_unavailable`, `web_search: no API key is set for the search provider`. The provider's own error answer: its status and message as S-4.18 says, the message starting `web_search: `. The provider cannot be reached, breaks off or does not answer in time: 502 `upstream_transport`; an answer that is not the provider's JSON: 502 `upstream_protocol`; both with messages starting `web_search: `.
+**Related.** C-6.1, C-6.2, C-11.2, S-2.2, S-3.15, S-4.18, S-23.8.
