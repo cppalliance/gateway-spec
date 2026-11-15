@@ -8,7 +8,7 @@ Each entry gives a verdict:
 - **Kept as specified:** a gap in the behavior SPEC.md describes on purpose (to match the reference behavior the owner chose, or until the owner decides). It is listed so nobody mistakes it for a bug to fix without the owner, and so nobody is surprised by it.
 - **Live with:** a limit of llama-server, a provider, the operating system or another Runvil program. The Gateway cannot remove it; it can only avoid making it worse.
 
-IDs `K-<n>` are never reused. The last group holds lessons from flaky and misleading tests in the earlier proof of concept, for the builder's own tests.
+IDs `K-<n>` are never reused. The last group holds general lessons for writing reliable tests.
 
 ## 1. Bugs the rewrite must not repeat
 
@@ -26,7 +26,7 @@ IDs `K-<n>` are never reused. The last group holds lessons from flaky and mislea
 - **What goes wrong:** in the earlier proof of concept, a program on this computer with no key could still load models with any chat template or load mode and change some owner settings (for example the request monitor switch or the models folder).
 - **When:** keyless local access turned on.
 - **Rewrite:** Avoid. Keyless programs get only the routes S-3.2 lists; everything else needs the key or the sign-in cookie (S-3.6).
-- **Test idea:** with a client that truly sends no key (see K-82), call every `/admin/` route and the load and unload routes and expect 401 `missing_api_key`.
+- **Test idea:** with a client that truly sends no key (see K-82), call every `/admin/` route and the load and unload routes and expect 401 `unauthorized`.
 
 ### K-3 Reading a log read the whole file
 
@@ -534,71 +534,71 @@ These are the Gateway's own behavior as SPEC.md describes it. They are not bugs 
 - **What the limit is:** after an upgrade from the existing Gateway, its pinned llama.cpp in `~/.runvil/llama.cpp/<release>-<platform>/` has no record of this spec's kind, so it is not found and local models fail until llama.cpp is installed; an install then replaces that folder (owner question 25). Workshop warns when the Gateway's version is below its pinned minimum (0.3.1 today). The existing Gateway's corrected Gemma 4 templates say in their own header that they were made for an AGPL program, so they are neither copied nor used as a source (REQUIREMENTS.md R-15, R-62); the builder writes them from Google's own template. The owner may want to tell the existing Gateway's maintainer that an AGPL-derived file may sit in a Boost-licensed project.
 - **Rewrite:** Live with.
 
-## 5. Flaky and misleading tests seen before
+## 5. Lessons for writing reliable tests
 
-Lessons from the earlier proof of concept's tests, for the builder's own. None names a real test.
+General traps to avoid in the builder's own tests. None names a real test.
 
-### K-82 "Without a key" tests that sent the key
+### K-82 "Without a key" tests that send a key
 
 - **Related:** S-3.2, S-3.6, S-21.2
-- **Cause:** the shared test client sent the key by default, so several tests that claimed to check a caller without a key checked the key instead, and "needs the key" tests checked a wrong key, not a missing one.
+- **The trap:** a test meant to check a caller with no key can still send one (for example through a shared client that adds it by default), so it really checks the key; and a "needs the key" test can end up checking a wrong key instead of a missing one.
 - **Lesson:** keyless tests use a client that cannot send a key; check both the missing-key and the wrong-key answers.
 
-### K-83 Second-scale limits under a busy test run
+### K-83 Limits of a few seconds on a busy machine
 
 - **Related:** S-1.11, S-10.14
-- **Cause:** a test needing a 1-second stall limit to stop a silent 3-second load failed once in a full parallel run (the load succeeded); a laptop under load delayed the stall check. Tests with 3 to 5 second limits also failed on the first run after the fake model server was rebuilt, because the antivirus scanned the new program on its first start.
+- **The trap:** a test whose outcome depends on a limit of one to a few seconds of wall time passes alone but fails when the machine is busy (a parallel run, a laptop under load), or on the first start of a freshly built test program while antivirus software scans it.
 - **Lesson:** don't make a few seconds' wall time the thing under test; wait for states the fake reports, use generous ceilings only as a hang guard, and warm up new test programs once before timed tests.
 
 ### K-84 Ports handed out twice between parallel tests
 
 - **Related:** S-1.8, S-1.9
-- **Cause:** asking the operating system for a free port, releasing it, and then giving it to a child lets another test take it first; "the port is closed" checks were also fooled when another test's server opened the same port.
+- **The trap:** picking a free port, releasing it and handing it on lets another test take it first; checking "the port is closed" can be fooled when another test's server opens the same port.
 - **Lesson:** never infer a server's state from a port alone; let fakes report the port they bound, and avoid port reuse between tests.
 
-### K-85 A kept-open connection closed just as a request went out
+### K-85 A kept-open connection closed just as a request goes out
 
 - **Related:** S-1.13
-- **Cause:** a real test got a non-200 while the fast tests ran beside it; most likely a kept-open connection that llama-server (about 5 s idle limit) closed just as the Gateway reused it. Load from the other suite widened the gap.
+- **The trap:** a server that drops idle connections after a few seconds (llama-server does, after about 5) can close one at the moment it is reused, and heavy load from other tests running at the same time makes this more likely.
 - **Lesson:** never run the fast and real suites at the same time; real tests run one at a time; test the Gateway's idle-connection rule with a fake that closes idle connections.
 
-### K-86 A real test failing once after another test failed
+### K-86 One failure causing the next
 
 - **Related:** S-4.5, S-4.19
-- **Cause:** a token count answered 503 once, straight after another test had failed with its own model still loaded; the test printed only the status, so the cause was never known.
+- **The trap:** a test that fails can leave a model loaded or a request running, so the next test fails too; when a test reports only the status, the cause is lost.
 - **Lesson:** every unexpected status prints the reply body; each real test starts from a clean state whatever the previous test did.
 
 ### K-87 Settings shared across tests in one test program
 
 - **Related:** S-12.2, S-21.25
-- **Cause:** tests set process-wide environment variables (a pretend graphics card, the fake's record file) while other tests in the same program ran beside them and could see them.
+- **The trap:** process-wide settings such as environment variables are seen by every test running at the same time in that program, not only the one that set them.
 - **Lesson:** pass test settings to each Gateway instance, not through the shared environment; if that is impossible, run those tests one at a time.
 
 ### K-88 Reading state that a background task changes
 
 - **Related:** S-10.14, S-21.25
-- **Cause:** a test read the list of running models right after a reply while a 1-second idle unload was running; a pause of about a second left the list empty. Separately, the 10-second statistics readings made the fake write record lines at moments no test chose, so strict whole-line reads of a file still being written broke.
+- **The trap:** state that background work changes on its own clock (an idle unload, periodic statistics) can change between a test's action and its check; a file still being written can end in a half-written line.
 - **Lesson:** wait for the state you need; read records with a reader that tolerates a half-written last line; set `stats_interval_seconds = 0` except when testing speed lines.
 
 ### K-89 Hidden limits and pauses used for ordering
 
 - **Related:** S-1.11, S-10.9, S-10.11
-- **Cause:** a fake told to hang printed no progress, so the load hit a 30-second stall limit the test didn't know about; another test relied on 20 ms pauses to decide which model was used last, which flipped under load; a stream read with no time limit made the run hang instead of fail.
+- **The trap:** a test can run into a limit it does not know about (a fake that stays silent meets a stall limit); short pauses used to put events in order flip under load; a read with no time limit turns a failure into a hang.
 - **Lesson:** fakes make every condition explicit; order events by signals, not sleeps; every wait in a test has a limit and fails when it is reached.
 
 ### K-90 A precondition that silently didn't happen
 
 - **Related:** S-9.20, S-9.21, S-10.10
-- **Cause:** a "busy" test waited up to 5 s for a reply to show as in progress and carried on when it didn't; on a slow machine the reply finished before the check.
+- **The trap:** a test that waits a while for a precondition (such as a reply being in progress) and carries on when it does not appear passes or fails for the wrong reason on a slow or fast machine.
 - **Lesson:** hold a fake reply until the test releases it, and fail when a precondition is not reached.
 
 ### K-91 Lost test output
 
-- **Cause:** a test program's result line seemed missing from one run; most likely its two output streams were captured and filtered separately.
+- **The trap:** when a run's two output streams are captured or filtered separately, lines (even a result line) can seem to go missing.
 - **Lesson:** keep both output streams of every run in full and record each test program's exit code.
 
-### K-92 Tests that could not fail
+### K-92 Tests that cannot fail
 
 - **Related:** S-5.16, S-14.26, S-8.2, S-7.18, S-15.8, S-19.6
-- **Cause:** JSON comparisons that ignore key order could not notice keys being reordered; a memory-budget test checked only what was reserved, which can never pass the budget by construction; a "queued at once" test could not tell "at once" from "after the first keep-alive"; a forced-tool test asked a question the tool suited anyway; a filter test used a fake that printed exactly what the filter matched; fast tests pointed the Hugging Face cache at an empty folder, so only the real suite saw the effect of a full cache. The whole real suite was also not rerun after changes it depended on.
+- **The trap:** a check can be built so it always passes: comparisons that ignore key order cannot see reordered keys; measuring only what a budget reserved can never exceed the budget; "at once" with no margin cannot be told from "after the first keep-alive"; a forced-tool question the tool suits anyway proves nothing; a fake that prints exactly what a filter matches tests only itself; an empty cache folder hides what a full one does. A suite not rerun after changes it depends on also proves nothing.
 - **Lesson:** compare raw bytes where order matters; measure real memory; give "at once" a margin shorter than the keep-alive; make forced-tool questions unsuitable; check filters against real llama.cpp output; give fast tests a populated cache and real tests a cache of their own; rerun the whole real suite after any change to what it relies on.

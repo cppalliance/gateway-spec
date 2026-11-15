@@ -264,7 +264,7 @@ Any computer with a second drive or a USB stick; for some items a drive with lit
 
 - [ ] **Q-27. A really full disk** — covers S-18.20; planned S-18.39 — priority **medium**
   - *Status:* fake only.
-  - *Steps:* set `[local] models_dir` to a drive with less free space than a model; start a download of it; then load a model whose `source` needs downloading there.
+  - *Steps:* set `[local] model_storage_dir` to a drive with less free space than a model; start a download of it; then load a model whose `source` needs downloading there.
   - *Expected:* the job fails at once with S-18.20's message and nothing written; once built, the load is refused the same way before fetching (S-18.39).
 
 - [ ] **Q-28. Saved conversations on a nearly full disk** — covers S-10.18, S-10.21 — priority **low**
@@ -275,7 +275,7 @@ Any computer with a second drive or a USB stick; for some items a drive with lit
 
 - [ ] **Q-29. Free disk space with the program's folders on two drives** — covers S-12.10 — priority **low**
   - *Status:* planned in its new shape; tried on one drive only.
-  - *Steps:* put `[local] models_dir` on a second drive; read `GET /admin/system` with the key and from the Settings page.
+  - *Steps:* put `[local] model_storage_dir` on a second drive; read `GET /admin/system` with the key and from the Settings page.
   - *Expected:* `disk` is the fuller drive, in GB, with `path` empty for the key and the folder for the page.
 
 ---
@@ -356,7 +356,7 @@ Any computer with the apps people use with the Gateway: Claude Code, Codex, Open
 - [ ] **Q-41. Paths on another computer refused without contacting it** — covers S-2.18, S-15.3 — priority **medium**
   - *Status:* fake only (a test's own named pipe).
   - *Needs:* Windows on a network with a shared folder; Resource Monitor's Network tab or Wireshark.
-  - *Steps:* stage `[local] models_dir`, `[hf] cache_dir` and a scan folder as `\\<host>\<share>`; start the Gateway with `--scan-dir \\<host>\<share>`; load a model with an adapter at `\\<host>\share\a.gguf`; `target_dir` on the share; `--chat-template-file` on the share in `extra_args`.
+  - *Steps:* stage `[local] model_storage_dir`, `[hf] cache_dir` and a scan folder as `\\<host>\<share>`; start the Gateway with `--scan-dir \\<host>\<share>`; load a model with an adapter at `\\<host>\share\a.gguf`; `target_dir` on the share; `--chat-template-file` on the share in `extra_args`.
   - *Expected:* each refused at once with S-2.18's "network or device path" message; `--scan-dir` skipped with a warning; no connection to the share's host appears in the monitor.
 
 - [ ] **Q-42. Picture links through a real proxy, a proxy tool's made-up addresses, and a name whose address changes** — covers S-14.14 to S-14.19 — priority **low**
@@ -712,7 +712,7 @@ None of section 22 was ever built. Needs: for SGLang and vLLM, an NVIDIA RTX 30-
   - *Status:* planned.
   - *Needs:* Windows with an AMD Ryzen AI processor and AMD's NPU driver.
   - *Steps:* install the `npu` engine; list `GET /admin/engines/npu/models`; download one; load and chat.
-  - *Expected:* installed into the program's own folder; models under `<models_dir>/npu`; the model answers. (On other processors, including the owner's Intel NPU, it reads `supported: false`.)
+  - *Expected:* installed into the program's own folder; models under `<model_storage_dir>/npu`; the model answers. (On other processors, including the owner's Intel NPU, it reads `supported: false`.)
 
 ---
 

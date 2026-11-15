@@ -273,7 +273,7 @@ The Gateway never reads, lists, searches, opens, creates or writes anything insi
 - `.unsloth`: Unsloth Studio's private folder (`~/.unsloth`), including the llama.cpp builds and settings inside it.
 
 ### R-56 Another app's link folder
-Walks through folders (S-19) never enter `.studio_links`, Unsloth Studio's folder of model links, nor the Gateway's own `ollama-links` folder. Together with R-55, these are the protected folders.
+Walks through folders (S-19) never enter `.studio_links`, Unsloth Studio's folder of model links, nor the Gateway's own folder of links to Ollama's files (SPEC.md S-19.12). Together with R-55, these are the protected folders.
 
 ### R-57 No computer-wide searches
 The Gateway searches only folders the owner configured and the app folders SPEC section 19 names; it never walks a whole drive or the whole home folder.
