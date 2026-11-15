@@ -23,7 +23,7 @@ Compatibility with every Runvil caller comes first (COMPATIBILITY.md, including 
 The builder builds what the documents describe and nothing more. Following the owner's standing rule (DECISIONS.md), anything else the builder thinks useful is proposed to the owner as an item for the "later" list, not built. Items the documents put on the "later" list are not built in the first release.
 
 ### R-4 Reading the existing Gateway, without copying it
-The builder may read every public `cppalliance/runvil*` repository to match interfaces and conventions. The owner's decision, in the owner's words: the builder "can reference the gateway code, but should not copy the code, because it could be a pile of AI slop that we don't want to perpetuate." So no source file, test, template, data file or page of the existing Gateway is copied, in whole or in part. Wire shapes, names, file formats and command-line options that COMPATIBILITY.md fixes are matched exactly, because they are the contract, but the code that produces them is written fresh.
+The builder may read every public `cppalliance/runvil*` repository to match interfaces and conventions. The owner's decision, in the owner's words: the builder "can reference the existing Gateway's code (cppalliance/runvil-gateway), but should not copy the code, because it could be a pile of AI slop that we don't want to perpetuate." ("The gateway code" written out as the owner confirmed, DECISIONS.md D-85.) So no source file, test, template, data file or page of the existing Gateway is copied, in whole or in part. Wire shapes, names, file formats and command-line options that COMPATIBILITY.md fixes are matched exactly, because they are the contract, but the code that produces them is written fresh.
 
 ### R-5 When the documents are unclear
 Where a document is unclear, or two documents disagree in a way R-2 does not settle, the builder stops and asks the owner, in plain language (the owner is not a developer). Neither side wins by default. The builder reports to the owner briefly and in plain language.
@@ -190,7 +190,7 @@ A bug is fixed by first writing a test that fails because of it, then fixing it,
 
 ## 8. Test safety
 
-The owner's rule, in the owner's words: tests "fail outright if they would touch the project's real state or models folders", with "a check that every test passes its own temporary folders".
+The owner's rule, in the owner's words (reworded by the owner, 2026-11-15, DECISIONS.md D-10): tests "fail outright if they would touch the program's real settings or model folders", with "a check that every test passes its own temporary folders".
 
 ### R-40 Temporary folders only
 Every test that writes anything uses a temporary folder made for that test alone and removed when it ends; its name comes from the test's name, the process id and a counter. Every Gateway a test starts gets its own temporary home (the stand-in for `<home>`, so its `.runvil` folder, run folder, log folder, runtime folder and models folder are inside it), its own configuration file, its own llama.cpp folder and its own Hugging Face cache.
