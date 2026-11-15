@@ -1559,3 +1559,327 @@ Sections 6 to 8 and 14 add their own changes on these routes where they say so.
 **Outputs.** The body sent to the model server.
 **Errors.** As the entries named.
 **Related.** S-4.2, S-4.4 to S-4.11, S-5.4, S-5.5, S-5.7, S-5.8, S-5.16, S-6, S-7, S-8, S-14.
+
+## 6. Thinking and sampling
+
+This section covers the sampling settings the Gateway fills in when a request to a local model leaves them out (the request's own values first, then the model's own defaults, then recommended values for the model's family, then fixed defaults), the route that shows them, the thinking controls (on or off, effort, keeping earlier thinking) turned into what each model's chat template understands, thinking moved out of the answer, the thinking budget at load, Gemma 4's corrected template, and the `thinking` value in the model list. The recommended values are data: beside each one is the model makers' own source, or the data flag. Online models are never changed here (section 16); request clean-up is section 5's and tool calls 7's.
+
+### S-6.1 Sampling filled in on a local chat
+
+**Status:** built and tested with a real model
+**What it does.** On `POST /v1/chat/completions` to a local model (also when the request names it by an alias, S-9), each of the six sampling fields of S-6.2 gets the first value found among:
+1. the request's own value, when present and not `null` (for the repetition penalty, `repetition_penalty` or `repeat_penalty`);
+2. the model's own default from `gateway.toml` (S-6.9);
+3. the recommendation for the model (S-6.3 to S-6.5), with the Qwen3 thinking values of S-6.6;
+4. the fixed default (S-6.2).
+
+The body the model server gets carries each value under llama-server's name (S-6.2); the request's own fields are passed as S-5.13 says. Filling happens once the model's server is running (so its chat template is known, S-6.6), and again when a request is retried after a restart (S-1.17). With several answers, each answer is filled the same way (S-5.27). Online models are never filled (section 16).
+**Inputs.** The request; the model's `default_*` keys; the model's name and chat template.
+**Outputs.** `temperature`, `top_p`, `top_k`, `min_p`, `repeat_penalty` and `presence_penalty` in the body sent.
+**Errors.** None; filling never refuses a request.
+**Related.** S-1.17, S-5.13, S-5.27, S-6.2 to S-6.9, S-9.
+
+### S-6.2 The sampling fields and the fixed defaults
+
+**Status:** built, tested with the fake server only
+**What it does.** The six sampling fields, the range a model's own default must keep to (S-6.9), and llama-server's name for each:
+
+| Field | llama-server's name | Range (inclusive) | Whole number |
+|---|---|---|---|
+| `temperature` | `temperature` | 0 to 2 | no |
+| `top_p` | `top_p` | 0 to 1 | no |
+| `top_k` | `top_k` | -1 to 100 | yes |
+| `min_p` | `min_p` | 0 to 1 | no |
+| `repetition_penalty` | `repeat_penalty` | 1 to 2 | no |
+| `presence_penalty` | `presence_penalty` | 0 to 2 | no |
+
+The recommendation (S-6.3) always gives the first five fields and never the repetition penalty, so the only fixed default ever reached is `repeat_penalty` 1.0 (no penalty; llama.cpp's own default, [llama-server README](https://github.com/ggml-org/llama.cpp/blob/master/tools/server/README.md)). A `top_k` of -1 or 0 means "no limit" to llama-server.
+**Inputs.** None.
+**Outputs.** The names and ranges used by S-6.1 and S-6.9.
+**Errors.** None of its own.
+**Related.** S-6.1, S-6.3, S-6.9.
+
+### S-6.3 How the recommendation for a model is found
+
+**Status:** built and tested with a real model
+**What it does.** The recommendation gives five fields: `temperature`, `top_p`, `top_k`, `min_p` and `presence_penalty`. It never sets the repetition penalty.
+- **The name matched:** a model from Hugging Face (its `source` is `org/repo:QUANT`, or it was found on disk under an `org/repo` name, S-19) is matched by `org/repo` (the version removed); a GGUF file by its full path as written; any other model by its name.
+- **The model's own entry:** for a name that is not a file path, its part after the first `/`, lower-cased, is looked up in S-6.5.
+- **The family:** the name is lower-cased and, when it holds a `/`, everything up to and including the first `/` is dropped; the family is the first pattern of S-6.4, in the table's order (most specific first, so `qwen3.5` before `qwen3`), that appears anywhere in what is left. When none appears, there is no family. Example: `someorg/Qwen3.5-9B-GGUF` matches `qwen3.5`.
+- **Each field** is the first value given by: the model's own entry; the family; the general default (`temperature` 0.7, `top_p` 0.95, `top_k` -1, `min_p` 0.01; **Flag: only source is Studio**); and last, for `presence_penalty`, 0.0 (no penalty; llama.cpp's own default, [llama-server README](https://github.com/ggml-org/llama.cpp/blob/master/tools/server/README.md)).
+**Inputs.** The model's name.
+**Outputs.** The five recommended values and the matched family (or none).
+**Errors.** None.
+**Related.** S-6.1, S-6.4 to S-6.6, S-6.10, S-6.11, S-19.
+
+### S-6.4 Recommended values per model family
+
+**Status:** built, tested with the fake server only
+**What it does.** The family table, in matching order. Columns: T `temperature`, P `top_p`, K `top_k`, M `min_p`, PP `presence_penalty` ("—": the family sets none, so S-6.3's 0.0 applies). The sources column names, for each value, the model makers' own page, or carries the data flag. Pages checked 2026-11-15.
+
+| Pattern | T | P | K | M | PP | Sources |
+|---|---|---|---|---|---|---|
+| `moss-tts-local-transformer-v1.5` | 1.7 | 0.8 | 25 | 0.0 | — | **Flag: only source is Studio** (T, P, K, M); the makers give 1.7, 0.8, 25 as audio-layer values of another MOSS-TTS model ([card](https://huggingface.co/OpenMOSS-Team/MOSS-TTS-Local-Transformer)) |
+| `moss-tts-nano` | 1.7 | 0.8 | 25 | 0.0 | — | **Flag: only source is Studio** (T, P, K, M) |
+| `qwen3.8` | 0.7 | 0.8 | 20 | 0.0 | 1.5 | T, P, K, M, PP: [Qwen3.8 card](https://huggingface.co/Qwen/Qwen3.8-27B), non-thinking set |
+| `qwen3.6` | 0.7 | 0.8 | 20 | 0.0 | 1.5 | T, P, K, M, PP: [Qwen3.6 card](https://huggingface.co/Qwen/Qwen3.6-35B-A3B), non-thinking set |
+| `qwen3.5` | 0.7 | 0.8 | 20 | 0.0 | 1.5 | T, P, K, M, PP: [Qwen3.5 card](https://huggingface.co/Qwen/Qwen3.5-9B), non-thinking set |
+| `qwen3-coder` | 0.7 | 0.8 | 20 | 0.0 | — | T, P, K: [Qwen3-Coder card](https://huggingface.co/Qwen/Qwen3-Coder-30B-A3B-Instruct); **Flag: only source is Studio** (M) |
+| `qwen3-next` | 0.7 | 0.8 | 20 | 0.0 | — | T, P, K, M: [Qwen3-Next card](https://huggingface.co/Qwen/Qwen3-Next-80B-A3B-Instruct) |
+| `qwen3-vl` | 0.7 | 0.8 | 20 | 0.0 | — | T, P, K: [Qwen3-VL card](https://huggingface.co/Qwen/Qwen3-VL-8B-Instruct), picture-task set; **Flag: only source is Studio** (M) |
+| `qwen3` | 0.6 | 0.95 | 20 | 0.0 | — | T, P, K, M: [Qwen3 card](https://huggingface.co/Qwen/Qwen3-8B), thinking set |
+| `qwen2.5-coder` | 1.5 | 0.95 | -1 | 0.1 | — | **Flag: only source is Studio** (T, P, K, M); the makers' [generation_config.json](https://huggingface.co/Qwen/Qwen2.5-Coder-7B-Instruct/blob/main/generation_config.json) has 0.7, 0.8, 20 |
+| `qwen2.5-vl` | 1.5 | 0.95 | -1 | 0.1 | — | **Flag: only source is Studio** (T, P, K, M) |
+| `qwen2.5-omni` | 0.7 | 0.8 | 20 | 0.0 | — | **Flag: only source is Studio** (T, P, K, M) |
+| `qwen2.5-math` | 0.7 | 0.8 | 20 | 0.0 | — | **Flag: only source is Studio** (T, P, K, M); the makers' generation_config.json turns sampling off |
+| `qwen2.5` | 0.7 | 0.8 | 20 | 0.0 | — | T, P, K: [Qwen2.5 generation_config.json](https://huggingface.co/Qwen/Qwen2.5-7B-Instruct/blob/main/generation_config.json); **Flag: only source is Studio** (M) |
+| `qwen2-vl` | 1.5 | 0.95 | -1 | 0.1 | — | **Flag: only source is Studio** (T, P, K, M) |
+| `qwen2` | 0.7 | 0.8 | 20 | 0.0 | — | T, P, K: [Qwen2 generation_config.json](https://huggingface.co/Qwen/Qwen2-7B-Instruct/blob/main/generation_config.json); **Flag: only source is Studio** (M) |
+| `qwq` | 0.6 | 0.95 | 40 | 0.0 | — | T, P, K (20 to 40), M: [QwQ card](https://huggingface.co/Qwen/QwQ-32B) |
+| `gemma-4` | 1.0 | 0.95 | 64 | 0.0 | 0.0 | T, P, K: [Gemma 4 card](https://huggingface.co/google/gemma-4-E4B-it); **Flag: only source is Studio** (M, PP) |
+| `gemma-3n` | 1.0 | 0.95 | 64 | 0.0 | — | **Flag: only source is Studio** (T, P, K, M) |
+| `gemma-3` | 1.0 | 0.95 | 64 | 0.0 | — | **Flag: only source is Studio** (T, P, K, M) |
+| `medgemma` | 1.0 | 0.95 | 64 | 0.0 | — | **Flag: only source is Studio** (T, P, K, M) |
+| `gemma-2` | 1.0 | 0.95 | 64 | 0.0 | — | **Flag: only source is Studio** (T, P, K, M) |
+| `muse-spark` | 1.0 | 1.0 | -1 | 0.0 | — | T, P, K ("disabled"): [Muse Spark Open card](https://huggingface.co/meta-models/Muse-Spark-Open-816B-A42B); **Flag: only source is Studio** (M) |
+| `muse-glimmer` | 1.0 | 0.95 | 64 | 0.0 | — | T, P, K: [Muse Glimmer card](https://huggingface.co/meta-models/Muse-Glimmer-30B); **Flag: only source is Studio** (M) |
+| `llama-4` | 1.0 | 0.9 | -1 | 0.01 | — | **Flag: only source is Studio** (T, P, K, M) |
+| `llama-3.3` | 1.5 | 0.95 | -1 | 0.1 | — | **Flag: only source is Studio** (T, P, K, M) |
+| `llama-3.2` | 1.5 | 0.95 | -1 | 0.1 | — | **Flag: only source is Studio** (T, P, K, M) |
+| `llama-3.1` | 1.5 | 0.95 | -1 | 0.1 | — | **Flag: only source is Studio** (T, P, K, M) |
+| `llama-3` | 1.5 | 0.95 | -1 | 0.1 | — | **Flag: only source is Studio** (T, P, K, M) |
+| `phi-4` | 0.8 | 0.95 | -1 | 0.0 | — | T, P: [Phi-4-reasoning card](https://huggingface.co/microsoft/Phi-4-reasoning) (the makers' K is 50); **Flag: only source is Studio** (K, M) |
+| `phi-3` | 0.7 | 0.9 | -1 | 0.01 | — | **Flag: only source is Studio** (T, P, K, M) |
+| `mistral-nemo` | 0.7 | 0.95 | -1 | 0.01 | — | **Flag: only source is Studio** (T, P, K, M); the [makers recommend](https://huggingface.co/mistralai/Mistral-Nemo-Instruct-2407) temperature 0.3 |
+| `mistral-small` | 0.15 | 0.95 | -1 | 0.01 | — | T: [Mistral Small 3.2 card](https://huggingface.co/mistralai/Mistral-Small-3.2-24B-Instruct-2506); **Flag: only source is Studio** (P, K, M) |
+| `mistral-large` | 0.7 | 0.95 | -1 | 0.01 | — | **Flag: only source is Studio** (T, P, K, M); the [makers recommend](https://huggingface.co/mistralai/Mistral-Large-3-675B-Instruct-2512) a temperature below 0.1 |
+| `magistral` | 0.7 | 0.95 | -1 | 0.01 | — | T, P: [Magistral card](https://huggingface.co/mistralai/Magistral-Small-2509); **Flag: only source is Studio** (K, M) |
+| `ministral` | 0.15 | 0.95 | -1 | 0.01 | — | **Flag: only source is Studio** (T, P, K, M); the [makers recommend](https://huggingface.co/mistralai/Ministral-3-3B-Instruct-2512) starting at 0.1 |
+| `devstral` | 0.7 | 0.95 | -1 | 0.01 | — | **Flag: only source is Studio** (T, P, K, M) |
+| `pixtral` | 1.5 | 0.95 | -1 | 0.1 | — | **Flag: only source is Studio** (T, P, K, M) |
+| `deepseek-v4` | 1.0 | 1.0 | -1 | 0.0 | — | T, P: [DeepSeek-V4 card](https://huggingface.co/deepseek-ai/DeepSeek-V4-Flash); **Flag: only source is Studio** (K, M) |
+| `deepseek-r1` | 0.6 | 0.95 | -1 | 0.01 | — | T, P: [DeepSeek-R1 card](https://huggingface.co/deepseek-ai/DeepSeek-R1) (P is its evaluation setting); **Flag: only source is Studio** (K, M) |
+| `deepseek-v3` | 0.6 | 0.95 | -1 | 0.01 | — | **Flag: only source is Studio** (T, P, K, M) |
+| `deepseek-ocr` | 0.0 | 0.95 | -1 | 0.01 | — | T: [DeepSeek-OCR card](https://huggingface.co/deepseek-ai/DeepSeek-OCR); **Flag: only source is Studio** (P, K, M) |
+| `glm-5` | 1.0 | 0.95 | -1 | 0.01 | — | T, P: [GLM-5 generation_config.json](https://huggingface.co/zai-org/GLM-5/blob/main/generation_config.json); **Flag: only source is Studio** (K, M) |
+| `glm-4` | 1.0 | 0.95 | -1 | 0.01 | — | T, P: [GLM-4.7-Flash card](https://huggingface.co/zai-org/GLM-4.7-Flash), default set; **Flag: only source is Studio** (K, M) |
+| `nemotron-3.5` | 1.0 | 0.95 | -1 | 0.01 | — | T, P: [Nemotron 3.5 card](https://huggingface.co/nvidia/NVIDIA-Nemotron-3.5-Lightning-30B-A3B-NVFP4); **Flag: only source is Studio** (K, M) |
+| `nemotron` | 1.0 | 1.0 | -1 | 0.01 | — | T, P: [Nemotron 3 Nano card](https://huggingface.co/nvidia/NVIDIA-Nemotron-3-Nano-30B-A3B-BF16), reasoning set; **Flag: only source is Studio** (K, M) |
+| `minimax-m2.7` | 1.0 | 0.95 | 40 | 0.01 | — | T, P, K: [MiniMax-M2.7 card](https://huggingface.co/MiniMaxAI/MiniMax-M2.7); **Flag: only source is Studio** (M) |
+| `minimax-m2.5` | 1.0 | 0.95 | 40 | 0.01 | — | T, P, K: [MiniMax-M2.5 card](https://huggingface.co/MiniMaxAI/MiniMax-M2.5); **Flag: only source is Studio** (M) |
+| `minimax` | 1.0 | 0.95 | 40 | 0.01 | — | T, P, K: [MiniMax-M2 card](https://huggingface.co/MiniMaxAI/MiniMax-M2); **Flag: only source is Studio** (M) |
+| `gpt-oss` | 1.0 | 1.0 | 0 | 0.01 | — | T, P: [gpt-oss README](https://github.com/openai/gpt-oss); **Flag: only source is Studio** (K, M) |
+| `granite-4` | 0.0 | 1.0 | 0 | 0.01 | — | T: [Granite 4 documentation](https://www.ibm.com/granite/docs/models/granite4-0); **Flag: only source is Studio** (P, K, M) |
+| `kimi-k3` | 1.0 | 0.95 | -1 | 0.0 | — | T, P: [Kimi K3 card](https://huggingface.co/moonshotai/Kimi-K3), single-step tasks; **Flag: only source is Studio** (K, M) |
+| `kimi-k2` | 0.6 | 0.95 | -1 | 0.01 | — | T: [Kimi K2 card](https://huggingface.co/moonshotai/Kimi-K2-Instruct); **Flag: only source is Studio** (P, K, M) |
+| `kimi` | 0.6 | 0.95 | -1 | 0.01 | — | T: [Kimi K2 card](https://huggingface.co/moonshotai/Kimi-K2-Instruct); **Flag: only source is Studio** (P, K, M) |
+| `lfm2` | 0.1 | 0.1 | 50 | 0.15 | — | T, K: [LFM2.5 card](https://huggingface.co/LiquidAI/LFM2.5-1.2B-Instruct); M: [LFM2 card](https://huggingface.co/LiquidAI/LFM2-1.2B); **Flag: only source is Studio** (P) |
+| `smollm` | 0.7 | 0.95 | -1 | 0.01 | — | P: [SmolLM3 card](https://huggingface.co/HuggingFaceTB/SmolLM3-3B) (its T is 0.6); **Flag: only source is Studio** (T, K, M) |
+| `olmo` | 0.7 | 0.95 | -1 | 0.01 | — | P: [OLMo 3 card](https://huggingface.co/allenai/Olmo-3-7B-Instruct) (its T is 0.6); **Flag: only source is Studio** (T, K, M) |
+| `falcon` | 0.7 | 0.95 | -1 | 0.01 | — | **Flag: only source is Studio** (T, P, K, M) |
+| `ernie` | 0.7 | 0.95 | -1 | 0.01 | — | **Flag: only source is Studio** (T, P, K, M) |
+| `seed` | 0.7 | 0.95 | -1 | 0.01 | — | P: [Seed-OSS card](https://huggingface.co/ByteDance-Seed/Seed-OSS-36B-Instruct) (its T is 1.1); **Flag: only source is Studio** (T, K, M) |
+| `grok` | 1.0 | 0.95 | -1 | 0.01 | — | **Flag: only source is Studio** (T, P, K, M) |
+| `mimo` | 0.7 | 0.95 | -1 | 0.01 | — | P: [MiMo-V2-Flash card](https://huggingface.co/XiaomiMiMo/MiMo-V2-Flash); **Flag: only source is Studio** (T, K, M) |
+
+**Inputs.** None.
+**Outputs.** The family values used by S-6.3.
+**Errors.** None.
+**Related.** S-6.3, S-6.5, S-6.6.
+
+### S-6.5 Recommended values for single models
+
+**Status:** built, tested with the fake server only
+**What it does.** Entries that win over the family, field by field (S-6.3), matched when the model's name after its first `/`, lower-cased, equals one of the names in the first column. An empty cell takes the family's value, then S-6.3's defaults. Columns as in S-6.4.
+
+| Names | T | P | K | M | Sources |
+|---|---|---|---|---|---|
+| `qwen3-4b-instruct-2507`, `qwen3-4b-instruct-2507-bnb-4bit`, `qwen3-4b-instruct-2507-fp8` | 0.7 | 0.8 | 20 | 0.0 | T, P, K, M: [Qwen3-4B-Instruct-2507 card](https://huggingface.co/Qwen/Qwen3-4B-Instruct-2507) |
+| `glm-4.7-flash`, `glm-4.7-flash-bnb-4bit` | 0.7 | 0.8 | 20 | | **Flag: only source is Studio** (T, P, K); the [makers' default](https://huggingface.co/zai-org/GLM-4.7-Flash) is 1.0 and 0.95 |
+| `lfm2-1.2b` | 0.3 | | | 0.15 | T, M: [LFM2 card](https://huggingface.co/LiquidAI/LFM2-1.2B) |
+| `ernie-4.5-vl-28b-a3b-pt` | 1.5 | | | 0.1 | **Flag: only source is Studio** (T, M) |
+| `codegemma-7b`, `codegemma-7b-bnb-4bit` | 0 | 0.9 | | | **Flag: only source is Studio** (T, P) |
+| `llasa-1b`, `llasa-3b` | 1.2 | 1.0 | | | **Flag: only source is Studio** (T, P) |
+| `llama-outetts-1.0-1b`, `outetts-1.0-0.6b` | 0.4 | 0.9 | 40 | 0.05 | **Flag: only source is Studio** (T, P, K, M) |
+| `spark-tts-0.5b` | 0.8 | 1.0 | 50 | | **Flag: only source is Studio** (T, P, K) |
+| `paddleocr-vl` | 1.5 | | | 0.1 | **Flag: only source is Studio** (T, M) |
+| `orpheus-3b-0.1-ft`, `orpheus-3b-0.1-ft-bnb-4bit` | 0.6 | 0.95 | | | **Flag: only source is Studio** (T, P) |
+
+**Inputs.** None.
+**Outputs.** The single-model values used by S-6.3.
+**Errors.** None.
+**Related.** S-6.3, S-6.4.
+
+### S-6.6 Qwen3 values that follow thinking
+
+**Status:** built and tested with a real model
+**What it does.** When a local model finishes loading, the Gateway reads the chat template the model server reports (`chat_template` in its `/props`). A template whose text holds `enable_thinking` or `<think>` can think, and thinks unless told not to. For a chat to such a model, thinking is on unless the request's `chat_template_kwargs.enable_thinking` is `false` (a value other than `true` or `false` is ignored). For a model whose template holds neither, a model not loaded yet, and old-style completions, whether it thinks is unknown.
+When it is known and the model's name (S-6.3, lower-cased) contains `qwen3`, the recommendation's `temperature`, `top_p`, `top_k` and `min_p` (step 3 of S-6.1) are replaced: thinking on: 0.6, 0.95, 20, 0.0; thinking off: 0.7, 0.8, 20, 0.0. `presence_penalty` is kept. The request's own values and the model's own defaults still win.
+Sources: both sets, [Qwen3 card](https://huggingface.co/Qwen/Qwen3-8B). For Qwen3.5 and Qwen3.6 the "on" set is the makers' set for precise coding while thinking; their general thinking set has temperature 1.0 ([Qwen3.5 card](https://huggingface.co/Qwen/Qwen3.5-9B), [Qwen3.6 card](https://huggingface.co/Qwen/Qwen3.6-35B-A3B)), as has Qwen3.8's ([card](https://huggingface.co/Qwen/Qwen3.8-27B)).
+**Inputs.** The model's chat template and name; `chat_template_kwargs.enable_thinking`.
+**Outputs.** The Qwen3 values in place of the recommendation.
+**Errors.** None.
+**Related.** S-6.1, S-6.3, S-6.8, S-6.10, S-6.14.
+
+### S-6.7 Old-style completions
+
+**Status:** built, tested with the fake server only
+**What it does.** On `POST /v1/completions` to a local model, sampling is filled as S-6.1 says without step 4: a field nothing sets is left out of the body (in practice `repeat_penalty`, unless the request or the model's own default gives it). Whether the model thinks is unknown here, so the Qwen3 values of S-6.6 are not used.
+**Inputs.** As S-6.1.
+**Outputs.** As S-6.1, less the fixed default.
+**Errors.** None.
+**Related.** S-4.4, S-6.1, S-6.6.
+
+### S-6.8 Anthropic Messages and Responses
+
+**Status:** built and tested with a real model
+**What it does.** On `POST /v1/messages` and `POST /v1/responses` to a local model, sampling is filled as S-6.1 says (all four steps). The Qwen3 values (S-6.6) follow `chat_template_kwargs.enable_thinking`, else the template's own default.
+- **Responses:** the values go at the top level of the body, under llama-server's names.
+- **Messages:** `temperature`, `top_p` and `top_k` go at the top level; `min_p`, `repeat_penalty` and `presence_penalty` go inside `extra_params` (llama-server reads only those three at the top of an Anthropic request and adds what `extra_params` holds). A value the request put at the top or in `extra_params` counts as the request's own; other keys of `extra_params` are kept.
+**Inputs.** As S-6.1.
+**Outputs.** The filled body.
+**Errors.** None.
+**Related.** S-4.6, S-4.9, S-5.31, S-6.1, S-6.6.
+
+### S-6.9 A model's own sampling defaults
+
+**Status:** built, tested with the fake server only
+**What it does.** A `[[local_model]]` entry may hold `default_temperature`, `default_top_p`, `default_top_k`, `default_min_p`, `default_presence_penalty` and `default_repetition_penalty`, each within the range of its field in S-6.2 (`default_top_k` a whole number). They fill what a request leaves out or sends as `null` (step 2 of S-6.1, and S-6.7, S-6.8); `default_repetition_penalty` is sent as `repeat_penalty`. They never apply to online models. They take effect when an edit is applied (S-2.26); a model found on disk gets them through a new entry (S-2.7).
+**Inputs.** The six keys.
+**Outputs.** The values used by S-6.1.
+**Errors.** The configuration is invalid (S-2.4) when a value is not a number (`true` and `false` are not numbers), is out of range, or is a fraction for `default_top_k`: `local_model "<name>".default_<field>: a number from <low> to <high>` (`a whole number from -1 to 100` for `default_top_k`).
+**Related.** S-2.4, S-2.7, S-2.26, S-6.1, S-6.2, S-6.10.
+
+### S-6.10 Asking what a chat would get: `GET /admin/recommended-sampling`
+
+**Status:** built and tested with a real model
+**What it does.** Shows the sampling a chat with no sampling of its own would get from a local model now (steps 2 to 4 of S-6.1, with S-6.6's values when the model is loaded and thinks by default), without loading anything.
+**Inputs.** Query parameter `model` (required): a model's name or alias (S-9).
+**Outputs.** 200, a JSON object: the six fields of S-6.2 with their values; `model` (the model's name); `family` (the matched pattern of S-6.4, or `null`); `thinking` (`true`, `false`, or `null` when unknown, S-6.6); `sources`, giving for each field `saved` (the model's own default, S-6.9), `recommended` or `default`.
+**Errors.** `model` missing: 400 `malformed_request`, `` `model` is required``. An unknown model: 404 `model_not_found`. An online model: 400 `model_not_local`, `` `<name>` is an online model; sampling is only filled in for local models``.
+**Related.** S-3.4, S-6.1, S-6.3, S-6.6, S-6.9, S-9.
+
+### S-6.11 The recommendation in status and load replies
+
+**Status:** built, tested with the fake server only
+**What it does.** Each local model in `GET /admin/status` (beside the contract's fields, C-7.2) and the reply of `POST /admin/load-model` carry `recommended_sampling`: the five values of S-6.3 for the model, without its own defaults and without the Qwen3 thinking values. A model's details (S-9) carry the same object.
+**Inputs.** None.
+**Outputs.** `recommended_sampling` with `temperature`, `top_p`, `top_k`, `min_p`, `presence_penalty`.
+**Errors.** None.
+**Related.** C-7.2, S-6.3, S-9, S-10.
+
+### S-6.12 Thinking checks before a load
+
+**Status:** built, tested with the fake server only
+**What it does.** On `POST /v1/chat/completions` to a local model, at step 6 of S-5.1, before anything is loaded, for every caller:
+- `reasoning_effort`, when present and not `null`, must be one of `none`, `minimal`, `low`, `medium`, `high`, `xhigh`, `max`;
+- `thinking`, when present and not `null`, must be an object whose `type` is `enabled` or `disabled`.
+**Inputs.** `reasoning_effort`, `thinking`.
+**Outputs.** The request goes on, or the refusal.
+**Errors.** 400 `malformed_request`: `'reasoning_effort' must be one of: none, minimal, low, medium, high, xhigh, max.` (`param` `reasoning_effort`); `'thinking.type' must be 'enabled' or 'disabled'.` (`param` `thinking`). Nothing is loaded.
+**Related.** S-5.1, S-6.13.
+
+### S-6.13 What a chat asks about thinking
+
+**Status:** built and tested with a real model
+**What it does.** For a chat to a local model, the request asks, in this order of precedence:
+- **On or off:** `chat_template_kwargs.enable_thinking` when it is `true` or `false`; else `thinking.type` (`enabled` is on, `disabled` off).
+- **Effort:** `reasoning_effort`; else `chat_template_kwargs.reasoning_effort`, only when it is one of the values of S-6.12 (otherwise it is ignored).
+- **Keep earlier thinking:** `chat_template_kwargs.preserve_thinking` when it is `true` or `false`.
+- An effort alone switches thinking on, unless it is `none` (off). When on or off and an effort are both given and disagree (off with an effort other than `none`, or on with `none`), on or off wins and the effort is dropped.
+
+`thinking.budget_tokens` is accepted on a chat and not used. On `POST /v1/messages` the whole `thinking` object reaches the model server as sent (S-5.31), and the model server applies its budget itself. Top-level `enable_thinking` and `preserve_thinking` (fields of neither OpenAI nor llama-server) are not read, here or when counting tokens (S-4.5), and are left out (S-5.13).
+**Inputs.** `chat_template_kwargs`, `thinking`, `reasoning_effort`.
+**Outputs.** On, off or not said; an effort or none; keep earlier thinking or not said; used by S-6.15 to S-6.17.
+**Errors.** As S-6.12.
+**Related.** C-4.1, S-4.5, S-5.13, S-5.31, S-6.12, S-6.14 to S-6.17.
+
+### S-6.14 What a model's chat template understands
+
+**Status:** built and tested with a real model
+**What it does.** From the chat template the model server reported at load (S-6.6), by plain text checks, the template is one of:
+- **On/off and effort:** it holds `reasoning_effort` and `enable_thinking`, and quotes at least one level (`'low'` or `"low"`, for each of `minimal`, `low`, `medium`, `high`, `xhigh`, `max`); its levels are the quoted ones.
+- **On/off only:** otherwise, it holds `enable_thinking`.
+- **Effort only:** otherwise, it holds `reasoning_effort`. Its levels are those its own check lists (a `{% if reasoning_effort not in [...] %}` followed by `raise_exception(`), else the quoted ones when both `low` and `high` are quoted, else none.
+- **Always thinks:** otherwise, it holds both `<think>` and `</think>`, or `reasoning_content`.
+- **Cannot think:** otherwise.
+
+Separately, it **keeps earlier thinking** when it holds `preserve_thinking`. When the model server reported no template, the kind is unknown.
+**Inputs.** The reported chat template.
+**Outputs.** The kind, its levels, and whether it keeps earlier thinking.
+**Errors.** None.
+**Related.** S-6.6, S-6.15, S-6.21.
+
+### S-6.15 What the model server gets for thinking
+
+**Status:** built and tested with a real model
+**What it does.** For a chat to a local model, the request's own `enable_thinking`, `reasoning_effort` and `preserve_thinking` keys are removed from `chat_template_kwargs` (its other keys are passed on), then, by the template's kind (S-6.14):
+- **On/off and effort:** thinking is off when the request said off or effort `none`. `enable_thinking` (`true` unless off) is sent when the request said on or off, or effort `none`, or an effort that is used. When on, an effort is used after fitting it to the template's levels: kept if offered; `xhigh` becomes `max` if only `max` is offered; else the strongest offered level below it; else the weakest offered level (written to the log once).
+- **On/off only:** `enable_thinking` when the request said on or off (or gave an effort, which decides it).
+- **Effort only:** `reasoning_effort`: `none`, `low`, `medium`, `high`, or a level the template allows, as asked; `minimal` becomes `low`; otherwise (no effort, or one the template does not allow), when on or off is known: on becomes `high`, off becomes `low` (`none` if the template allows `none`).
+- **Always thinks, cannot think:** nothing; the request's thinking settings are dropped without an error.
+- `preserve_thinking`, when the template keeps earlier thinking and the request set it.
+- **Kind unknown:** on or off is sent as `enable_thinking` when the request gave it.
+
+So the Harness client's `chat_template_kwargs: {"enable_thinking": false}` (C-4.1) reaches an effort-only template as `reasoning_effort: "low"`.
+**Inputs.** What the request asks (S-6.13); the template's kind and levels.
+**Outputs.** `chat_template_kwargs` in the body sent.
+**Errors.** None.
+**Related.** C-4.1, S-5.13, S-6.13, S-6.14, S-6.21.
+
+### S-6.16 Thinking moved out of a reply
+
+**Status:** built, tested with the fake server only
+**What it does.** For a chat to a local model, thinking the model server left in the answer as `<think>` tags is moved to `reasoning_content`, but only when the template always thinks, or it can think (S-6.14) and thinking is not off for this request (the request said on, gave an effort other than `none`, or said nothing and the template thinks by default, S-6.6).
+Thinking is only where the reply starts. A `<think>` opens thinking only when nothing but blanks came before it in the answer; the text up to its `</think>` goes to thinking (a `<think>` inside thinking is removed), and an unclosed `<think>` makes the rest thinking. A `</think>` with no opener is dropped, and the text before it stays answer, only while no thinking block has closed and no tag has been kept as answer text. After a thinking block closes, after other answer text, or after a tag was kept, every `<think>` and `</think>` is answer text as written: "Qwen puts its reasoning between <think> and </think> tags" stays whole.
+In a plain reply, each choice's `content` keeps the answer and the thinking is added to `reasoning_content`, after any the model server gave. A reply with no tags is untouched. With several answers, each is handled the same way (S-5.27).
+**Inputs.** The model server's reply; S-6.13 and S-6.14.
+**Outputs.** `content` and `reasoning_content`.
+**Errors.** None.
+**Related.** C-4.2, S-5.27, S-6.13, S-6.14, S-6.17, S-7.
+
+### S-6.17 Thinking moved out of a streamed reply
+
+**Status:** built, tested with the fake server only
+**What it does.** In a streamed chat reply, S-6.16's rule is applied piece by piece, across chunks: thinking goes out as `delta.reasoning_content` (C-4.2), the answer as `delta.content`. A piece ending in what may be the start of a tag (`<`, `</thi`, ...) is held until the next piece; whatever is held when the piece with the `finish_reason` arrives is sent with it. This runs before tool-call repair (section 7), so repair reads only the answer. The Gateway's own comment lines pass unchanged (section 8).
+**Inputs.** The model server's stream.
+**Outputs.** The stream with thinking and answer apart.
+**Errors.** None.
+**Related.** C-4.2, S-6.16, S-7, S-8.
+
+### S-6.18 Thinking budget at load
+
+**Status:** built and tested with a real model
+**What it does.** A `[[local_model]]` entry may hold `reasoning_budget`, a whole number from -1 to 2147483647; -1, the default, means no limit. Any other value starts the model server with `--reasoning-budget <n>` (llama.cpp's own option, which ends thinking after that many tokens). It takes effect at the model's next load (S-2.26); the load request takes it as section 11 says. The same option in `extra_args` comes later on the command line and wins (section 11).
+**Inputs.** `reasoning_budget`.
+**Outputs.** The model server's command line.
+**Errors.** The configuration is invalid (S-2.4): `local_model "<name>": llama-server --reasoning-budget requires an integer value`, `... requires a value of at least -1`, `... requires a value of at most 2147483647`.
+**Related.** S-2.4, S-2.26, S-6.19, S-11.
+
+### S-6.19 The message written when the budget runs out
+
+**Status:** built, tested with the fake server only
+**What it does.** A `[[local_model]]` entry may hold `reasoning_budget_message`, the text the model server writes when the thinking budget runs out. When it is not empty, the model server is started with `--reasoning-budget-message <text>`. It takes effect at the next load.
+**Inputs.** `reasoning_budget_message`.
+**Outputs.** The model server's command line.
+**Errors.** The configuration is invalid (S-2.4): `local_model "<name>".reasoning_budget_message must be a string`; `llama-server --reasoning-budget-message cannot contain NUL characters.`; `llama-server --reasoning-budget-message exceeds the 8192-byte UTF-8 limit.`
+**Related.** S-2.4, S-6.18, S-11.
+
+### S-6.20 Gemma 4's corrected chat template
+
+**Status:** built, tested with the fake server only
+**What it does.** For a Gemma 4 model from the GGUF publisher's Hugging Face repositories named in REQUIREMENTS.md, `<publisher>/gemma-4-<anything>-GGUF` (letter case ignored; the repository is the model's `source` without its `:QUANT`, else a `models--<org>--<name>` folder in the model file's path; a repository written without `org/` counts as that publisher's), the model server is started with `--chat-template-file` pointing at a corrected Gemma 4 template, so thinking can be switched on and off and earlier thinking is handled: one template for `gemma-4-E2B-it` and `gemma-4-E4B-it` (and their `-qat` and `-qat-mobile` forms), the other for every other one. Each file is written once to `<home>/.runvil/runtime/chat-templates/` (`gemma-4-e2b-e4b.jinja`, `gemma-4.jinja`). Nothing is done when the model has its own `chat_template` or `chat_template_file` (section 11) or `--chat-template` or `--chat-template-file` in `extra_args`, or for any other repository (Google's own included) or a model that is not GGUF.
+The two corrected templates: **Flag: only source is Studio**. The makers' own template is the one in Google's Gemma 4 repositories ([Gemma 4 card](https://huggingface.co/google/gemma-4-E4B-it)).
+**Inputs.** The model's source or file path; its template settings.
+**Outputs.** The model server's command line; the template files.
+**Errors.** A template file that cannot be written fails the load with the reason (S-10).
+**Related.** S-6.14, S-10, S-11.
+
+### S-6.21 `thinking` in the model list
+
+**Status:** planned, not yet built
+**What it does.** Every local model in `GET /v1/models` that carries `context` also carries `thinking` (C-5.1, C-5.2): the `[[local_model]]` key `thinking` (`never`, `always` or `switchable`, the existing format's key, C-12.3) when it is set; otherwise from the chat template the model server reported at load (S-6.14): `switchable` for "on/off and effort", "on/off only" and "effort only", `always` for "always thinks", and `never` for "cannot think" or when no template was reported. Embedding and rerank models report `never`. The Harness client sends `chat_template_kwargs.enable_thinking` only to `switchable` models (C-4.1), and S-6.15 turns it into what the template understands. Online models report their `[[model]] thinking` (section 16). No thinking capability fields (`effort_levels`, `default_effort`, `adaptive_thinking`) are added for local models.
+**Inputs.** The model's `thinking` key; its reported template.
+**Outputs.** `thinking` on each entry.
+**Errors.** A `thinking` key with another value makes the configuration invalid (S-2.4): `local_model "<name>".thinking: one of never, always, switchable`.
+**Related.** C-4.1, C-5.1, C-5.2, C-12.3, S-2.4, S-6.14, S-6.15, S-9, S-16.
