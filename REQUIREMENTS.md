@@ -39,7 +39,7 @@ The Gateway is written in Rust, edition 2024. `rust-toolchain.toml` pins the too
 The Gateway uses the existing Gateway's libraries for the same jobs, at the same major versions unless the owner agrees otherwise:
 - HTTP server: `axum` 0.8 with `ws` and `multipart`, on `tokio`; `tower` for middleware.
 - HTTP client: `reqwest` 0.13 with `rustls` (one crypto backend), the operating system's trust store, and `system-proxy`.
-- JSON and settings: `serde`, `serde_json` with `float_roundtrip` and without `preserve_order`, `toml` 1, `dotenvy` for `.env`, `schemars` for JSON schemas.
+- JSON and settings: `serde`, `serde_json` with `float_roundtrip` and with `preserve_order` (or another way of handling JSON that keeps keys in order), so every request and reply object keeps its keys in the order they arrived, as SPEC S-4.2 and S-5.16 require (this differs from the existing Gateway, which builds without `preserve_order`; the spec wins, DECISIONS.md D-90), `toml` 1, `dotenvy` for `.env`, `schemars` for JSON schemas.
 - Command line: `clap` 4 with `derive`.
 - Logging: `tracing` and `tracing-subscriber`.
 - Errors: `thiserror` 2 (R-21).

@@ -562,6 +562,7 @@ Each answer was applied to the documents on its own.
 - **D-87** Live transcription and web search work as the existing Gateway's do, because Workshop and the Harness client depend on them (compatibility first): SPEC.md section 23 describes the speech engine (whisper.cpp, from the builds the existing Gateway uses), where its files come from, the `[stt]`, `[[stt_model]]` and `[tools.web_search]` settings, the recommended speech models of the first-run file, and `speech` in `/admin/status`. The builder may read the existing Gateway's code but not copy it (R-4) (S-23).
 - **D-88** An existing gateway.toml must load: every key of the existing format is accepted, each with its effect or "accepted, no effect" for keys of features on the "later" list, such as dominions (S-2.5, S-2.32).
 - **D-89** An existing profile must keep working: the chosen profile's local models always load at start, even when they are more than `max_loaded_models`; the limit applies to loads after start. This amends D-73 (an existing file has no `max_loaded_models`, so it gets 1, and a profile with two local models would otherwise stop the Gateway from starting) (S-1.2, S-2.4, S-10.11, S-10.32).
+- **D-90** Request key order is kept: REQUIREMENTS.md R-7 asks for JSON handling that keeps keys in the order they arrived (S-5.16 wins over the existing Gateway's library setting, which sorts them) (R-7, S-4.2, S-5.16).
 
 ---
 
