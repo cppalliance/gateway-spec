@@ -386,7 +386,7 @@ Every staging tool takes `{"dry_run": bool}` and sends the current revision itse
 **What it does.** A short plain-text file that tells coding agents what the Gateway is and where its machine-readable descriptions are: `/openapi.json`, `/admin/schema`, `/mcp` (and whether it is on), `/docs` and the task recipes.
 **Inputs.** None.
 **Outputs.** 200, `Content-Type: text/plain; charset=utf-8`.
-**Errors.** Access: any peer the listener admits, with a key of any scope or the sign-in cookie (it is not on the keyless list of S-3.2).
+**Errors.** Access: any peer the listener admits, with a key of any scope or the sign-in cookie (it is not on the keyless list of S-3.2; the owner's decision keeps it off that list).
 **Builds on.** S-3.2, E-2.1, E-2.3, E-2.4, E-3.1, E-3.8.
 
 ---
