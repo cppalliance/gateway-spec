@@ -8127,3 +8127,247 @@ Two more shapes: S-21.26.
 **Outputs.** The line with keys hidden.
 **Errors.** None.
 **Related.** S-3.15, S-21.13.
+
+## 22. Other engines
+
+Besides llama.cpp, the Gateway can serve local models through other engines: SGLang and vLLM, which run full Hugging Face models (not GGUF) fast on NVIDIA cards, and an engine for the AI chip (NPU) of AMD Ryzen AI processors. None of them is installed until the owner installs it with one click; on Windows, SGLang and vLLM run inside a private Linux environment under WSL that the Gateway sets up for itself. Everything here is planned and describes only what the owner and programs see; an engine model is otherwise a local model like any other (sections 9, 10 and 21), and the differences are listed below.
+
+### S-22.1 The engines, and what each needs
+
+**Status:** planned, not yet built
+**What it does.** Three engines can be added beside llama.cpp, each with an id used in routes and settings:
+
+| Id | Name | Serves | Runs on | Needs |
+|---|---|---|---|---|
+| `sglang` | SGLang | Full Hugging Face models (safetensors weights with a `config.json`) | Linux; Windows through WSL (S-22.9) | An NVIDIA card of compute capability 8.0 or newer (2020's Ampere generation onward) and an NVIDIA driver of version 580 or newer (S-22.8) |
+| `vllm` | vLLM | Full Hugging Face models, as SGLang | Linux; Windows through WSL, NVIDIA only | An NVIDIA card of compute capability 7.0 or newer, or on Linux an AMD card vLLM supports with ROCm (S-22.13) |
+| `npu` | AMD NPU | Small models made for the NPU, from the NPU engine's own catalog (S-22.19) | Windows | An AMD Ryzen AI processor with an NPU the engine supports, and AMD's NPU driver (S-22.18) |
+
+None is offered on macOS. llama.cpp stays the engine of every GGUF model, and nothing about llama.cpp models changes when an engine is installed. Every engine and everything it downloads is placed in the program's own folder, under `<cache_dir>/engines/<id>` (S-2.16), with the NPU engine's models under `<models_dir>/npu`. The Gateway never uses, changes, updates or removes a copy of SGLang, vLLM, Python, Lemonade, FastFlowLM or a WSL distribution that the owner or another program installed; nothing is installed, replaced or deleted except by an install, roll back or removal the owner starts (S-22.3, S-22.6, S-22.7, S-22.11).
+SGLang's driver minimum is the one CUDA 13 needs (NVIDIA's CUDA Toolkit release notes, https://docs.nvidia.com/cuda/cuda-toolkit-release-notes/index.html). vLLM's card minimums are vLLM's own (https://docs.vllm.ai/en/latest/getting_started/installation/gpu.html).
+**Flag: only source is Studio** (SGLang's compute capability 8.0 minimum; SGLang offered for NVIDIA cards only).
+**Inputs.** None.
+**Outputs.** The engines `GET /admin/engines` lists (S-22.2).
+**Errors.** None of its own.
+**Related.** S-2.16, S-12, S-13, S-22.2 to S-22.19.
+
+### S-22.2 The engine list: `GET /admin/engines`
+
+**Status:** planned, not yet built
+**What it does.** Shows each engine of S-22.1, whether this computer can run it and why not, whether it is installed, and the engine job (S-22.4). Reachable from this computer only (S-3.4), with the key or the sign-in cookie (S-3.6). Answering runs no installer and starts no engine; the hardware is looked at once per run, as for llama.cpp (S-13.5), plus the NVIDIA driver version `nvidia-smi` reports and, on Windows, the Windows version and whether WSL is installed.
+**Inputs.** None.
+**Outputs.** 200 `{"engines": [...], "wsl_environment": <object or null>, "job": <the engine job, S-22.4>}`. Each engine: `{"id", "name", "supported": <bool>, "unsupported_reason": <text or null>, "needs_wsl": <bool>, "installed": <bool>, "version": <installed version or null>, "available_version": <the version this Gateway installs>, "update_available": <installed and the versions differ>, "rollback_version": <the previous install's version, or null>, "download_bytes": <about how much an install downloads>, "models_running": [<names of models running on it>]}`. `wsl_environment` (Windows only; `null` elsewhere): `{"wsl_installed": <bool>, "restart_needed": <bool, S-22.9>, "installed": <the private environment exists, S-22.10>, "size_bytes": <its size on disk, or null>}`.
+**Errors.** None of its own. Another computer: 403 (S-3.4). Keyless: 401 (S-3.2).
+**Related.** S-3.2, S-3.4, S-3.6, S-13.5, S-22.1, S-22.4, S-22.8 to S-22.10.
+
+### S-22.3 Installing an engine: `POST /admin/engines/{id}/install`
+
+**Status:** planned, not yet built
+**What it does.** Starts installing the engine in the background (the "Install engine" button) and answers at once. The steps, each shown in the job (S-22.4): the hardware check (S-22.8, S-22.13 or S-22.18), before anything is downloaded or changed; on Windows for SGLang and vLLM, WSL and the private environment (S-22.9, S-22.10) when they are not there yet; the free-space check; the downloads, each checked against a published or pinned checksum, so an unchecked file is never installed; the install into a new folder beside the current one; and the checks that the new install works (every package present, the card reachable from the engine, the engine starting and printing its version). Only then does the new install become the active one, and the one it replaces is kept for roll back (S-22.7); an older kept install is removed. A failure or a cancel (S-22.5) leaves the active install, if any, exactly as it was, and removes what the failed install had put down. Installing an engine that is already installed installs `available_version` again in the same way (an update when the versions differ).
+**Inputs.** The engine id in the path; a JSON body, may be empty: `confirm_large` (boolean; needed when `download_bytes` is over 1,000,000,000 bytes, as for llama.cpp, S-13.10) and `allow_wsl_install` (boolean; needed on Windows when WSL is not installed, since installing it changes Windows settings, S-22.9).
+**Outputs.** 200 `{"started": true, "job": <job>}`.
+**Errors.** In order, each with the envelope (C-11.1): an id not in S-22.1: 404, `invalid_request_error`, `engine_not_found`, `Unknown engine "<id>". Engines: sglang, vllm, npu.`; a body field of the wrong kind: 400 `malformed_request`; an engine job already running: 409 `engine_job_running`, `An engine job is already running (<operation> <engine>); wait for it or cancel it.`; this computer cannot run it: 409 `engine_unsupported` with the reason of S-22.8, S-22.13 or S-22.18; a large download not confirmed: 409 `large_download_unconfirmed`, `Installing <name> downloads about <N> GB; ask again with confirm_large to go ahead.`; WSL missing and `allow_wsl_install` not true: 409 `wsl_install_unconfirmed`, `<name> runs inside WSL, which is not installed. Installing it shows one Windows permission prompt and may need a restart; ask again with allow_wsl_install to go ahead.`; a model running on this engine (an update): 409 `engine_in_use`, `<N> model(s) run on <name>; unload them first.` Failures after the start end the job with `error` (S-22.4), among them too little free space (`insufficient_disk_space`, with the space needed and free). Keyless: 401; another computer: 403.
+**Flag: only source is Studio** (the sizes behind `download_bytes`: about 4.4 GB for SGLang's first install, of which about 357 MB for the Ubuntu image, about 17 MB for the `uv` installer and about 4 GB for about 200 packages).
+**Related.** C-11.1, S-3.4, S-3.6, S-13.10, S-22.2, S-22.4, S-22.5, S-22.7 to S-22.10, S-22.13, S-22.18.
+
+### S-22.4 The engine job, and its progress
+
+**Status:** planned, not yet built
+**What it does.** One engine job runs at a time, for all engines together (they share the private environment): an install, a roll back, a removal, or a removal of the private environment. It is shown in `GET /admin/engines` as `{"engine": <id or "wsl-environment">, "operation": "install" | "rollback" | "remove", "state": "idle" | "running" | "success" | "error" | "cancelled" | "restart_needed", "phase", "message", "progress": <0 to 1, or null when not known>, "error": <text or null>, "started_at", "finished_at"}`, `idle` with nulls before the first job. `phase` is one of `checking`, `installing-wsl`, `preparing-environment`, `downloading`, `installing`, `testing`, `finishing`, `removing`; `message` says the step in words (for example `Downloading SGLang's packages (1.2 of 4.1 GB)`); `progress` follows the bytes while downloading. `restart_needed` ends an install that must wait for a Windows restart (S-22.9). The job also feeds the progress summary (C-7.4, S-10.23): busy, with the text `Installing <name>` or `Installing <name> <p>%` (whole percent), and `Removing <name>`; the text never holds a path or a key. The job's own log is S-22.21.
+**Inputs.** None.
+**Outputs.** The job; progress events.
+**Errors.** None of its own.
+**Related.** C-7.4, S-10.23, S-22.2, S-22.3, S-22.5 to S-22.7, S-22.11, S-22.21.
+
+### S-22.5 Cancelling an install: `POST /admin/engines/{id}/cancel`
+
+**Status:** planned, not yet built
+**What it does.** Stops the running install of that engine as soon as its current step allows; the job ends `cancelled`, what the install had put down is removed, and the active install, if any, is left exactly as it was. WSL itself, once Windows has installed it, stays installed. Cancelling when no install of that engine runs does nothing and succeeds.
+**Inputs.** The engine id.
+**Outputs.** 200 `{"cancelled": <true when a running install was asked to stop>}`.
+**Errors.** Unknown id: 404 `engine_not_found`. Keyless: 401; another computer: 403.
+**Related.** S-22.3, S-22.4.
+
+### S-22.6 Removing an engine: `DELETE /admin/engines/{id}`
+
+**Status:** planned, not yet built
+**What it does.** Deletes the engine's active install and its kept previous install (and, for the NPU engine, asks whether to keep its downloaded models: they are kept unless `remove_models` is true). Models set to run on it stay in `gateway.toml` and can no longer be loaded until it is installed again (S-22.14). With `force`, models running on it are unloaded first (as an unload with `force`, S-10.8). Removing SGLang or vLLM leaves the private environment (S-22.10) in place for the other.
+**Inputs.** The engine id; query `force` and `remove_models` (`true` or `false`, default `false`).
+**Outputs.** 200 `{"started": true, "job": <job>}`; the job ends `success`, and the engine reads `installed: false`.
+**Errors.** Unknown id: 404 `engine_not_found`. Not installed: 409 `engine_not_installed`, `<name> is not installed.` An engine job running: 409 `engine_job_running`. A model running on it and no `force`: 409 `engine_in_use`, `<N> model(s) run on <name>; unload them first, or remove with force.` Keyless: 401; another computer: 403.
+**Related.** S-10.8, S-22.4, S-22.10, S-22.14, S-22.19.
+
+### S-22.7 Going back to the previous install: `POST /admin/engines/{id}/rollback`
+
+**Status:** planned, not yet built
+**What it does.** Makes the kept previous install (S-22.3) the active one again and removes the install that was active, so there is then nothing more to go back to (`rollback_version` becomes `null`). Models load with the restored version from their next load.
+**Inputs.** The engine id; query `force` (as S-22.6).
+**Outputs.** 200 `{"started": true, "job": <job>}`.
+**Errors.** Unknown id: 404 `engine_not_found`. No previous install: 409 `engine_rollback_unavailable`, `There is no earlier <name> install to go back to.` An engine job running: 409 `engine_job_running`. A model running on it and no `force`: 409 `engine_in_use`. Keyless: 401; another computer: 403.
+**Related.** S-22.3, S-22.4, S-22.6.
+
+### S-22.8 SGLang's hardware check
+
+**Status:** planned, not yet built
+**What it does.** Before anything is downloaded, and on Windows before WSL is looked at or touched, SGLang is checked against S-22.1: Linux, or Windows 10 version 21H2 or newer, or Windows 11, on a 64-bit Intel or AMD processor (the Windows versions NVIDIA supports for CUDA under WSL, https://docs.nvidia.com/cuda/wsl-user-guide/index.html); at least one NVIDIA card of compute capability 8.0 or newer; and an NVIDIA driver of version 580 or newer. The same check makes `supported` and `unsupported_reason` in `GET /admin/engines` (S-22.2). On a computer without such a card, such as the owner's laptop (Intel Arc 140V), SGLang reads `supported: false`.
+**Flag: only source is Studio** (the check comes before WSL; compute capability 8.0).
+**Inputs.** The system, the cards and the driver version.
+**Outputs.** `supported`, `unsupported_reason`.
+**Errors.** The reasons: `Requires an NVIDIA GPU with compute capability 8.0 or newer and driver 580 or newer.`; `Requires Windows 10 version 21H2 or newer on a 64-bit Intel or AMD processor.`; `SGLang is not available on macOS.`
+**Related.** S-12.3, S-13.5, S-22.1, S-22.2, S-22.3.
+
+### S-22.9 SGLang and vLLM on Windows: WSL
+
+**Status:** planned, not yet built
+**What it does.** On Windows, SGLang and vLLM run inside WSL (Microsoft's Windows Subsystem for Linux). When an install finds WSL missing (and `allow_wsl_install` was sent, S-22.3), the Gateway installs it with Microsoft's own command, `wsl --install --no-distribution` (https://learn.microsoft.com/windows/wsl/basic-commands), which shows one Windows permission prompt; no Linux distribution of Microsoft's is added. When Windows says a restart is needed, the job ends `restart_needed` with the message `Windows needs a restart to finish installing WSL. Restart the computer, then click Install again.`, and `wsl_environment.restart_needed` is true until then. Known problems end the job with their own message: virtualization turned off in the computer's firmware (`Turn on virtualization (VT-x or AMD-V) in the computer's BIOS or UEFI settings, then try again.`), Windows features WSL needs that are missing or turned off, the permission prompt refused, and WSL blocked by an organisation's policy. Turning features on or changing firmware settings is left to the owner.
+**Inputs.** The install.
+**Outputs.** WSL installed, or the job's message.
+**Errors.** As above; each ends the job with `error` (or `restart_needed`) and changes nothing else.
+**Related.** S-22.3, S-22.4, S-22.8, S-22.10.
+
+### S-22.10 The private Linux environment
+
+**Status:** planned, not yet built
+**What it does.** On Windows, SGLang and vLLM are installed into a Linux environment of the Gateway's own: a WSL distribution named `runvil-gateway`, made from a fixed Ubuntu 24.04 image downloaded from Ubuntu's published WSL images and checked against its checksum, with its disk stored in `<cache_dir>/engines/wsl`. It is created by the first such install and shared by both engines. The Gateway may ask WSL which distributions exist (so as not to clash with a name), but it never starts, changes, reads inside or removes any distribution but its own, and never changes WSL's own settings. Before installing an engine there, it checks that the NVIDIA driver reaches inside the environment; when it does not, the job ends `error` with `The NVIDIA driver is not visible inside WSL. Update the NVIDIA driver for Windows, then try again.`
+**Flag: only source is Studio** (Ubuntu 24.04).
+**Inputs.** The install.
+**Outputs.** The private environment; `wsl_environment.installed`.
+**Errors.** A failed download, a checksum mismatch, or a failed import end the job with `error`, and a half-made environment is removed.
+**Related.** S-2.16, S-22.3, S-22.9, S-22.11.
+
+### S-22.11 Removing the private environment: `DELETE /admin/engines/wsl-environment`
+
+**Status:** planned, not yet built
+**What it does.** Removes the Gateway's own WSL distribution and its disk folder, and with them every engine installed there (SGLang and vLLM read `installed: false`). WSL itself and every other distribution are left untouched. With `force`, models running on those engines are unloaded first.
+**Inputs.** Query `force` (as S-22.6).
+**Outputs.** 200 `{"started": true, "job": <job>}`.
+**Errors.** Not on Windows, or no private environment: 409 `wsl_environment_not_installed`, `There is no private WSL environment to remove.` An engine job running: 409 `engine_job_running`. A model running on SGLang or vLLM and no `force`: 409 `engine_in_use`. Keyless: 401; another computer: 403.
+**Related.** S-22.4, S-22.6, S-22.10.
+
+### S-22.12 SGLang on Linux
+
+**Status:** planned, not yet built
+**What it does.** On Linux, SGLang is installed straight into `<cache_dir>/engines/sglang`, with no WSL, by the same steps, checks, cancel, roll back and removal (S-22.3 to S-22.7). Nothing is installed outside the program's folder and no system package is changed; when a system part SGLang needs is missing (for example a compiler), the job ends `error` naming it, for the owner to install.
+**Flag: only source is Studio** (the version installed: SGLang 0.5.20 with PyTorch built for CUDA 13, every package pinned by checksum; on Windows the same inside the private environment).
+**Inputs.** The install.
+**Outputs.** SGLang installed.
+**Errors.** As S-22.3 and S-22.4.
+**Related.** S-22.3 to S-22.8.
+
+### S-22.13 vLLM
+
+**Status:** planned, not yet built
+**What it does.** vLLM is installed, updated, cancelled, rolled back and removed as SGLang is (S-22.3 to S-22.7, S-22.9 to S-22.12), at a fixed version pinned by checksum. Its hardware check: Linux with an NVIDIA card of compute capability 7.0 or newer and a driver the pinned version needs, or with an AMD card vLLM supports with ROCm; or Windows (as S-22.8's Windows versions) through WSL with such an NVIDIA card. AMD cards are not offered under WSL.
+**Inputs.** The install.
+**Outputs.** vLLM installed.
+**Errors.** As S-22.3. Unsupported reasons: `Requires an NVIDIA GPU with compute capability 7.0 or newer, or on Linux an AMD GPU supported by vLLM with ROCm.`; `vLLM is not available on macOS.`
+**Related.** S-22.1, S-22.3 to S-22.12.
+
+### S-22.14 Choosing the engine for a model: `engine`
+
+**Status:** planned, not yet built
+**What it does.** Which engine runs a local model is its `engine` setting: `llama-cpp` (the default), `sglang`, `vllm` or `npu`. It is a key of the model's `[[local_model]]` entry (staged and applied as any setting, S-2.7, S-2.9) and a load setting the load route takes (S-10.5, S-11.1), remembered as S-10.6 says. What the model's `source` means follows the engine: with `llama-cpp` a GGUF file or `org/repo:QUANT` (sections 9 and 18); with `sglang` or `vllm` a Hugging Face repo `org/repo` (its full weights, downloaded whole on first load, S-18.43) or a folder on this computer holding a `config.json` and its weights (S-19.42); with `npu` a model name from the NPU engine's catalog (S-22.19). A full model with no `engine` set, found on disk (S-19.42, S-19.44), is listed but cannot be loaded until an engine is chosen. For an engine model, the load settings are `engine`, `context` (the longest context, passed to the engine; left out: the engine's own choice), `gpus` (S-22.15), `extra_args` (passed to the engine after its own options) and `env`; the llama.cpp-only settings of S-11.1 are refused.
+**Inputs.** `engine` in the entry or the load route body; the model's `source`.
+**Outputs.** The engine each load uses; `engine` in the model's details (S-9.17) and rows (S-22.16).
+**Errors.** As S-10.28's `invalid_load_settings` (400), every problem listed: `local_model "<name>".engine: one of llama-cpp, sglang, vllm, npu`; `` `<setting>` is a llama.cpp setting and does not apply to models on <name> ``. At load: the engine not installed: 409, `invalid_request_error`, `engine_not_installed`, `` `<model>` runs on <name>, which is not installed. Install it first (POST /admin/engines/<id>/install). ``; a source the engine cannot serve (a GGUF file on SGLang or vLLM, a full model on llama.cpp): 400 `engine_format_mismatch`, `` `<model>` is a <GGUF | full | NPU> model; <name> cannot serve it. ``; a full model with no engine: 400 `engine_required`, `` `<model>` is a full model; set its engine to sglang or vllm. ``; this computer cannot run the engine any more (for example a card removed): 409 `engine_unsupported` with S-22.8's reason. None of these marks the model `failed`.
+**Related.** S-2.7, S-2.9, S-9.17, S-10.5, S-10.6, S-10.28, S-11.1, S-18.43, S-19.42, S-19.44, S-22.15, S-22.16, S-22.19.
+
+### S-22.15 Loading and unloading a model on an engine
+
+**Status:** planned, not yet built
+**What it does.** A model on an engine loads, unloads and makes room as any local model (S-10): by the load and unload routes, by a request when `load_on_request` is on, by the start-up profile, and by idle unload (`idle_unload_save_slots` does not apply: conversations are not saved). A load downloads the model's files first when needed (S-18.43), then starts the engine (inside the private environment on Windows) and waits until it answers its health check; the model is then `ready`. The first start of a model can take a long time while the engine prepares itself for the card: the load fails only after 1 hour with no new output from the engine, or 4 hours in all (these replace S-1.11's limits for engine models). While it starts, the progress summary shows `Starting <name>` (S-10.23) and `GET /admin/load-progress` has `fraction: null` until the model is ready. The engine runs on the cards in `gpus`, numbered as `GET /admin/system` numbers them (S-12.10; under WSL the Gateway matches them to WSL's own numbers), or on every card it can use when `gpus` is left out; it may use at most `[local] vram_fraction` of each card's memory (S-12), and making room (S-10.11, S-10.12) counts that share as the model's use of each of those cards. An unload stops every process of the engine for that model, in the private environment too. Models on engines also load and unload during a llama.cpp update or switch, which concerns llama.cpp models only (S-13.27).
+**Flag: only source is Studio** (1 hour without output, 4 hours in all).
+**Inputs.** As S-10.
+**Outputs.** As S-10: the load route's answer, the model's state, `evicted`.
+**Errors.** As S-10.28; an engine that exits during its start, or stays silent or slow past the limits, is `model_load_failed` (502) with the engine's last 20 log lines, keys hidden (S-22.22).
+**Related.** S-1.11, S-10, S-10.23, S-10.28, S-12, S-12.10, S-13.27, S-18.43, S-22.14, S-22.22.
+
+### S-22.16 Engine models in the lists and the status
+
+**Status:** planned, not yet built
+**What it does.** A ready engine model is listed in `GET /v1/models` as any local model (S-9.1, S-9.2): `context` is the context the engine reports it runs with (always above 0, or the model is left out, C-5.2), and `thinking` follows S-6.21 from the model's own chat template. Every engine model's entry in `GET /v1/models`, `GET /admin/status` (S-10.25) and `GET /admin/library` (S-9.7) also carries `engine` (the id; `llama-cpp` for llama.cpp models). In the library, full models found on disk have `quant: null`, and NPU models `added_by: "npu"`. An engine model's states are those of S-10.1.
+**Inputs.** The engine models.
+**Outputs.** The entries and rows with `engine`.
+**Errors.** None of its own.
+**Related.** C-5.1, C-5.2, S-6.21, S-9.1, S-9.2, S-9.7, S-10.1, S-10.25.
+
+### S-22.17 Requests to an engine model
+
+**Status:** planned, not yet built
+**What it does.** Engine models answer `POST /v1/chat/completions` and `POST /v1/completions` (streamed or not), with the same checks before the model is used (S-5.1), recommended sampling and sampling defaults (S-6), tool-call repair (S-7), keep-alives, waiting and cancelling (S-8), and the contract's stream format (C-4.2), so the Harness client works with them unchanged. The request monitor records them (S-21.14): token counts come from the reply's `usage` (S-21.18); the speed fields that come from llama.cpp's `timings` are `null`; `first_token_ms` is measured as usual. Requests to engine models count in `GET /admin/requests`' `active_model`, `context_length` and `queue` as local models do (S-21.21).
+**Inputs.** Chat and completion requests naming an engine model.
+**Outputs.** The engine's answer, relayed.
+**Errors.** Any other model route naming an engine model (Anthropic messages and token counts, Responses, embeddings, rerank, `/tokenize`, `/detokenize`, `/props`, `/slots`, `/metrics`): 400, `invalid_request_error`, `engine_route_unsupported`, `` `<model>` runs on <name>, which answers only chat completions and completions. ``
+**Related.** C-4.2, S-5.1, S-6, S-7, S-8, S-21.14, S-21.18, S-21.21.
+
+### S-22.18 The AMD NPU engine
+
+**Status:** planned, not yet built
+**What it does.** The `npu` engine runs small models on the AI chip of AMD Ryzen AI processors, which uses less power than the graphics card. It is AMD's Lemonade server with its FastFlowLM backend (https://github.com/lemonade-sdk/lemonade, https://github.com/FastFlowLM/FastFlowLM), installed into `<cache_dir>/engines/npu` with the steps, checks, cancel, roll back and removal of S-22.3 to S-22.7 (no WSL). Its hardware check: Windows, an AMD Ryzen AI processor whose NPU FastFlowLM supports, and AMD's NPU driver at the version FastFlowLM's documentation requires. On other processors, the owner's laptop's Intel NPU among them, it reads `supported: false`.
+**Inputs.** The install.
+**Outputs.** The NPU engine installed.
+**Errors.** As S-22.3. Unsupported reasons: `Requires an AMD Ryzen AI processor with a supported NPU.`; `Requires AMD's NPU driver <version> or newer.`; `The NPU engine is available on Windows only.`
+**Related.** S-22.1, S-22.3 to S-22.7, S-22.19.
+
+### S-22.19 NPU models: `GET /admin/engines/npu/models`
+
+**Status:** planned, not yet built
+**What it does.** Lists the models of the NPU engine's own catalog, each with whether it is downloaded; a model is downloaded with `POST /admin/engines/npu/download` (shown in the download list, S-18.16, and cancelled as any download, S-18.17) into `<models_dir>/npu`. Downloaded NPU models appear in the library (S-9.7, `engine: "npu"`) and load, answer and unload as S-22.15 and S-22.17 say (no card is used, so `gpus` and `vram_fraction` do not apply), and are removed with Remove from disk (S-19.24). The NPU engine must be installed for both routes.
+**Inputs.** `POST /admin/engines/npu/download` with `{"model": "<catalog name>"}`.
+**Outputs.** 200 `{"models": [{"name", "size_bytes", "context", "downloaded"}]}`; the download: 202 with the download job (S-18.15).
+**Errors.** Not installed: 409 `engine_not_installed`. A name not in the catalog: 404 `model_not_found`. Too little space: `insufficient_disk_space` (S-18.20). Keyless: 401; another computer: 403.
+**Related.** S-9.7, S-18.15 to S-18.17, S-18.20, S-19.24, S-22.15, S-22.17, S-22.18.
+
+### S-22.20 Engine logs as log sources
+
+**Status:** planned, not yet built
+**What it does.** Each start of an engine model writes a log, as a model server start does (S-1.12): `<home>/.runvil/logs/<id>-<safe name>-<n>.log` (`sglang-`, `vllm-` or `npu-`), where `<n>` tells starts apart. Its first line is `# <program> <arguments>` with keys never in it (S-22.22), and every line the engine writes follows. These files are log sources (S-21.3) in families `sglang`, `vllm` and `npu`, and the engine jobs' logs (S-22.21) in family `engine-install`: per family, the 10 most recently changed regular files, newest first, listed after the model server logs and before `gateway.log` (S-21.4), with ids `<family>:` followed by the first 16 lower-case hexadecimal digits of the SHA-256 of the full path, treated as S-21.3 says. A running engine model's log counts as a running model server's for `is_current` and the default source (S-21.5). They are read, followed and exported as S-21.6 to S-21.10 say; in the export each is the member `<family>/<file name>`.
+**Inputs.** The log folder's files.
+**Outputs.** The extra sources in `GET /admin/logs/sources`, `GET /admin/logs` and the export.
+**Errors.** As S-21.9 and S-21.10.
+**Related.** S-1.12, S-21.3 to S-21.10, S-22.21, S-22.22.
+
+### S-22.21 Engine job logs
+
+**Status:** planned, not yet built
+**What it does.** Each engine job (S-22.4) writes `<home>/.runvil/logs/engine-install-<id>.log` (`<id>` the engine or `wsl-environment`), emptied when a new job for it starts: the time and step of each phase, the commands run (keys never in them), their output, and the outcome. A job's `error` names the file, so the owner can open it in the log viewer (S-20.36, family `engine-install`, S-22.20).
+**Inputs.** The engine jobs.
+**Outputs.** The job log.
+**Errors.** None reported to callers.
+**Related.** S-20.36, S-22.4, S-22.20.
+
+### S-22.22 Keys stay out of engine command lines and logs
+
+**Status:** planned, not yet built
+**What it does.** Each engine start gets a new random key, as a model server does (S-1.7), and the Gateway's Hugging Face token (S-2.25) when the model needs one; both reach the engine only through its environment, never its command line, so neither is in a log's first line or in the process list. Every line of an engine's log and of a job log, when read, followed or exported, and the log lines quoted in load errors, have keys hidden by S-21.11 to S-21.13 and S-21.26, as model server logs do. The Gateway's own key and callers' headers never reach an engine.
+**Inputs.** Engine starts; log lines.
+**Outputs.** Logs and command lines without keys.
+**Errors.** None.
+**Related.** S-1.7, S-2.25, S-3.15, S-21.11 to S-21.13, S-21.26, S-22.15, S-22.20, S-22.21.
+
+### S-22.23 Speed lines for engine models
+
+**Status:** planned, not yet built
+**What it does.** Every `[local] stats_interval_seconds` (S-21.25), each loaded SGLang or vLLM model's engine is read at its own `/metrics` with the same limits as S-21.25, and the same `model_speed` line is written to `gateway.log` from two readings: `generated_tokens_per_second` from the growth of the generated-token counter (`sglang:generation_tokens_total`, `vllm:generation_tokens_total`), `prompt_tokens_per_second` from the prompt-token counter (`sglang:prompt_tokens_total`, `vllm:prompt_tokens_total`), `running` and `waiting` from the running and waiting request gauges (`sglang:num_running_reqs` and `sglang:num_queue_reqs`; `vllm:num_requests_running` and `vllm:num_requests_waiting`); `decode_calls_per_second` is left out. Names are those of SGLang's and vLLM's metrics documentation (https://docs.sglang.ai/references/production_metrics.html, https://docs.vllm.ai/en/latest/usage/metrics.html). The same rules apply for when nothing is written and for failed readings. NPU models write no speed lines.
+**Inputs.** `[local] stats_interval_seconds`; each engine's `/metrics`.
+**Outputs.** Speed lines in `gateway.log`.
+**Errors.** As S-21.25.
+**Related.** S-21.1, S-21.25.
+
+### S-22.24 Engine processes when the Gateway starts and stops
+
+**Status:** planned, not yet built
+**What it does.** Engine processes are recorded with the model servers (S-1.14), end with the Gateway as model servers do (S-1.22, S-1.23, S-1.24), and those left by an earlier Gateway that crashed are stopped at the next start by S-1.15's rules, so a process that is not provably one the Gateway started is never touched. An engine model whose engine dies while it is `ready` is treated as S-1.17 and S-1.18 say. A running engine job is stopped by the Gateway's stop as a cancel (S-22.5).
+**Inputs.** Gateway start and stop; engine processes.
+**Outputs.** No engine process outlives the Gateway.
+**Errors.** None reported to callers.
+**Related.** S-1.14, S-1.15, S-1.17, S-1.18, S-1.22 to S-1.24, S-22.5.
+
+### S-22.25 Engines on the Settings page
+
+**Status:** planned, not yet built
+**What it does.** The Settings page has an Engines screen at `#/settings/engines` (placed there until the owner's layout says otherwise, S-20.7) that shows `GET /admin/engines` (S-22.2): each engine with its state, version and why it cannot run here; "Install engine" (S-22.3), asking first in the page's own panel when the download is large or WSL must be installed, and sending `confirm_large` and `allow_wsl_install`; the job's message and progress while it runs, asked every second (S-22.4), with Cancel (S-22.5); "Roll back" when a previous install is kept (S-22.7); "Remove engine" (S-22.6) and, on Windows, "Remove WSL environment" (S-22.11), each after a confirmation in the page's own panel; and the NPU catalog with Download (S-22.19). On a model's panel (S-20.10), the engine can be chosen among the installed engines that can serve it (S-22.14), staged as any setting. It works in a browser and in Workshop's panel alike.
+**Inputs.** The routes named.
+**Outputs.** The screen.
+**Errors.** Each route's error `message` is shown.
+**Related.** S-20.4, S-20.6, S-20.7, S-20.10, S-22.2 to S-22.7, S-22.11, S-22.14, S-22.19.
