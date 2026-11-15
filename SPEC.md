@@ -4909,3 +4909,479 @@ On the Anthropic routes the same status and message come in Anthropic's shape (S
 **Outputs.** PNG or JPEG pictures the model server reads.
 **Errors.** As S-14.20 to S-14.26.
 **Related.** S-14.20, S-14.21.
+
+## 15. Adapters, helper models and embeddings
+
+This section covers three companions of a local model: fine-tune adapters (LoRA) attached at load, helper models and other ways of drafting tokens ahead that make replies faster (speculative decoding), and embeddings, with the default embedding model the Gateway adds by itself; it also covers rerank. The contract's embeddings and rerank routes are C-15.1 and C-15.2, which the owner kept; who may call them is section 3's (both need the key or the sign-in cookie, S-3.2, S-3.6). Memory estimates for adapters and helpers are section 12's (S-12.24, S-12.30), downloads in general section 18's, and the rule that the default embedding model never pushes other models out is S-10.13.
+
+### S-15.1 Adapters as a load setting: `adapters`
+
+**Status:** built, tested with the fake server only
+**What it does.** A local model may run with up to 8 fine-tune adapters. `adapters` is a list of `{"path": "<adapter file>", "scale": <number>}`; in `gateway.toml`, `adapters = [{ path = "<file>", scale = 1.0 }]` on a `[[local_model]]` entry. It is set in the entry (S-2.26) or given in a call to `POST /admin/load-model` (S-10.5), and a call's list is kept for later loads as S-10.6 says. Left out or `null`: not set; `[]`: no adapters, replacing a list set earlier. `scale` left out or `null` is 1. The list is checked wherever it is given, every problem reported:
+- not a list, or an item not an object: `` `adapters` must be a list of {"path": "<adapter file>", "scale": <0 to 2>} objects ``; an item key other than `path` and `scale`: `` `adapters`: `<key>` is not an adapter field (use `path` and `scale`) ``;
+- `path` missing, not text, or (surrounding spaces removed) empty or over 512 characters: ``each LoRA needs a `path` of 1 to 512 characters``;
+- `scale` not a number from 0 to 2: ``LoRA '<path>': `scale` must be a number from 0 to 2``;
+- more than 8 items: `` `adapters` may name at most 8 adapters ``; the same `path` text twice: `duplicate LoRA path '<path>'; list each adapter at most once`.
+The limits (0 to 2, at most 8, each once): **Flag: only source is Studio**.
+**Inputs.** `adapters` in the entry or the load route's body.
+**Outputs.** The adapters each load uses.
+**Errors.** In `gateway.toml`: a problem of S-2.4, written `local_model "<name>": <message>` (start-up stops, or 422 `config_write_rejected` when staging or applying). On the load route: 400 `invalid_load_settings`, the problems joined by `; ` (S-11.2), and nothing is stopped, loaded or remembered.
+**Related.** S-2.4, S-2.26, S-10.5, S-10.6, S-11.1, S-11.2, S-15.2 to S-15.9.
+
+### S-15.2 How adapters reach the model server
+
+**Status:** built and tested with a real model
+**What it does.** At each start of the model server, after the projector option (S-14) and before the other load settings and `extra_args` (S-11.3), each adapter in order gives: nothing when its scale is 0; `--lora <file>` when its scale is exactly 1; otherwise `--lora-scaled <file>:<scale>`, the scale written in its shortest form (`0.5`, `1.5`). These are llama.cpp's options (llama-server README). The model server splits a list of adapters at `,` and `FILE:SCALE` at every `:`, so before anything is stopped or started:
+- a path holding `,` is refused: `LoRA '<path>': llama-server splits adapter lists at ',', so the path can't contain one`;
+- for a scale other than 1, a path holding `:` is refused: `LoRA '<path>': llama-server reads a scale as FILE:SCALE and can't split this path at ':'. Use scale 1, or keep the adapter on the same drive as the Gateway's working folder`; except on Windows a path `X:\rest` or `X:/rest` with no other `:`, where `X` is the drive of the Gateway's working folder (letter case ignored), which the model server shares: it is passed as `\rest`.
+`--lora` and `--lora-scaled` written in a hand-written `extra_args` list are passed as written, after these (S-11.16).
+**Inputs.** The adapters in effect; the Gateway's working folder.
+**Outputs.** The model server's adapter options.
+**Errors.** The two refusals above: 400 `invalid_load_settings` on the load route; 400 `invalid_adapter` on any other load (S-15.10); a problem of S-2.4 in `gateway.toml`.
+**Related.** S-11.3, S-11.16, S-14, S-15.1, S-15.10.
+
+### S-15.3 Who may name an adapter file
+
+**Status:** built, tested with the fake server only
+**What it does.** Every holder of the key or the sign-in cookie may name any adapter file on this computer, in an entry or a load route call, inside or outside the Gateway's folders (keyless requests can neither load nor stage, S-3.2, S-3.6). Two kinds of path are refused from the text alone, before any file call, wherever adapters are named (`gateway.toml` at start-up, a staged edit, a load route call, and before every load, for adapters set earlier): a path on another computer or a device (S-2.18; this refusal is kept on purpose, because Windows would send the owner's sign-in details to the computer it names), and a path inside another app's private folder (S-2.19).
+**Inputs.** Each adapter's `path`.
+**Outputs.** The path accepted, or refused.
+**Errors.** `LoRA '<path>' is a network or device path; only files on this computer's drives may be named (Windows would contact the computer it names)`; `LoRA '<path>' is inside another app's private folder, which the Gateway never reads or writes.` Statuses: a problem of S-2.4 in `gateway.toml` or a staged edit; 400 `invalid_load_settings` on the load route; 400 `invalid_adapter` before any other load.
+**Related.** S-2.18, S-2.19, S-3.2, S-3.6, S-15.1, S-15.4, S-15.5.
+
+### S-15.4 Adapters a load route call names go to the model server as given
+
+**Status:** built and tested with a real model
+**What it does.** An adapter named in the call to `POST /admin/load-model` (or `POST /models/load`) that starts this load is not looked at before the model server starts: beyond S-15.1 to S-15.3 and S-15.6, nothing checks that the file exists or is an adapter (only its size is read for the memory estimate, S-12.24). A path that is not a usable adapter (missing, a folder, unreadable, not a GGUF file, another kind of adapter) is passed to the model server, which fails to start; the load fails as any failed start does (502 `model_load_failed`, S-10.28), with the error text of S-15.8. Models unloaded to make room for it stay unloaded, and a running copy of the same model was stopped first (S-10.7). One exception: a path the adapter list (S-15.11) shows as a PEFT folder gets S-15.12's refusal before anything is stopped.
+**Inputs.** The load route call's `adapters`.
+**Outputs.** The model server's options, unchecked.
+**Errors.** A failed start: 502 `model_load_failed` (S-10.28, S-15.8).
+**Related.** S-10.5, S-10.7, S-10.28, S-12.24, S-15.5, S-15.8, S-15.12.
+
+### S-15.5 Adapters set in an entry are checked
+
+**Status:** built, tested with the fake server only
+**What it does.** Adapters that a staged edit adds or changes in a `[[local_model]]` entry (S-2.7), and, before each load, the adapters that load takes from the model's entry rather than from the load route call that started it (loads started by a request, by the start-up profile, or by a load route call that gave no `adapters`), get these checks, each adapter with a scale above 0, in this order, before anything is unloaded or started. Each message names only the path as written and a plain reason; nothing read from the file is ever shown:
+1. a folder: `LoRA '<path>' is a folder, not a GGUF adapter file`;
+2. not there: `LoRA '<path>' is no longer present on disk`;
+3. a file that cannot be opened for reading: `LoRA '<path>' can't be read`;
+4. its GGUF header's key-value part cannot be read whole, or does not say `general.type` = `adapter`: `LoRA '<path>' is not a GGUF LoRA adapter (its header doesn't say general.type = adapter)`;
+5. its header does not say `adapter.type` = `lora`, the only kind the model server loads: `LoRA '<path>' is not a LoRA adapter llama-server can load (its header doesn't say adapter.type = lora)`.
+A file cut off after the header's key-value part passes and is refused by the model server at start (S-15.8). The header keys are llama.cpp's own (GGUF specification, https://github.com/ggml-org/ggml/blob/master/docs/gguf.md; llama.cpp's adapter loading).
+**Inputs.** The adapters of a staged edit or of the model's entry.
+**Outputs.** The adapters accepted, or the first problem per adapter.
+**Errors.** When staging: 422 `config_write_rejected` with the messages (S-2.7). Before a load: 400 `invalid_adapter` (S-15.10).
+**Related.** S-2.7, S-10.28, S-15.4, S-15.8, S-15.10.
+
+### S-15.6 The same adapter file twice
+
+**Status:** built, tested with the fake server only
+**What it does.** Two adapters with a scale above 0 that are the same file, judged from their spellings alone (each made absolute against the Gateway's working folder, `.` and `..` worked out, letter case ignored on Windows; the disk is not asked, so links are not followed), are refused wherever adapters are named and before every load: `LoRA '<second path>' is the same file as '<first path>'; list each adapter at most once`.
+**Inputs.** The adapters.
+**Outputs.** The list accepted, or refused.
+**Errors.** As S-15.3's statuses.
+**Related.** S-15.1, S-15.3.
+
+### S-15.7 A model file that is itself an adapter
+
+**Status:** built, tested with the fake server only
+**What it does.** Before every load, a model whose file exists and whose GGUF header says `general.type` = `adapter` is refused before anything is unloaded or started; a model downloaded from Hugging Face gets the same check once its file is on disk (S-18).
+**Inputs.** The model's file header (S-9.16).
+**Outputs.** None of its own.
+**Errors.** 400 `invalid_adapter`, `This GGUF is a LoRA adapter and needs a matching base model. Select a full model GGUF for chat, or use this adapter with its base model.`
+**Related.** S-9.16, S-15.10, S-18.
+
+### S-15.8 Error texts never show a file's contents
+
+**Status:** built and tested with a real model
+**What it does.** The model server writes to its output every header value of an adapter or GGUF file it reads, the value it did not expect, and the first bytes of a file that is not a GGUF file, and a failed load's error quotes the model server's last lines (S-1.12, S-10.28). So, in every error text a caller can see (the load's answer, a request that started the load, the model's `error` in `/admin/status`), the lines where the model server quotes a file are left out: each line naming one of llama.cpp's adapter or GGUF reading functions (a word starting `llama_adapter_`, `llama_lora_adapter_` or `gguf_`, followed by `:`), together with the lines after it up to the next line that starts like a model server line (after an optional time stamp of digits and dots, then a capital letter and a space: up to two words, then a name of letters, digits, `_` and `.`, then `:` followed by a space or the line's end). The error quotes the last 20 of the remaining lines, after the line `(N line(s) where llama-server quotes what it read from an adapter or GGUF file left out here; the load log has them)` when any were left out. The model server's log file (S-1.12, readable only by the owner's pages, S-21) keeps every line.
+**Inputs.** The model server's last output.
+**Outputs.** The error text.
+**Errors.** None of its own.
+**Related.** S-1.12, S-10.25, S-10.28, S-15.4, S-15.5, S-21.
+
+### S-15.9 Adapters and starting a model again
+
+**Status:** built, tested with the fake server only
+**What it does.** Adapters count among the load settings S-10.7 compares, as the model server would see them: adapters with scale 0 are left out (a list of only such adapters is the same as none, and adding or removing one starts nothing again). A running model whose adapters change shows `reload_required` and is started again by the next load route call (S-10.7). The model's details show its adapters in `load_settings` (S-9.17).
+**Inputs.** The adapters in effect and those it runs with.
+**Outputs.** `reload_required`; a restart at the next load.
+**Errors.** None of its own.
+**Related.** S-9.17, S-10.7, S-11.3.
+
+### S-15.10 Statuses and codes of adapter refusals
+
+**Status:** planned, not yet built
+**What it does.** Refusals of adapters use the contract's envelope (C-11.1) and S-4.19's rule for statuses: in `gateway.toml` at start-up, a problem of S-2.4 (start-up stops); when staging or applying, 422 `config_write_rejected`; on the load route (and `POST /models/load`), the list's own problems (S-15.1 to S-15.3, S-15.6) are 400 `invalid_load_settings`; any other refusal before a load (S-15.2, S-15.3, S-15.5 to S-15.7, S-15.12), on the load route or a request that loads, is 400, type `invalid_request_error`, code `invalid_adapter`, and leaves the model's state as it was (not `failed`). A start the model server refuses is 502 `model_load_failed` (S-10.28). On the Anthropic routes these come in Anthropic's shape (S-4.8).
+**Inputs.** None.
+**Outputs.** None of its own.
+**Errors.** As above.
+**Related.** C-11.1, S-2.4, S-2.7, S-4.8, S-4.19, S-10.28, S-11.2.
+
+### S-15.11 Listing adapters: `GET /admin/adapters`
+
+**Status:** built and tested with a real model
+**What it does.** Lists the fine-tune adapters found on this computer, for the Settings page. Reachable from this computer only, with the key or the sign-in cookie (S-3.4, S-3.6). It looks in the models folder (`[local] models_dir`) with all its subfolders, then in each scan folder (`[local] scan_dirs`, S-19) with its own `subfolders` setting, never entering the models folder from a scan folder nor any refused place (S-2.18, S-2.19); a folder searched counts too. Entries are visited in name order; at most 2,000 entries are looked at in each place searched (the models folder with everything under it is one place, each scan folder with its subfolders another). What counts: `.gguf` files (any letter case) whose header says `general.type` = `adapter`; and folders that look like a PEFT adapter (holding `adapter_config.json`, or a file whose name starts `adapter_model` and ends `.safetensors` or `.bin`, letter case ignored). Each path once (letter case ignored on Windows), newest modification time first, then by path.
+**Inputs.** None.
+**Outputs.** 200 `{"adapters": [...], "models_dir": "<the models folder's full path>"}`, each entry:
+- `title`: the path from the folder searched, `/` between parts, `.gguf` removed (the folder's own name for the folder itself);
+- `path`: the full path (a Windows `\\?\` prefix removed), as it may be given in `adapters`; paths are shown as they are to every caller this route admits;
+- `base_model`: S-15.12's, or `null`;
+- `source`: `models_dir` or `scan_folder`;
+- `format`: `gguf` for a GGUF adapter, `peft` for a PEFT folder;
+- `size_bytes`: a file's size, or a folder's files added up (at most 2,000 entries);
+- `features`: `null` for a GGUF adapter; for a PEFT folder, S-15.12's.
+**Errors.** A keyless request: 401 (S-3.2). Another computer: 403 (S-3.4).
+**Related.** S-2.18, S-2.19, S-3.2, S-3.4, S-3.6, S-15.12, S-19.
+
+### S-15.12 Base models and PEFT folders in the list
+
+**Status:** built, tested with the fake server only
+**What it does.** For each entry of S-15.11:
+- **A GGUF adapter's base model:** its header's `general.base_model.0.repo_url` when that is `https://huggingface.co/<org>/<name>` (giving `<org>/<name>`); else `base_model` in an `export_metadata.json` in its folder, then in the folder above (**Flag: only source is Studio**: that file is written by one fine-tuning tool's GGUF export); else `base_model_name_or_path` in an `adapter_config.json` beside it; else the header's `general.base_model.0.name`.
+- **A PEFT folder's base model:** `base_model_name_or_path` in its `adapter_config.json`.
+- **A PEFT folder's `features`**, from its `adapter_config.json` (`null` without one): `dora` (`use_dora` true, or `fine_tune_type` `dora` in any letter case); `full_state` (true when `full_state_modules` or `modules_to_save` is a non-empty list or object; otherwise from `adapter_model.safetensors`: true when any tensor name lacks `.lora_`; else from `adapters.safetensors`: true when any tensor name does not end in `.lora_a`, `.lora_b` or `.m`, `__metadata__` left out; `null` when neither can be read); `moe_target_parameters` (`target_parameters` not empty); `non_uniform` (`rank_pattern` or `alpha_pattern` not empty, or one of the per-module rank and scale keys an MLX fine-tuning export writes, whose names are listed in REQUIREMENTS.md).
+- **A PEFT folder named as an adapter** to load (one the list shows) is refused, since the model server loads only GGUF adapters: `LoRA '<path>' is a PEFT adapter folder; llama-server loads only GGUF adapters (convert it with llama.cpp's convert_lora_to_gguf.py)`.
+JSON files may start with a byte-order mark. The keys are Hugging Face PEFT's (https://huggingface.co/docs/peft) and MLX-LM's adapter files; the base-model header keys are GGUF's. Which keys make `full_state` and `non_uniform`: **Flag: only source is Studio**.
+**Inputs.** The adapter files and folders.
+**Outputs.** `base_model`, `features`; the PEFT refusal.
+**Errors.** The PEFT refusal: as S-15.10.
+**Related.** S-15.4, S-15.10, S-15.11, S-15.13.
+
+### S-15.13 An adapter's base model by its path: `GET /admin/adapters/base-model?path=`
+
+**Status:** built, tested with the fake server only
+**What it does.** Tells which base model a PEFT adapter folder needs, from the path alone (the list is not consulted; a relative path is read from the Gateway's working folder). Reachable from this computer only, with the key or the sign-in cookie (S-3.4, S-3.6). A path refused by S-2.18 or S-2.19, from its text or where it resolves, gets the 404 below without any other file call. It answers only when the path is a folder holding `adapter_config.json`, or a file named `adapter_model*.safetensors` or `adapter_model*.bin` (letter case ignored, first 2,000 entries), and then:
+1. with `adapter_config.json`: read as UTF-8 (a leading byte-order mark skipped), it must be a JSON object, else 404; a non-empty text `base_model_name_or_path` is the answer;
+2. otherwise the folder's own name, read as a training-run folder name: split at its last `_`; the part after must be 6 or more ASCII digits, optionally followed by `-` and 2 or more digits; in the part before, the last `__project-` that is not the escaped `__project--`, and everything after it, are cut off, then `__project--` becomes `__project-`; what is left must start with a fixed prefix followed by `_`, and the rest must be 1 to 96 of `A-Z a-z 0-9 _ . -`, without `--` or `..`, not starting or ending with `-` or `.`, not ending `.git`; the answer is `<organisation>/<rest>`. The prefix and the Hugging Face organisation are one fine-tuning tool's and are given in REQUIREMENTS.md (**Flag: only source is Studio**).
+A GGUF adapter, listed or not, gets the 404 (its base model is in the list, S-15.12).
+**Inputs.** Query parameter `path` (required).
+**Outputs.** 200 `{"path": "<path as given>", "base_model": "<name>"}`.
+**Errors.** `path` missing or empty: 400 `malformed_request`. Anything else (a GGUF file, a folder without adapter files, a name that does not read, a refused path): 404, type `invalid_request_error`, code `base_model_not_found`, `Could not determine base model for LoRA: <path>`. A keyless request: 401 (S-3.2). Another computer: 403 (S-3.4).
+**Related.** S-2.18, S-2.19, S-3.2, S-3.4, S-3.6, S-15.11, S-15.12.
+
+### S-15.14 Helper-model decoding: `[local_model.speculative]`
+
+**Status:** built, tested with the fake server only
+**What it does.** Each local model chooses how its model server drafts tokens ahead (speculative decoding), with the existing format's companion table (C-12.3):
+
+| Key | Value | Left out |
+|---|---|---|
+| `type` | `auto`, `off`, `mtp`, `dspark`, `dflash`, `eagle3`, `ngram`, `mtp-ngram` or `ngram-simple` | `auto` |
+| `draft_max` | Tokens a helper drafts per step, a whole number from 1 to 16 | S-15.21 |
+
+`type` is read with surrounding spaces removed and in any letter case; blank is `auto`. Other spellings are read as these: `default` as `auto`; `draft-mtp` (the existing format's and llama.cpp's spelling) as `mtp`; `draft-dspark`, `draft-dflash`, `draft-eagle3` as `dspark`, `dflash`, `eagle3`; `ngram-mod` as `ngram`; `mtp+ngram` as `mtp-ngram`; `none`, `disable` and `disabled` as `off`; a comma list (such as `ngram-mod,draft-mtp`) as `mtp-ngram` when it holds both an MTP and an n-gram spelling, `mtp` or `ngram` when it holds one, else `auto`; any other text as `auto` (a misspelling falls back to the safe choice). The same keys may be given in a load route call as `"speculative": {"type": ..., "draft_max": ...}` and are kept for later loads as S-10.6 says. A running model whose `type` or `draft_max` changes shows `reload_required` (S-10.7); `auto` and left out count as the same.
+**Inputs.** The entry's table; the load route's `speculative`.
+**Outputs.** The mode and depth each load uses.
+**Errors.** `type` not text: `` `speculative.type` must be a string ``; `draft_max` `true` or `false`: `` `speculative.draft_max`: Expected a number, got a boolean. ``; otherwise not a whole number from 1 to 16: `` `speculative.draft_max` must be a whole number from 1 to 16 ``. In `gateway.toml`: a problem of S-2.4 (`local_model "<name>": <message>`); on the load route: 400 `invalid_load_settings` (S-11.2).
+**Related.** C-12.3, S-2.26, S-10.6, S-10.7, S-11.1, S-11.2, S-15.15 to S-15.30.
+
+### S-15.15 What the model server build offers
+
+**Status:** built and tested with a real model
+**What it does.** The choice of options depends on what the installed model server accepts, read from its help (S-11.13), using the `--spec-type` option's block of help lines (its line and the description lines after it; without such a block, every help line naming `--spec-type`):
+- MTP: `draft-mtp` when that text is in the block, else `mtp` when that word is (not inside a longer name); none when the help could not be read or has no `--spec-type` block. DSpark, DFlash and EAGLE-3: `draft-dspark`, `draft-dflash`, `draft-eagle3` as words in the block, with a readable help only.
+- An option is "real" when the help names it and its block does not say "argument has been removed". N-gram settings: the current names when `--spec-ngram-mod-n-match`, `--spec-ngram-mod-n-min` and `--spec-ngram-mod-n-max` are all real; the older ones when `--spec-ngram-size-n`, `--draft-max` and `--draft-min` are; else none. The depth option: `--spec-draft-n-max` when real, else `--draft-max` when real, else `--spec-draft-n-max`.
+- The help is "inconclusive" when it could not be read or is empty. Whether `--no-spec-draft-backend-sampling` is real is noted.
+The option names are llama.cpp's (llama-server README).
+**Inputs.** The model server's help.
+**Outputs.** The types and options this build offers.
+**Errors.** None: an unreadable help gives "inconclusive".
+**Related.** S-11.13, S-15.18 to S-15.22.
+
+### S-15.16 Helper files beside a model: names and pairing
+
+**Status:** built and tested with a real model
+**What it does.** Helper files are looked for beside the model's file (for a downloaded model, beside its downloaded file; helpers recorded with its download come first, S-15.27). F is the model's folder; the search root R is F, or F's parent when F's name is a quant label (such as `Q4_K_M` or `UD-Q4_K_XL`, optionally followed by `-<n>bpw`). Names are compared in lower case.
+- A helper's *family* is its file name without `.gguf`, without its kind's `<kind>-` prefix, a shard suffix `-NNNNN-of-NNNNN`, a trailing `-<KIND>`, a trailing quant label (an optional `UD-`, then one of `MXFP<n>…`, `NVFP<n>…`, `IQ<n>_<X>…`, `TQ<n>_<n>` or `PTQ<n>_<n>`, `Q<n>_K_<X>`, `Q<n>_<n>` with an optional `_G<n>` or `PQ…`, `Q<n>_K`, `BF16`, `F16`, `F32`, optionally followed by `-<n>bpw`), and, for MTP, a trailing `-shared`. A helper *pairs* with a model file when the model's file name starts with the family and the next character, if any, is not a letter or digit.
+- A helper named `<x>-NNNNN-of-MMMMM.gguf` is used through its first file, only when every file of the set is in the same folder; its size is the whole set's.
+The naming rules and the quant label list: **Flag: only source is Studio**.
+**Inputs.** The model's file and folder.
+**Outputs.** Candidate helper files, used by S-15.17 to S-15.19.
+**Errors.** None.
+**Related.** S-15.17 to S-15.19, S-15.27.
+
+### S-15.17 MTP head files
+
+**Status:** built, tested with the fake server only
+**What it does.** A model whose header has `<arch>.nextn_predict_layers` above 0 carries its own MTP head, and no head file is looked for (one beside it is never passed). Otherwise the head file is: a file in F, `F/assets` or R named `mtp-*.gguf` that pairs (S-15.16), the most specific family (the longest) first, else by name; or a file in a folder named `mtp` (any letter case) inside those, named `mtp-*.gguf` or `*-mtp.gguf`, that pairs, ranked by family, then precision (`Q8_0`, `Q6_K`, `Q5_K`, `Q4_K` or `Q4_0`, `BF16` or `F16`, others), then names with `-shared-` last, then size, then name; a folder copy is used only when its family is more specific than the best top-level one. A head file the model server cannot open on its own (its tensor list has no `token_embd.weight` and its header does not say `<arch>.nextn_shared_target_tensors` = true; an unreadable file counts as fine) is dropped with a warning in the log and remembered as "unloadable" (S-15.18). The header keys are llama.cpp's.
+**Inputs.** The model's header; files beside it.
+**Outputs.** The MTP head file, or none, or "unloadable".
+**Errors.** None.
+**Related.** S-15.16, S-15.18, S-15.20.
+
+### S-15.18 DSpark and DFlash helper files
+
+**Status:** built and tested with a real model
+**What it does.**
+- **DSpark helper:** files in F, `F/assets`, R, and a folder named `dspark` in each, named `dspark-*.gguf` or with a name (without shard suffix) ending `-dspark`, that pair; ranked by family, then precision (`Q8_0`, `Q4_0`, `BF16` or `F16`, others), size, name.
+- **DFlash helper:** files named `dflash-*.gguf` in F and R only. One whose family pairs with another GGUF file in those folders, and not with this model, is left out. Ranked: those that pair with this model first (most specific family first), then the rest; then precision as for DSpark, size, name. The first whose header says `general.architecture` = `dflash` is used.
+**Inputs.** Files beside the model.
+**Outputs.** The DSpark and DFlash helpers, or none.
+**Errors.** None.
+**Related.** S-15.16, S-15.20.
+
+### S-15.19 What counts as an MTP model
+
+**Status:** built and tested with a real model
+**What it does.** For the choice of options (S-15.20), a model is an *MTP model* when its header has `nextn_predict_layers` above 0, or its name (the `org/repo` of a downloaded model, else its file's path) or file name holds `-mtp` or matches `gemma[-_]?4[-_]` (Gemma 4 ships its head as a separate file), or an MTP head file was found or dropped as unloadable (S-15.17). It is *too small* when its name gives fewer than 3 billion parameters (the first of `a<n>b`, `e<n>b` or `<n>b` between `-`, `_`, `/` or the ends; `m` in place of `b` means millions) and there is no MTP head file. Its *head is missing* when there is no head file and no own head, and it has a Gemma 4 name or an unloadable head. These rules (the name patterns and the 3 billion): **Flag: only source is Studio**.
+**Inputs.** The model's names and header; S-15.17's result.
+**Outputs.** MTP model, too small, head missing.
+**Errors.** None.
+**Related.** S-15.17, S-15.20.
+
+### S-15.20 The options for each mode
+
+**Status:** built and tested with a real model
+**What it does.** At each start of the model server, the speculative options go after the Gateway's own options and before `extra_args` (S-11.3). D is the depth option and its value (S-15.21). "N-gram" means `--spec-type ngram-mod --spec-ngram-mod-n-match 24 --spec-ngram-mod-n-min 48 --spec-ngram-mod-n-max 64` (older builds: `--spec-ngram-size-n 24 --draft-min 48 --draft-max 64`), or nothing with reason `build_outdated` on a build without n-gram settings (S-15.15). "Default" means `--spec-default` (llama-server's own default strategy), added whatever the build lists, so on a build without that option a load in `auto` fails at start until the model is set to `off` (S-11.17). "The fallback" (head missing) is n-gram when the build has n-gram settings, else default, with reason `helper_unloadable` (an unloadable head) or `helper_not_found`. "MTP" is, when the build has no MTP type, default with reason `build_lacks_type` (none when the help is inconclusive); else `[--model-draft <head file>] --spec-type <draft-mtp or mtp> D`, and *chained* with n-gram the type is `ngram-mod,<draft-mtp or mtp>` followed by the n-gram settings (older builds: only `--spec-ngram-size-n 24`). "A helper file" of kind K (dspark, dflash) is `--model-draft <file> --spec-type draft-K D`. By mode:
+- `off`: nothing. `ngram-simple`: `--spec-type ngram-simple`. `ngram`: n-gram. `eagle3`: default, reason `helper_not_found` (or `build_lacks_type` when the build has no `draft-eagle3`).
+- `dspark`, `dflash`: the build has no such type: default, reason `build_lacks_type`; no helper found: default, reason `helper_not_found`; else the helper file.
+- `mtp`, `mtp-ngram`: not an MTP model: default for `mtp`, n-gram for `mtp-ngram`; head missing: the fallback; else MTP (chained for `mtp-ngram`).
+- `auto`, the first that applies: (1) a model with its own head and hybrid layers (`ssm.inner_size` and `full_attention_interval` in its header), no head file, a graphics card found, some layers off the card (the load's plan is partial, S-12.37, or `gpu_layers` is set below the layer count) and an MTP type in the build: `--spec-type none`, reason `mtp_partial_offload`; (2) a DSpark helper and the build has DSpark: that helper; (3) a DFlash helper and the build has DFlash, unless a projector is loaded and the model's header has M-RoPE sections (`rope.dimension_sections` with an entry above 0) while the helper's does not: that helper; (4) a model with its own head and `attention.kv_lora_rank` (MLA), no head file, architecture not `glm5next` or `glm5-next`, and the environment variable `RUNVIL_MLA_MTP` not `1`, `true`, `yes` or `on`: n-gram when the build has it, else nothing; reason `mla_mtp_disabled`; (5) an MTP model, not too small: head missing: the fallback; else MTP, chained with n-gram when no graphics card was found; (6) an MTP model, too small: head missing: the fallback; else n-gram when the build has it, else nothing; (7) any other model: default.
+- On a Vulkan build (S-12.1), when the options run a helper type (anything but `none` and the n-gram types), the model's vocabulary size is not a multiple of 64 and the build has the option: `--no-spec-draft-backend-sampling` after them.
+The option names are llama.cpp's. The n-gram numbers (24, 48, 64), the order of `auto`'s steps and the Vulkan rule: **Flag: only source is Studio**.
+**Inputs.** The mode; S-15.15 to S-15.19; the load's plan and the cards found (S-12).
+**Outputs.** The speculative options, a fallback reason.
+**Errors.** None of its own: a start that fails is S-15.25.
+**Related.** S-11.3, S-11.17, S-12.1, S-12.37, S-15.14 to S-15.19, S-15.21 to S-15.25.
+
+### S-15.21 Draft depth
+
+**Status:** built and tested with a real model
+**What it does.** The depth passed with a helper or MTP (S-15.20) is `draft_max` when set, otherwise 2 when a graphics card was found and 3 when none was (3 for DSpark either way). The defaults: **Flag: only source is Studio**.
+**Inputs.** `draft_max`; the cards found (S-12).
+**Outputs.** The depth.
+**Errors.** None.
+**Related.** S-12, S-15.14, S-15.20.
+
+### S-15.22 Options and variables that set speculation themselves
+
+**Status:** built, tested with the fake server only
+**What it does.** When the model's `extra_args` hold `--spec-type` or `--spec-default` (also written `--option=value`), the Gateway adds no speculative options of its own and reports `speculative_type` as `null` (S-15.24). Otherwise the model server is started without the environment variables `LLAMA_ARG_SPEC_DRAFT_MODEL`, `LLAMA_ARG_SPEC_DRAFT_HF_REPO`, `LLAMA_ARG_SPEC_TYPE`, `LLAMA_ARG_MODEL_DRAFT` and `LLAMA_ARG_HFD_REPO` (llama.cpp's own), whether inherited from the Gateway or named in the model's `env` (S-11.23), so the mode chosen here is the one that runs. A staged `extra_args` list cannot hold the model server's draft-model options for a file on another computer or in another app's folder (S-11.15).
+**Inputs.** `extra_args`; the environment and `env`.
+**Outputs.** The model server's options and environment.
+**Errors.** None of its own.
+**Related.** S-11.15, S-11.16, S-11.23, S-15.20, S-15.24.
+
+### S-15.23 Helpers in the memory estimate and fitting
+
+**Status:** built, tested with the fake server only
+**What it does.** The helper file a start would open (chosen as S-15.20 does, assuming a graphics card and no partial offload; helpers recorded with the download first, else found beside the file) is counted in the memory estimate, the room check between models (S-10.12), fitting and the offload planner, as S-12.24 says; `type = "off"` counts none. The estimate's body may give `speculative` with `type` (checked as S-15.14). The offload planner declines to run with a helper file and several cards (S-12.40).
+**Inputs.** The mode; the helper file.
+**Outputs.** `draft_bytes` and `draft_path` in the estimate (S-12.24).
+**Errors.** As S-12.29.
+**Related.** S-10.12, S-12.24, S-12.30, S-12.40, S-15.20.
+
+### S-15.24 Helper-model fields in the load report
+
+**Status:** built and tested with a real model
+**What it does.** The load route's answer (S-10.5), the model's entry in `/admin/status` (S-10.25) and its library row while loaded (S-9.7) carry, each `null` while the model is not running:
+- `speculative_type`: the mode asked for (`auto` when not set; `null` when `extra_args` set speculation themselves, S-15.22);
+- `speculative_draft_max`: `draft_max` when set, else `null`;
+- `speculative_helper`: `dspark` or `dflash` when that helper was chosen or that mode asked for, `eagle3` for that mode, else `mtp`; `null` for `off`, `ngram-simple` and speculation set by `extra_args`;
+- `speculative_fallback_reason`: one of `helper_unloadable`, `helper_not_found`, `build_lacks_type`, `build_outdated`, `mtp_partial_offload`, `mla_mtp_disabled`, `runtime_error` (S-15.20, S-15.25, S-15.26), else `null`;
+- `speculative_launched`: what the model server runs: `draft-mtp`, `draft-dflash`, `draft-dspark`, `ngram-mod`, `ngram-simple`, `default`, `none`, or `null`;
+- `speculative_draft_path`: the `--model-draft` file, or `null`.
+The log names the choice, the helper file and the reason.
+**Inputs.** The options chosen.
+**Outputs.** The fields above.
+**Errors.** None.
+**Related.** S-9.7, S-10.5, S-10.25, S-15.20, S-15.22, S-15.25, S-15.26.
+
+### S-15.25 A start that fails with a helper
+
+**Status:** built, tested with the fake server only
+**What it does.** When the model server, started with the Gateway's own options for a helper type (`draft-mtp` or `mtp`, `draft-dspark`, `draft-dflash`, `draft-eagle3`), exits while starting or refuses an option, for any reason, it is started once more with `--spec-default` in place of those options. `speculative_fallback_reason` is then `build_outdated` when its output said `unknown model architecture`, else `runtime_error`; `speculative_launched` is `default` and `speculative_draft_path` `null`. Later failures of that load follow S-12.38's retries and the processor fallback (S-13.37, which replays the start with the helper first when it can keep the helper off the card).
+**Inputs.** The model server's exit and output while starting.
+**Outputs.** One more start without the helper.
+**Errors.** When the start without the helper fails too: as S-12.38, S-13.37 and S-10.28 say.
+**Related.** S-10.28, S-12.38, S-13.37, S-15.20, S-15.24.
+
+### S-15.26 MTP crashing while running
+
+**Status:** built, tested with the fake server only
+**What it does.** When a loaded model's model server, started with an MTP type in its command line (from the Gateway's options or from `extra_args`), exits by itself, the model is started again without speculative decoding: at once (the Gateway checks every second, one such restart at a time, without holding up idle unloads), or by the next request (S-1.17), whichever comes first. That start uses `off`, and the model's `extra_args` lose their speculative options when they ask for MTP (`--spec-type`, `--spec-default`, `--model-draft`, `-md`, `--spec-draft-model`, the draft repository options, the depth and draft-probability options and the n-gram settings). The load report keeps the mode asked for, with `speculative_helper` `mtp` and `speculative_fallback_reason` `runtime_error`. Restarts after further crashes stay without it; a fresh load (after an unload, or the first load of a run) tries MTP again. A deliberate stop (an unload, making room, idle unload, shutdown) never causes it: once the restart holds the model's load turn, it goes ahead only if the model still has that exited model server, so a model unloaded meanwhile is never loaded again (the log says it was stopped deliberately).
+**Inputs.** The model server's exit; its command line.
+**Outputs.** The model running again without MTP.
+**Errors.** The request that was being answered when the model server died gets S-1.17's one retry after the restart, or an error if the restart comes too late for it.
+**Related.** S-1.17, S-1.18, S-10.8, S-10.11, S-10.14, S-15.24.
+
+### S-15.27 Helpers fetched with a downloaded model
+
+**Status:** built, tested with the fake server only
+**What it does.** When a load of a model whose `source` is `org/repo:QUANT` has its model (and projector) on disk, the Gateway fetches its helpers, unless the mode is `off` or `extra_args` set speculation themselves:
+- the MTP head, when the mode is `auto`, `mtp` or `mtp-ngram` and the model's file has no own head: the first top-level `mtp-*.gguf` by name whose split set is complete;
+- a DSpark helper, when the mode is `auto` or `dspark` and the build has DSpark: any helper of that kind (by name or in a `dspark/` folder), `Q8_0` first, then by name;
+- a DFlash helper, when the mode is `auto` or `dflash` and the build has DFlash (for `auto`, not when a DSpark helper was fetched): a top-level `dflash-*.gguf` whose complete set is smaller in all than the model's files, ranked against the model's file name (pairing first, then naming no model, then naming another model; then precision and name).
+Each is found or downloaded as the model's own files are (the models folder, the Hugging Face cache read only, then a download, S-18), and its size is added to the load's progress total (S-10.22). A helper that cannot be downloaded leaves the load without it, with a warning in the log; cancelling the load stops it as before. A downloaded DFlash file whose header does not say `dflash` is not used. The helpers fetched or found are recorded in the version's download record (`.runvil-<QUANT>.json`, S-18) as `"helpers": [{"kind": "mtp" | "dspark" | "dflash", "files": [...]}]` (left out when none; an older record without it reads as none). Without a network, the recorded helpers whose files are all still on disk are used, by loads and by the estimate. Which helper files are fetched: **Flag: only source is Studio**.
+**Inputs.** The mode; the repo's file list; the build (S-15.15).
+**Outputs.** Helper files on disk and in the record.
+**Errors.** None of its own: a failed helper download is a warning.
+**Related.** S-10.22, S-15.15, S-15.16, S-15.20, S-15.28, S-15.29, S-18.
+
+### S-15.28 A model downloaded from the Settings page brings its helpers
+
+**Status:** built, tested with the fake server only
+**What it does.** A download started from the download routes (S-18) fetches with the model the MTP head and a DFlash helper chosen as S-15.27 does (whatever the build offers), never a DSpark helper, and records them the same way. Their sizes are part of the version's download size in the version list (S-17).
+**Inputs.** A download of `org/repo:QUANT`.
+**Outputs.** The helpers downloaded beside the model.
+**Errors.** As S-18.
+**Related.** S-15.27, S-17, S-18.
+
+### S-15.29 Helper files are never a model
+
+**Status:** built, tested with the fake server only
+**What it does.** A GGUF file whose name starts `mtp-`, `dspark-`, `dflash-`, `eagle3-` or `lilicorr-`, that sits in a folder named `mtp` or `dspark`, or whose name ends `-dspark-<quant>` (optionally followed by `-NNNNN-of-NNNNN`) and `.gguf`, is never chosen as a quant's model file, and is left out of a repo's list of versions (S-17). A repo whose only `Q8_0` file is a helper has no `Q8_0` version.
+**Inputs.** A repo's file names.
+**Outputs.** Model files without helpers.
+**Errors.** None.
+**Related.** S-15.27, S-17, S-18.
+
+### S-15.30 The existing format's helper `source`
+
+**Status:** planned, not yet built
+**What it does.** A `[local_model.speculative]` table written for the existing Gateway (C-12.3) keeps loading: its `type = "draft-mtp"` is read as `mtp` (S-15.14), its `draft_max` as S-15.14 says, and its `source` names the helper file (a path on this computer, or an `https` address with a `sha256` pin, downloaded as S-18 downloads a pinned file) used in place of the files S-15.17 and S-15.18 would find. With a `source`, S-15.20's choice treats that file as the model's MTP head (or as the DSpark or DFlash helper when `type` asks for that kind). A path is refused as S-15.3 refuses adapter paths. The table on an entry whose `kind` is `embedding` or `classifier` is a problem of S-2.4, as in the existing format.
+**Inputs.** `source`, `sha256`.
+**Outputs.** The named helper used.
+**Errors.** `local_model "<name>".speculative.source` on another computer or in another app's folder: S-2.18, S-2.19. A failed download: the load fails as S-18 says. `local_model "<name>": speculative decoding is only for chat models`.
+**Related.** C-12.3, S-2.4, S-2.18, S-2.19, S-15.14, S-15.17, S-15.18, S-15.20, S-18.
+
+### S-15.31 Embeddings: `POST /v1/embeddings`
+
+**Status:** built and tested with a real model
+**What it does.** The OpenAI embeddings route (C-15.1, C-16.1). Only key and sign-in cookie holders may call it (S-3.2, S-3.6). Before any model is chosen, set up or loaded, the request's input is checked (each refusal 400):
+- `input` present but not text or a list: `'input' must be a string or array.`;
+- `input` missing, `null`, `""` or `[]`: `'input' is required for embeddings.`;
+- each item (the text itself; a list of whole numbers, which is one item of tokens; or each element of another list) must be non-empty text or a non-empty list of whole numbers: `'input' must be a non-empty string or an array of non-empty strings.`;
+- `encoding_format` other than `null`, `float` or `base64`: `'encoding_format' must be 'float' or 'base64'.`;
+- `truncate` other than `true` or `false`: `'truncate' must be a boolean.`.
+When the request's model cannot be chosen (no `model` and several models, or an unknown name) and its input fails these checks, the input's error is given. The model is then chosen as S-15.32 says. For an online model the request goes to its provider (S-16). For a local model, `truncate` and `dimensions` are taken out (S-15.34, S-15.35), and the request is passed to `/v1/embeddings` on its model server as S-4.2 passes requests: it waits for a request slot (S-8; it costs one slot's share when letting requests in by memory, S-8.15), gets a request id (S-8.17), and counts as in progress on its model from the first answer to the last retry's (S-10.10). It is not listed among replies in progress (S-8.22). The answer's status, headers and body are the model server's (with its length worked out again): `{"object": "list", "data": [{"object": "embedding", "index", "embedding"}], "model", "usage"}`, each vector a list of numbers, or with `encoding_format: "base64"` a base64 text of 32-bit floats. A model not `ready` is loaded or refused as S-10.2 and S-10.3 say.
+**Inputs.** `model`, `input`, `encoding_format`, `dimensions`, `truncate`; other fields pass to the model server as S-4.2 says (S-5.31).
+**Outputs.** The model server's embeddings answer.
+**Errors.** The input checks: 400, type `invalid_request_error`, code `malformed_request`, the messages above. Others: S-15.38.
+**Related.** C-15.1, C-16.1, S-3.2, S-3.6, S-4.2, S-5.31, S-8.15, S-8.17, S-8.22, S-10.2, S-10.3, S-10.10, S-15.32 to S-15.38, S-16.
+
+### S-15.32 Which model answers an embeddings request
+
+**Status:** built and tested with a real model
+**What it does.** Before the usual rules (S-4.1, S-9.10), on `POST /v1/embeddings`:
+- `model` names the default embedding model (its name, its GGUF repo, or `<GGUF repo>:<QUANT>`, letter case ignored; S-15.36) and no model has exactly that name: the default embedding model (S-15.37).
+- `model` names a local model (or an alias of one) known not to make embeddings (S-9.16: its header is readable and says no): the default embedding model; the named model is not loaded. So the answer always comes from an embedding model, as C-15.1 asks.
+- `model` missing or empty: the first loaded, `ready` local model that makes embeddings; else, when the Gateway knows exactly one model (local or online) and it is not known not to make embeddings, that one; else the default embedding model.
+- Anything else: the usual rules (names as S-9.11 says; an unknown name is 404 `model_not_found`).
+A model *makes embeddings* when S-9.16 says it is an embedding model; it is unknown when its header cannot be read yet (for example, not downloaded) and is then asked as named.
+**Inputs.** `model`; the models known and their state.
+**Outputs.** The model that answers.
+**Errors.** As S-4.1 and S-9.10.
+**Related.** C-15.1, S-4.1, S-9.10, S-9.11, S-9.16, S-15.36, S-15.37.
+
+### S-15.33 Embedding models start in embedding mode
+
+**Status:** built and tested with a real model
+**What it does.** When a local model's model server is started (S-1.7), `--embeddings` is added after the Gateway's own options and before `extra_args`, when S-9.16 says the model is an embedding model, unless `extra_args` already hold `--embedding` or `--embeddings` (which only a hand-written list may, S-11.16). The log says so. A chat model is never started in embedding mode by its name alone when its entry sets `kind = "chat"` (S-9.16).
+**Inputs.** The model's entry and header (S-9.16).
+**Outputs.** `--embeddings` on the command line.
+**Errors.** None.
+**Related.** S-1.7, S-9.16, S-11.3, S-11.16.
+
+### S-15.34 Inputs too long are shortened and sent again
+
+**Status:** built and tested with a real model
+**What it does.** With `truncate` true (the default), when the model server answers 400 or 500 with an error message holding `input (N tokens) is too large to process. increase the physical batch size (current batch size: B)` (limit B), `input (N tokens) is larger than the max context size (C tokens)` (limit C) or `request (N tokens) exceeds the available context size (C tokens)` (limit C − 1) (llama-server's own messages), the inputs are cut and sent again, at most twice; each retry uses the smallest limit seen. Per item of the original input (text counts as one item; a list holding anything but text and lists is not cut): a list of tokens is kept; text that is ASCII and whose length plus 8 is at most the limit is kept; otherwise it is tokenized by the model (`/tokenize` with `add_special` true, remembered across retries) and kept when within the limit; else it is tokenized again without special tokens, and when the plain tokens appear inside the full ones (starting at a position from 0 up to the number of special tokens) and the limit is larger than the number of special tokens, it becomes a list of tokens: the special tokens before, the first (limit − special tokens) plain tokens, the special tokens after. When nothing was cut, or a tokenize call failed, the refusal is answered as it came. The answer's `usage` is the model server's for the last try. With `truncate: false` the model server's refusal is answered as it came (S-4.18). The ASCII shortcut and its 8: **Flag: only source is Studio**.
+**Inputs.** `truncate`; the model server's refusal.
+**Outputs.** The answer for the shortened inputs.
+**Errors.** The model server's refusal, when nothing can be cut: S-4.18.
+**Related.** S-4.10, S-4.18, S-15.31.
+
+### S-15.35 `dimensions`
+
+**Status:** built, tested with the fake server only
+**What it does.** The model server makes vectors of the model's own width, so `dimensions` is not passed to it. When `dimensions` is given (not `null`) and the answer is 200, the first vector's width must equal it: a list's length, or, for a base64 vector, its decoded length in bytes (its length without trailing `=`, times 3, divided by 4, in whole bytes) divided by 4. No vector, or a base64 text with other characters, counts as not equal.
+**Inputs.** `dimensions`; the answer.
+**Outputs.** The answer unchanged when the width matches.
+**Errors.** Otherwise: 400, type `invalid_request_error`, code `unsupported_parameter`, `'dimensions' is not supported by <model name>.`
+**Related.** S-15.31.
+
+### S-15.36 The default embedding model
+
+**Status:** built and tested with a real model
+**What it does.** `[local] embedding_model` (S-2.23) names the model that answers embeddings when no other does (S-15.32). Left out, it is the built-in default: the F16 GGUF build of BAAI's `bge-small-en-v1.5` (https://huggingface.co/BAAI/bge-small-en-v1.5; about 70 MB, 384 numbers per vector), whose Hugging Face name and GGUF repo are given in REQUIREMENTS.md (**Flag: only source is Studio**: the choice of model and of GGUF repo). Its **GGUF repo**: for the default, that GGUF repo; for a name holding `gguf` as a whole word (split at anything not a letter or digit, any letter case), the name's own repo; else `<repo>-GGUF`. **What is downloaded:** `<GGUF repo>:<QUANT>`, the quant from the name's `:QUANT`, else `F16`. A configured local model whose name equals the embedding model's name answers as configured; otherwise the Gateway adds the helper of S-15.37.
+**Inputs.** `[local] embedding_model`.
+**Outputs.** The embedding model's name, GGUF repo and download.
+**Errors.** The name's checks: S-15.39.
+**Related.** S-2.23, S-15.32, S-15.37, S-15.39.
+
+### S-15.37 The embedding helper
+
+**Status:** built, tested with the fake server only
+**What it does.** When no configured model answers for the embedding model (S-15.36), the Gateway adds a local model on first need: its name is the embedding model's name (S-9.8), its `source` what is downloaded (S-15.36), and it has no other settings. It loads as any `org/repo:QUANT` model does (downloaded into the models folder on first load, or read from the Hugging Face cache, S-18, S-19) and starts in embedding mode (S-15.33), with `--n-gpu-layers <n> --fit off`, where n follows `[local] embedding_device`: `gpu`: -1 (every layer on the card); `cpu`: 0; `auto`: -1 when some graphics card the model server reports (S-12.6) has at least 1,073,741,824 bytes (1 GiB) free, or is an Apple chip, else 0. `auto` is decided when the helper is added and kept until it is removed. It is listed like other models while ready (S-9) and is forgotten when the Gateway stops. It sits beside the other models as S-10.13 says. Requests arriving together on first use wait for one another, so all get the same helper. When an applied edit (S-2.9) changes `[local] embedding_model` or `[local] embedding_device` so that the helper no longer matches (its name, its download or its device setting), the helper is first taken off the model list and then unloaded, even mid-reply, as the unload route's `force` does; a request still holding it that would need to start it again gets S-10.13's 503. The 1 GiB rule: **Flag: only source is Studio**.
+**Inputs.** `[local] embedding_model`, `[local] embedding_device`; the cards.
+**Outputs.** The helper model.
+**Errors.** Its load's failures: S-10.28.
+**Related.** S-2.9, S-2.23, S-9, S-9.8, S-10.13, S-10.28, S-12.6, S-15.33, S-15.36, S-18, S-19.
+
+### S-15.38 Statuses and codes of the embeddings route
+
+**Status:** planned, not yet built
+**What it does.** Failures on `POST /v1/embeddings` use the contract's envelope (C-11.1) and S-4.19's rule: input refusals 400 `malformed_request` (S-15.31); a `dimensions` mismatch 400 `unsupported_parameter` (S-15.35); no such model 404 `model_not_found`; an online model: as section 16 says; loads, waiting and time limits as sections 8 and 10 say; the model server's own errors as S-4.18 says; a keyless request 401 (S-3.2).
+**Inputs.** None.
+**Outputs.** None of its own.
+**Errors.** As above.
+**Related.** C-11.1, S-3.2, S-4.18, S-4.19, S-8, S-10.28, S-15.31, S-15.32, S-15.35, S-16.
+
+### S-15.39 Choosing the embedding model and its device
+
+**Status:** planned, not yet built
+**What it does.** The embedding model and its device are settings, `[local] embedding_model` and `[local] embedding_device` (S-2.23), changed by staging and applying an edit (S-2.7, S-2.9), like any other setting. Writing the default's name, or leaving the key out, means the default; `embedding_device` left out is `auto`. When a staged edit changes `embedding_model` to a name other than the default, the name is checked and verified before anything is staged:
+1. Its shape: text that, with surrounding spaces removed, is 1 to 512 characters without control characters, else `local.embedding_model must be a Hugging Face repo id of 1 to 512 characters`; and `org/repo` or `org/repo:QUANT`, else `local.embedding_model: the Gateway runs embedding models as GGUF files in the model server; give org/repo or org/repo:QUANT`. These are problems of S-2.4 (also at start-up for a hand-written value).
+2. Unless the staging request carries `"force": true` beside `config`: when the name's repo does not say GGUF (S-15.36), Hugging Face's model page for it must carry an embedding tag, read as S-9.18 reads one (no answer counts as no); and the files to download must be found (as S-15.41's answer, with no `error`).
+At apply, a helper that no longer matches is removed (S-15.37).
+**Inputs.** The staged `[local] embedding_model` and `[local] embedding_device`; `force`.
+**Outputs.** The choice staged.
+**Errors.** Step 1: 422 `config_write_rejected` (S-2.7). Step 2: 422, type `invalid_request_error`, code `embedding_model_unverified`, `Could not verify "<name>" as an embedding model on Hugging Face (it may be the wrong model type, gated, or you may be offline).`, or with S-15.41's `error` text; nothing is staged. `embedding_device` not `auto`, `cpu` or `gpu`: S-2.23's problem.
+**Related.** S-2.4, S-2.7, S-2.9, S-2.23, S-9.18, S-15.36, S-15.37, S-15.41.
+
+### S-15.40 The embedding model's state: `GET /admin/embedding-model`
+
+**Status:** built, tested with the fake server only
+**What it does.** Tells which model answers embeddings by default and whether it runs. Reachable from any admitted peer with the key or the sign-in cookie (S-3.4, S-3.6).
+**Inputs.** None.
+**Outputs.** 200 `{"embedding_model", "gguf_repo", "default_model", "default_gguf_repo", "custom", "loaded", "helper_loaded", "device"}`: the embedding model in effect and its GGUF repo (S-15.36); the built-in default and its GGUF repo; `custom`, whether `[local] embedding_model` names another model; `loaded`, whether the model that answers for it is running and `ready`; `helper_loaded`, whether that model or the helper the Gateway added (S-15.37) is running; `device`: `auto`, `cpu` or `gpu`.
+**Errors.** A keyless request: 401 (S-3.2).
+**Related.** S-3.4, S-3.6, S-15.36, S-15.37.
+
+### S-15.41 What a choice would download: `GET /admin/embedding-model/resolve?model=`
+
+**Status:** built, tested with the fake server only
+**What it does.** Tells, without downloading anything, what choosing a model as the embedding model would download and use: the files of its download (S-15.36), planned as a download plans them (the file list from the download source in use, S-17; files found in the models folder or the Hugging Face cache, S-18, S-19). Reachable from any admitted peer with the key or the sign-in cookie.
+**Inputs.** Query parameter `model` (required), checked as S-15.39's step 1.
+**Outputs.** 200 `{"model", "repo", "files", "on_disk", "size_bytes", "error"}`: the name as given; the GGUF repo; the files' paths in the repo; whether all are already on disk; their total size, or `null` when all are on disk; `error` `null`. When the files cannot be planned (no such repo, no file for the quant, no network): `repo`, `files` and `size_bytes` `null`, `on_disk` `false`, and `error` `No GGUF embedder found for "<name>" in <repo>: <reason>`.
+**Errors.** An invalid name: 400 `malformed_request` with S-15.39's step 1 message. A keyless request: 401 (S-3.2).
+**Related.** S-15.36, S-15.39, S-17, S-18, S-19.
+
+### S-15.42 Unloading the embedding helper: `POST /admin/embedding-model/unload`
+
+**Status:** built, tested with the fake server only
+**What it does.** Unloads the helper the Gateway added (S-15.37), even mid-reply (as the unload route's `force`, S-10.8); the next request that needs it starts it again. A configured model that answers for the setting is not touched (the unload route unloads it). Reachable from any admitted peer with the key or the sign-in cookie.
+**Inputs.** None.
+**Outputs.** 200 with S-15.40's answer.
+**Errors.** A keyless request: 401 (S-3.2).
+**Related.** S-10.8, S-10.13, S-15.37, S-15.40.
+
+### S-15.43 Rerank: `POST /v1/rerank`
+
+**Status:** planned, not yet built
+**What it does.** Scores documents against a query, in the shape C-15.2 names (llama-server's, Jina's and Cohere's rerank shape). Only key and sign-in cookie holders may call it (S-3.2, S-3.6). The body is a JSON object: `model` (text, not empty), `query` (text, not empty after surrounding spaces are removed), `documents` (a list of text, not empty), optional `top_n` (a whole number from 0 up; left out, the model server's default); other fields pass through unchanged, but none may repeat those four names. The model is named as on `POST /v1/embeddings` (S-9.11: exact name, alias, public name, and forgiving names for key holders) and must be of kind `classifier`: a local model whose entry says `kind = "classifier"` (S-9.2, S-15.44), or an online model of that kind, whose request goes to its provider (S-16). A local model not `ready` is loaded or refused as S-10.2 and S-10.3 say; the request waits for a request slot and counts as in progress (S-8, S-10.10), and is passed to `/v1/rerank` on its model server. The answer is the model server's, `{"model", "results": [{"index", "relevance_score", ...}], ...}`, with `model` set to the name the request used; fields beside these (such as `usage`, or a result's `document`) pass through.
+**Inputs.** `model`, `query`, `documents`, `top_n`.
+**Outputs.** The ranked results.
+**Errors.** Body not a JSON object, a field of the wrong kind, an empty `model`, `query` or `documents`, or a repeated name: 400 `malformed_request`. No such model: 404 `model_not_found`. A model not of kind `classifier`: 400 `kind_mismatch` (C-11.2, C-11.3). A result without `index` or `relevance_score`, or not an object: 502 `upstream_protocol`. Loads, waiting and the model server's own errors: sections 8 and 10, S-4.18. A keyless request: 401 (S-3.2).
+**Related.** C-11.2, C-11.3, C-15.2, C-16.1, S-3.2, S-3.6, S-4.16, S-4.18, S-8, S-9.2, S-9.11, S-10.2, S-10.3, S-10.10, S-15.44, S-16.
+
+### S-15.44 Rerank models start in rerank mode
+
+**Status:** planned, not yet built
+**What it does.** A local model whose entry says `kind = "classifier"` is started with `--reranking` (llama.cpp's option) after the Gateway's own options and before `extra_args`, unless a hand-written `extra_args` already holds `--rerank` or `--reranking` (S-11.16). It is never started in embedding mode (S-9.16 counts a model with `kind` set to anything but `embedding` as not an embedding model). It is listed in `GET /v1/models` with `kind: "classifier"` while ready (S-9.2), which sets `ready` for the `Rerank` row of `/admin/status`'s `endpoints` (S-10.24).
+**Inputs.** The entry's `kind`.
+**Outputs.** `--reranking` on the command line.
+**Errors.** None.
+**Related.** S-9.2, S-9.16, S-10.24, S-11.3, S-11.16, S-15.43.
