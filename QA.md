@@ -735,10 +735,10 @@ Any computer with about 2.5 GB free; for video, FFmpeg's `ffmpeg` and `ffprobe` 
   - *Steps:* send `input_audio` parts of real human speech as WAV, MP3, a phone voice memo (M4A), an Audacity FLAC, OGG Vorbis, AIFF, a 24-bit and an A-law WAV, a recording longer than 30 minutes, an Opus recording from a browser or phone; a recording on an earlier turn and with `tools`.
   - *Expected:* each answered with what was said; over 30 minutes 413; Opus refused with `Could not decode the provided audio file.` until S-14.40 is built (then answered); placement and tools rules as S-14.3 and S-14.7.
 
-- [ ] **Q-99. Video clips** — covers S-14.4, S-14.5, S-14.33; planned S-14.39 — priority **low**
+- [ ] **Q-99. Video clips** — covers S-14.4, S-14.5, S-14.33; S-14.39 is on the "later" list — priority **low**
   - *Status:* fake only (no FFmpeg and no video model ever).
   - *Steps:* with FFmpeg installed and a video model, send a short clip as a `video_url` `data:` URL; send one to a model that can't take video; remove FFmpeg from `PATH` and send again.
-  - *Expected:* the clip described; `GET /props` shows video; the refusals of S-14.33; once S-14.39 is built, large clips are shrunk first and video is refused without FFmpeg.
+  - *Expected:* the clip described; `GET /props` shows video; the refusals of S-14.33; without FFmpeg, the model server's own error; if S-14.39 is built later, large clips are shrunk first and video is refused without FFmpeg.
 
 ---
 

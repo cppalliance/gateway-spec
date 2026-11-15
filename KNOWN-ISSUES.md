@@ -123,7 +123,7 @@ IDs `K-<n>` are never reused. The last group holds general lessons for writing r
 
 - **Related:** S-14.33, S-14.39
 - **What goes wrong:** clips are passed on as they came even to a model server that cannot find FFmpeg, which then fails with its own error.
-- **Rewrite:** Avoid: build the refusal with S-14.39 (planned).
+- **Rewrite:** Kept as specified: the refusal comes with S-14.39, which is on the "later" list (the owner's item 60, "video stays left out"; DECISIONS.md D-92). Until then the model server's own error reaches the caller (S-4.18).
 
 ### K-16 Browser microphone recordings and phone photos refused
 
