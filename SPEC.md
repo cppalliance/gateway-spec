@@ -7844,6 +7844,7 @@ The format box shows GGUF, with MLX, ONNX and Safetensors shown but not choosabl
 **Status:** planned, not yet built
 **What it does.** Every change the page makes to settings (connections and their keys, the Hugging Face and web search keys, profiles, the models folder, the Settings sections) is staged, never applied at once (S-2.7):
 - **Building on what is staged.** Before staging, the page reads `GET /admin/config-pending`; when an edit is staged, the new change is made on its `config`, else on `GET /admin/config`'s, and the whole document is sent to `PUT /admin/config` (or to the route that stages that change, S-16.27, S-16.28, S-17.8), so earlier staged changes are never lost. Saved keys stay `"***"` unless the owner typed a new one.
+- **The revision.** Every staging call (`PUT /admin/config`, the endpoint routes, `PUT` and `DELETE /admin/hf/token`), Apply and Revert carries the revision of the read it was built on, as `?revision=<revision>` (ENHANCEMENTS.md E-1.1, E-1.2), in a browser and in Workshop's panel alike (the panel cannot send headers). When the answer is 412 `config_revision_stale` (someone staged or applied a change since that read), nothing was saved: the page reads `GET /admin/config-pending` and `GET /admin/config` again, keeps what the owner typed in the open panel (a typed key included), and shows "The settings changed since you opened this. Check your change and save again." For Apply, it shows the new review instead (E-3.4).
 - **The changes bar.** While `GET /admin/config-dirty` (asked every 5 seconds, and after each staging) says `dirty`, every screen shows a bar: "Changes not applied yet", with Review, Apply and Revert.
 - **Review** shows `GET /admin/config-pending`'s `changes`: one line per setting or entry, its value now, its value after, and when it takes effect ("at once", "next request", "next load", "next download", "next start"); a key shows only "(new key)", "(removed)" or "(unchanged)". When `restart_required` is true it says "Some of these take effect when the Gateway restarts."
 - **Apply** sends `POST /admin/config-apply` and shows "Applying…" until the answer; on 200 a notice says "Settings applied", the screens are read again, and in Workshop's panel the page announces `apply` (S-20.4). **Revert**, after a confirmation in the page's own panel, sends `POST /admin/config-revert` (announced as `revert` in the panel).
@@ -7851,7 +7852,7 @@ The format box shows GGUF, with MLX, ONNX and Safetensors shown but not choosabl
 **Inputs.** The staged edit; clicks.
 **Outputs.** Staged, applied or reverted edits.
 **Errors.** 422 `config_write_rejected`: the review shows the message (every problem, S-2.4) and the edit stays staged for correction or revert. 500 `apply_reload_failed` or `config_write_error`, and 503 `apply_cancelled`: the message, the edit stays staged (S-2.9). Otherwise as S-20.6.
-**Related.** C-8.2, S-2.4, S-2.7 to S-2.10, S-16.27, S-16.28, S-17.8, S-20.4, S-20.22.
+**Related.** C-8.2, S-2.4, S-2.7 to S-2.10, S-16.27, S-16.28, S-17.8, S-20.4, S-20.22, E-1.1, E-1.2, E-1.16, E-3.4.
 
 ### S-20.22 Profiles
 
