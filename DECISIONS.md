@@ -177,6 +177,7 @@ Owner's words: item 26, quoted above.
 ### D-19 Three settings changed only by editing the file
 Owner's words: item 26, quoted above.
 *Conductor's summary:* Studio lets its signed-in owner change the llama.cpp folder, the Hugging Face address and keyless access while running; in the new Gateway they change only by editing `gateway.toml` by hand (`[local] cache_dir`, `[hf] base_url`, `[server] trust_loopback`, S-2.11), because programs holding the key could otherwise make the Gateway run another program, send the Hugging Face token elsewhere, or open keyless access.
+*Note (2026-11-15, after the gap check):* SPEC.md S-2.11 makes three more settings hand-edit only for other reasons (`[server] bind`, `[server] api_key` and `[local] llama_server_path`, six in all), plus each model's `env` table; this decision covers the three above.
 
 ### D-20 No deleting models in other folders
 Owner's words: item 26, quoted above, and D-8 (item 65: "no deleting in other apps' folders").

@@ -463,7 +463,7 @@ While an apply runs, the progress summary is busy with the text `applying settin
 ### S-2.13 Keys entered on the Settings page are stored encrypted
 
 **Status:** built, tested with the fake server only
-**What it does.** A new key sent in a staged edit (S-2.7) for `[[endpoint]] api_key`, `[tools.web_search] api_key` or `[hf] token` is held encrypted in `gateway.secrets.toml.next` and, when applied, moved into `gateway.secrets.toml`; any value that setting had in `gateway.toml` is removed by the same apply. The key never appears in plain text in a file the Gateway writes.
+**What it does.** A new key sent in a staged edit (S-2.7) for `[[endpoint]] api_key`, `[tools.web_search] api_key` or `[hf] token` is held encrypted in `gateway.secrets.toml.next` and, when applied, moved into `gateway.secrets.toml`; any value that setting had in `gateway.toml` is removed by the same apply. The store also holds one key that is never staged: the Gateway's own `server.api_key`, only when the Gateway generated it because `gateway.toml` has none (S-2.15). The key never appears in plain text in a file the Gateway writes.
 - Each key is encrypted with AES-256-GCM under a fresh random 12-byte nonce at every write, and bound to the setting it belongs to, so a value moved to another setting's entry does not decrypt.
 - The encryption key is 32 random bytes kept in `<home>/.runvil/secret.key` as 64 lower-case hexadecimal characters (surrounding spaces and line ends allowed). It is created the first time a key is saved and none exists, written to a temporary file and renamed, made readable by its owner only (mode 0600) on Linux and macOS, and never replaced while it exists.
 - The store holds one entry per saved key: the setting it belongs to, a format version (1), the nonce and the encrypted value, and when it was saved. Removing an endpoint removes its key in the same apply.
@@ -471,7 +471,7 @@ While an apply runs, the progress summary is busy with the text `applying settin
 **Inputs.** Staged keys.
 **Outputs.** `gateway.secrets.toml`; `<home>/.runvil/secret.key`.
 **Errors.** Saving while the key file is damaged: the apply fails with 500 `config_write_error`, `<path> is damaged (it should hold 64 hex characters)`, and the file is not replaced, so the other keys stay readable. Keys that cannot be read: S-2.14.
-**Related.** S-2.2, S-2.7, S-2.9, S-2.12, S-2.14.
+**Related.** S-2.2, S-2.7, S-2.9, S-2.12, S-2.14, S-2.15.
 
 ### S-2.14 A saved key that cannot be read
 
