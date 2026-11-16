@@ -30,7 +30,7 @@ The three layers, built in this order:
 
 ### E-1.2 Revision checks on configuration writes
 
-**What it does.** Every configuration write must say which revision it was made against, so the Settings page, a program and an agent can never silently overwrite each other's edits. The write goes ahead only when that revision is the current one. Dry runs (E-1.4) need no revision but are checked when they carry one. Writes that are not configuration writes need none: loads and unloads, downloads, `POST /admin/switch-profile` (C-7.3, which Workshop calls as it does today), the queue and reply cancels, and the named-key routes.
+**What it does.** Every configuration write must say which revision it was made against, so the Settings page, a program and an agent can never silently overwrite each other's edits. The write goes ahead only when that revision is the current one. Dry runs (E-1.4) need no revision but are checked when they carry one. The one configuration write that needs none is the revert, `POST /admin/config-revert` (S-2.10), as today (E-1.16): it only throws away what is staged, and is checked when it carries one. Writes that are not configuration writes need none: loads and unloads, downloads, `POST /admin/switch-profile` (C-7.3, which Workshop calls as it does today), the queue and reply cancels, and the named-key routes.
 **Inputs.** The header `If-Match: "<revision>"` (the quotes may be left out), or the query parameter `?revision=<revision>` (for Workshop's panel, which cannot send headers). When both are sent they must agree. `If-Match: *` counts as no revision.
 **Outputs.** The write's own answer, with the new `revision`.
 **Errors.** In the error envelope (C-11.1), with nothing staged, applied or reverted:
