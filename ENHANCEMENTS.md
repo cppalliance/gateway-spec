@@ -217,7 +217,7 @@ So a `stage` key can never apply a change, write a key, or change anything at on
 
 **What it does.** Two values that today only an environment variable sets become settings (Vinnie's wish list, kept by the owner's decision), so every part of the Gateway can be read and changed through routes:
 - `[server] log_level`: `error`, `warn`, `info`, `debug` or `trace` (default `info`), how much `gateway.log` records (C-12.5). When `RUST_LOG` is set it decides instead, as the contract says, and the setting shows `source: "environment"` and `changeable: false`. Takes effect at apply.
-- `[server] cloud_models_url`: the address the cloud model sheet is downloaded from (default the contract's, C-14.1); it must be an `https://` address. When `RUNVIL_MODELS_SHEET_URL` is set it decides instead, as the contract says, shown the same way. Takes effect at the next download of the sheet (`POST /admin/cloud-models/refresh`, S-16.31, or the next start).
+- `[server] cloud_models_url`: the address the cloud model sheet is downloaded from (default the contract's, C-14.1); it must be an `https://` address. When `RUNVIL_MODELS_SHEET_URL` is set it decides instead, as the contract says, shown the same way. Takes effect at the next download of the sheet (`POST /admin/cloud-models/refresh`, S-16.31, or the next start); its `applies` is `next_download` (S-2.6).
 **Inputs.** The two keys.
 **Outputs.** Their entries in `GET /admin/config`'s `settings` (S-2.6) and `/admin/settings/server` (E-1.7).
 **Errors.** Problems of S-2.4: `server.log_level must be error, warn, info, debug, or trace`; `server.cloud_models_url must be an https:// address`. While the environment variable decides: 422, code `set_by_environment`, as S-2.7 says for `[hf] cache_dir`.

@@ -383,7 +383,8 @@ When staging only: a document that holds `active_profile` is refused; the select
 **Inputs.** None.
 **Outputs.** 200 `{"config": {...}, "settings": {...}}`.
 - `config`: `gateway.toml` as it is on disk now, as JSON in TOML's shape (sections as objects, arrays of tables as arrays). A secret written as a literal shows as `"***"`; a `${VAR}` reference shows as written.
-- `settings`: one entry per setting of S-2.21 to S-2.31, named `<section>.<key>` (for example `local.max_loaded_models`), with `value` (in effect now), `default`, `source` (S-2.2), `applies` (when a change takes effect: `apply`, `next_request`, `next_load`, `next_download` or `next_start`) and `changeable` (false for the settings of S-2.11 and for a setting an environment variable decides). Secret settings, including each endpoint's key as `endpoint.<id>.api_key`, have no `value`: instead `status` (`set`, `missing` or `reenter`) and `hint` (S-2.12). `hf.cache_dir` carries more (S-2.17), and so do `server.lan_access` (S-2.28), `local.scan_dirs` (its folders' status and models, `folders`, S-19.18) and `server.public_tunnel` (S-3.21).
+- `settings`: one entry per setting of S-2.21 to S-2.31, named `<section>.<key>` (for example `local.max_loaded_models`), with `value` (in effect now), `default`, `source` (S-2.2), `applies` (when a change takes effect: `apply`, `next_request`, `next_load`, `next_download` or `next_start`) and `changeable` (false for the settings of S-2.11 and for a setting an environment variable decides). Secret settings, including each endpoint's key as `endpoint.<id>.api_key`, have no `value`: instead `status` (`set`, `missing` or `reenter`) and `hint` (S-2.12). `hf.cache_dir` carries more (S-2.17), and so do `server.lan_access` (S-2.28), `local.scan_dirs` (its folders' status and models, `folders`, S-19.18) and `server.public_tunnel` (S-3.21). The settings of S-23.2 and S-23.8 are listed too.
+Each setting's `applies` is the one value its entry's "Takes effect" gives: "Apply" (or "at apply") is `apply`, "Next request" is `next_request`, "Next load" is `next_load`, "Next download" is `next_download` (the cloud model sheet's next download counts, E-1.23), and "Next start" (hand-edit-only settings included) is `next_start`; any words after the first ("Apply: the next listing or download uses it", "Next download; running ones keep their speed") only explain it. Keys accepted with no effect (S-2.32) have no entry in `settings`.
 The values in effect can differ from `config` when the file was changed by hand after start-up (S-2.1).
 **Errors.** Access: loopback only and the key or the sign-in cookie (C-10.4, S-3). The file cannot be read: 500, type `server_error`, code `config_read_error`.
 **Related.** C-8.5, C-10.4, S-2.2, S-2.11, S-2.12, S-2.17, S-2.28, S-3.
@@ -520,7 +521,7 @@ While an apply runs, the progress summary is busy with the text `applying settin
 - **The report.** `settings["hf.cache_dir"]` in `GET /admin/config` adds: `home_dir` (the folder above the cache when the cache's own folder is named `hub`, in any letter case, else the cache folder itself; `HF_HOME` when that variable decides); `hub_dir` (the cache folder); `xet_dir` (`HF_XET_CACHE`, else `<HF_HOME or <home>/.cache/huggingface>/xet` when `HF_HUB_CACHE` decides, else `<home_dir>/xet`); `exists` (`home_dir` is a folder); `writable` (it exists and is not marked read-only; nothing is written to find out); `free_bytes` (free space on its drive; null when it does not exist); `set_by` (the environment variable that decides it, or null). It is `changeable` only while no variable decides it.
 - **Checks on a staged value**, in order: blank: `Choose a cache folder.`; another computer or a device (S-2.18): `A network or device path can't be the Hugging Face cache: only folders on this computer's drives may be named (Windows would contact the computer it names).`; a leading `~` is the home folder; not absolute: `The Hugging Face cache folder must be an absolute path.`; another app's private folder (S-2.19); a bare drive or `/`: `Choose a folder inside the filesystem or drive root.`; inside a system folder (S-2.19): `System folders cannot be used for model downloads.`; a credential or configuration folder (S-2.19): `Credential or config folders cannot be used for model downloads.`; its parent is not a folder: `The parent folder does not exist.`; it exists and is not a folder: `The selected cache location is not a folder.`; overlap (S-2.20). A folder that does not exist yet is accepted, reads `exists: false`, and is not created.
 - **Earlier locations.** When an applied `[hf] cache_dir` is replaced or removed, the old value goes first in the list `locations` in `<home>/.runvil/hf-cache-history.toml`, at most 16 kept, each once (letter case ignored on Windows), the new value never in it. The list is used only for cache sizes (S-19).
-A change takes effect at apply, from the next listing of models.
+A change takes effect at apply (`applies: apply`), from the next listing of models.
 **Inputs.** `[hf] cache_dir`; `HF_HUB_CACHE`, `HF_HOME`, `HF_XET_CACHE`.
 **Outputs.** The cache location and its report.
 **Errors.** A failed check: 422 `config_write_rejected` with its message (S-2.7); at start-up, an invalid configuration (S-2.4). While a variable decides it: 422 `set_by_environment` (S-2.7).
@@ -632,7 +633,7 @@ The new keys for planned features are in S-2.28 to S-2.31.
 
 | Key | Meaning | Default | Takes effect | Described in |
 |---|---|---|---|---|
-| `hub` | Where models are listed and downloaded from: `huggingface` or `modelscope` | Left out: chosen automatically | Next listing or download | S-17, S-18 |
+| `hub` | Where models are listed and downloaded from: `huggingface` or `modelscope` | Left out: chosen automatically | Apply: the next listing or download uses it | S-17, S-18 |
 | `transport` | How files are fetched: `http`, `xet` or `auto` | `auto` | Next download | S-18 |
 | `speed_limit_mbps` | Download speed limit in Mbit/s (1 Mbit/s is 125,000 bytes a second); 0 = none | 0 | Next download; running ones keep their speed | S-18 |
 | `on_request` | Download a model a request names (only with `[local] load_on_request` on) | `false` | Next request | S-18 |
@@ -651,7 +652,7 @@ The new keys for planned features are in S-2.28 to S-2.31.
 |---|---|---|---|---|
 | `base_url` | The Hugging Face address (a mirror may be named) | `https://huggingface.co` | Next start; hand edit only (S-2.11) | S-17 |
 | `cache_dir` | The Hugging Face hub cache, read only | From `HF_HUB_CACHE`, `HF_HOME` or `~/.cache/huggingface/hub` | Apply | S-2.17 |
-| `token` | The Hugging Face token (secret) | None; `HF_TOKEN` wins over a token saved from the page (S-2.2) | Next request to Hugging Face | S-2.12, S-2.13, S-17, S-18 |
+| `token` | The Hugging Face token (secret) | None; `HF_TOKEN` wins over a token saved from the page (S-2.2) | Next request (to Hugging Face) | S-2.12, S-2.13, S-17, S-18 |
 
 **Inputs.** `[hf]`.
 **Outputs.** As each linked behavior says.
