@@ -537,6 +537,11 @@ Each answer was applied to the documents on its own.
 
 *Conductor's summary:* KNOWN-ISSUES.md K-93: inside Workshop's Settings panel the request monitor, the load logs, real file locations and the saved Hugging Face token don't work, because the panel's requests arrive with the key; they work in a browser opened from the tray's sign-in link.
 
+### D-98 The conductor's settled points kept; local providers by hand only (2026-11-15, item 69)
+> Keep all 11 settled points. On question 27, keep "by hand only" for now; adding local providers from the page can go on the "later" list.
+
+*Conductor's summary:* D-87 to D-97 in part 4 are confirmed by the owner. Providers on this computer or the home network can be added only by editing `gateway.toml` by hand (S-16.24, S-16.42); adding them from the Settings page is on the "later" list.
+
 ---
 
 ## 4. Settled by the conductor (the owner may overrule)

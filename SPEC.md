@@ -6085,7 +6085,7 @@ The same filling is used for models named on `POST /admin/endpoints/{id}` (S-16.
 ### S-16.42 Address safety
 
 **Status:** planned, not yet built
-**What it does.** A provider address that came from a route or a staged edit cannot be used to reach this computer or the home network behind it: the Gateway looks the address's name up once, checks that what it finds is a public address, and then connects only to that checked address, so the name cannot be pointed somewhere else after the check. Local servers written in `gateway.toml` by hand stay allowed (the owner's decision, S-16.24): for those, the name is still looked up once and only that address is used, but it may be on this computer or the home network.
+**What it does.** A provider address that came from a route or a staged edit cannot be used to reach this computer or the home network behind it: the Gateway looks the address's name up once, checks that what it finds is a public address, and then connects only to that checked address, so the name cannot be pointed somewhere else after the check. Local servers written in `gateway.toml` by hand stay allowed (the owner's decision, S-16.24): for those, the name is still looked up once and only that address is used, but it may be on this computer or the home network. Adding such a local provider from the Settings page is on the "later" list (the owner's decision).
 **Inputs.** `base_url`; where it came from.
 **Outputs.** Connections only to the checked address.
 **Errors.** An address from a route or staged edit that is not public: refused, with the reason.
