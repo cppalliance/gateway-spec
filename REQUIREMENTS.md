@@ -6,6 +6,7 @@ This file holds the rules for whoever builds the new Gateway. [SPEC.md](SPEC.md)
 
 - Each rule has an ID `R-<n>`, numbered through the whole file. IDs are never reused; a later change adds new numbers.
 - Every rule is meant to be checked: by a test, by a tool run in CI, or by the owner reading the builder's proposal.
+- "The new Gateway's repository" is `cprevatte/gateway-v2` (private): the new Gateway's code is written there.
 - "The existing Gateway" means `cppalliance/runvil-gateway` (version 0.3.1, C-16.3). "The earlier proof of concept" means the owner's private first-pass port, which the builder never sees. "The fast suite" and "the real suite" are defined in R-46 and R-47.
 - Where this file names Unsloth or Unsloth Studio, it does so only to say what must never be used or touched.
 
