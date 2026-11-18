@@ -337,6 +337,9 @@ All the page's scripts, styles, fonts and pictures of its own are files the Gate
 ### R-72 Tested in a real browser engine
 Every S-20 behavior has a test that runs the page in a real browser engine, in both modes: opened in a browser, and inside a stand-in for Workshop's panel (a parent window speaking the bridge, C-8.2).
 
+### R-91 The front end is written in TypeScript
+The owner's decision, in the owner's words (D-99): "My front end needs to be in TypeScript." Every script of the Settings page, and of any other web page the Gateway serves, is written in TypeScript. The browser gets the compiled JavaScript files, which the Gateway serves itself (R-71). The TypeScript type check runs in CI and must pass with no errors.
+
 ### R-73 The design's security fixes
 The owner's design is a mock-up; served as it is, parts of it would be unsafe. R-74 to R-85 list the fixes. Each has a test.
 

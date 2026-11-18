@@ -542,6 +542,11 @@ Each answer was applied to the documents on its own.
 
 *Conductor's summary:* D-87 to D-97 in part 4 are confirmed by the owner. Providers on this computer or the home network can be added only by editing `gateway.toml` by hand (S-16.24, S-16.42); adding them from the Settings page is on the "later" list.
 
+### D-99 The front end in TypeScript (2026-11-18, item 73)
+> My front end needs to be in TypeScript.
+
+*Conductor's summary:* REQUIREMENTS.md did not say which language the web pages use; R-91 now requires TypeScript for the Settings page and any other page the Gateway serves, compiled to JavaScript files the Gateway serves itself, with the type check passing in CI.
+
 ---
 
 ## 4. Settled by the conductor (the owner may overrule)
