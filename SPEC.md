@@ -49,9 +49,9 @@ This section covers how the Gateway starts, serves and stops, and how it starts,
 
 **Status:** planned, not yet built
 **What it does.** The Gateway comes up in this order, so that nothing slow stands between the start and the discovery file (C-2.3):
-1. Logging starts (C-12.5).
-2. The command line is read (C-3.6). `--version`, `--help` and `diagnostics` answer and exit here.
-3. The instance lock is taken (C-3.3). If another live Gateway holds it, this launch behaves as a second launch (C-3.5).
+1. The command line is read (C-3.6). `--version`, `--help` and `diagnostics` answer and exit here, without touching the log.
+2. The instance lock is taken (C-3.3), before any start-up side effect, the log's rotation included (the owner's decision, DECISIONS.md D-105). If another live Gateway holds it, this launch behaves as a second launch (C-3.5) and leaves the running Gateway's log alone.
+3. Logging starts: the previous run's log is rotated (S-21.1) and `gateway.log` is written from here on, before the configuration is read (C-12.5).
 4. The configuration is found, or written on first run (C-12.1), then read and checked (S-2), and the profile is chosen (C-12.2).
 5. The listener is bound, the discovery file is written (C-1.2), and every route answers (C-2.1). The tray appears, or the Settings URL is printed or opened, as the command line asks (C-3.6, C-3.9).
 6. In the background, the start-up clean-up runs: an interrupted llama.cpp install is put back (S-13), leftover model servers are stopped (S-1.15), and leftover processor-only copies are removed (S-1.16).
@@ -61,7 +61,7 @@ This section covers how the Gateway starts, serves and stops, and how it starts,
 A request that would start a model server while step 6 is still running waits until it has finished; during step 7, S-13.41 says how such requests are answered.
 **Inputs.** The command line, the configuration file, the environment.
 **Outputs.** A serving Gateway, and a log line giving the address it serves on.
-**Errors.** A failure before step 5 (configuration unreadable or invalid, the bind address already in use, and the like): the reason, with its full chain of causes, goes to the log file, no discovery file is written, and the process exits with a non-zero status. Nothing that fails from step 5 on stops the Gateway (S-1.3, S-1.4).
+**Errors.** A failure before step 5 (configuration unreadable or invalid, the bind address already in use, and the like): the reason, with its full chain of causes, goes to the log file (to standard error only, for a failure before step 3), no discovery file is written, and the process exits with a non-zero status. Nothing that fails from step 5 on stops the Gateway (S-1.3, S-1.4).
 **Related.** C-1.2, C-2.1, C-2.3, C-3.2 to C-3.6, C-3.9, C-12.1, C-12.2, C-12.5, S-2, S-13.
 
 ### S-1.2 Start-up models load after the Gateway is already answering
@@ -8072,7 +8072,7 @@ This section covers the logs the Gateway keeps and the routes that read them, th
 ### S-21.1 The Gateway's own log file
 
 **Status:** planned, not yet built
-**What it does.** The Gateway writes its own log to `<home>/.runvil/logs/gateway.log` from the start, also to standard output, rotating the previous run's file at each start, as C-12.5 says: `gateway.log` becomes `gateway.log.1`, each older `gateway.log.<n>` becomes `gateway.log.<n+1>`, and five previous runs are kept (`gateway.log.1` to `gateway.log.5`), the oldest being deleted, as in the existing Gateway. The folder is fixed and not a setting (S-2.16). Every line has keys hidden before it is written (S-3.15), with the same rules as the log routes (S-21.11 to S-21.13, S-21.26). The lines other sections name (a model server starting and becoming ready, S-1.7 and S-1.10; a failed start-up model, S-1.3; the stop sequence, S-1.24; and the like) and the speed lines (S-21.25) go to this file. `RUST_LOG` sets how much is written (C-12.5). The file can be read through the log routes (S-21.4) and is counted, never cleared, in the cache sizes (S-19).
+**What it does.** The Gateway writes its own log to `<home>/.runvil/logs/gateway.log` from the start, also to standard output, rotating the previous run's file at each start, once the instance lock is held (step 3 of S-1.1), as C-12.5 says: `gateway.log` becomes `gateway.log.1`, each older `gateway.log.<n>` becomes `gateway.log.<n+1>`, and five previous runs are kept (`gateway.log.1` to `gateway.log.5`), the oldest being deleted, as in the existing Gateway. The folder is fixed and not a setting (S-2.16). Every line has keys hidden before it is written (S-3.15), with the same rules as the log routes (S-21.11 to S-21.13, S-21.26). The lines other sections name (a model server starting and becoming ready, S-1.7 and S-1.10; a failed start-up model, S-1.3; the stop sequence, S-1.24; and the like) and the speed lines (S-21.25) go to this file. `RUST_LOG` sets how much is written (C-12.5). The file can be read through the log routes (S-21.4) and is counted, never cleared, in the cache sizes (S-19).
 **Inputs.** Everything the Gateway logs.
 **Outputs.** `gateway.log` and its rotated copies.
 **Errors.** None reported to callers. A failure before the Gateway serves goes to this file with its reason (S-1.1).

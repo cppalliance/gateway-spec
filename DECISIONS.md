@@ -590,6 +590,11 @@ Each answer was applied to the documents on its own.
 
 *Conductor's summary:* SPEC.md S-11.4: a model found on disk with no `[[local_model]]` entry, which every finished download is (S-18.18), loads with a set context of 32,768 tokens and its keys and values in the `q8_0` format (S-11.8, which already falls back to `f16` for values when flash attention is off). The entry the page stages when the owner saves settings for such a model holds the same three values unless the owner set them (S-2.7, S-20.30, ENHANCEMENTS.md E-1.8), and S-19.4 says the same. Section 12's 8,192 floor for fitting a model whose entry sets no context is a different rule and is unchanged.
 
+### D-105 The instance lock before the log's rotation (2026-11-21, item 75)
+> Startup order: the "only one Gateway" lock comes before log rotation, as the Workshop contract says; SPEC.md says the reverse.
+
+*Conductor's summary:* SPEC.md S-1.1 now reads: (1) the command line, where `--version`, `--help` and `diagnostics` exit without touching the log; (2) the instance lock (C-3.3: "before any startup side effect"), so a second launch leaves the running Gateway's log alone; (3) logging starts and the previous log is rotated, still before the configuration is read (C-12.5); (4) on, unchanged. A failure before step 3 goes to standard error only. S-21.1 says rotation happens once the lock is held. Other sections' references to steps 4 to 7 are unchanged.
+
 ---
 
 ## 4. Settled by the conductor (the owner may overrule)
