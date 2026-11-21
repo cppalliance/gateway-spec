@@ -82,11 +82,15 @@ R-10 to R-12 also cover the page's scripts, styles and fonts, and every data fil
 No AGPL code, and nothing copied from the earlier proof of concept or from Unsloth (Unsloth Studio, its repositories, its install, its data files or its chat templates). This includes files that reached other projects from Unsloth: the existing Gateway's corrected Gemma 4 override templates state in their own header that they were vendored for Unsloth Studio, so they are neither copied nor used as a source (R-62).
 
 ### R-94 The list for the later legal check
-Things the owner has recorded for the later legal check (DECISIONS.md D-114). They are not blocked by it; this list only keeps them in one place, beside the other items for that check: the data values flagged "only source is Studio" in SPEC.md, and the NPU engine's own terms (R-14).
+Things the owner has recorded for the later legal check (DECISIONS.md D-114, D-117). They are not blocked by it; this list only keeps them in one place, beside the other items for that check: the data values flagged "only source is Studio" in SPEC.md, and the NPU engine's own terms (R-14).
 
 | # | Item | Recorded |
 |---|---|---|
 | 1 | The Settings page uses Runvil's icon, taken from Workshop's public code (`cppalliance/runvil-workshop`) | 2026-11-21 |
+| 2 | npm (Artistic-2.0), used only on the build computer, never shipped | 2026-11-21 |
+| 3 | Google Chrome, used only on the build computer, never shipped | 2026-11-21 |
+| 4 | A small piece inside Playwright under Blue Oak 1.0.0, used only on the build computer, never shipped | 2026-11-21 |
+| 5 | A small piece inside Playwright under CC-BY-4.0, used only on the build computer, never shipped | 2026-11-21 |
 
 ---
 
