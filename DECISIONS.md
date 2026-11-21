@@ -671,6 +671,12 @@ Each answer was applied to the documents on its own.
 
 *Conductor's summary:* SPEC.md S-23.4 no longer points to an outside guide: it says how `CUDA_VISIBLE_DEVICES` names cards (by number, by a `GPU-` identifier or its unique start, or a `MIG-` slice, which counts as its card; naming none, empty or `-1` hides all), and that an explicit `cuda` on a computer that cannot run it makes speech fail to load with a plain message pointing to `auto` or `cpu`. New S-23.10 lists every refused client event with its error type, code, `param` and message, and the two failure events of the Gateway's own. Those cases and codes are the ones Workshop's own test files expect (`runvil-workshop`, `crates/workshop/server/tests/fixtures/realtime/`), which the builder may read; S-23.7 points there instead of to the old Gateway's test files. Two limits came with them that S-23.7 had not named: audio more than 2 seconds behind the speech engine (`audio_queue_lag`), and no further appends to a take whose accurate pass has failed (`precommit_transcription_failed`). S-23.4's speech runtime line now cites R-53 instead of the old Gateway.
 
+
+### D-122 Workshop's 32,768 minimum, smaller models, and models that do not fit (2026-11-21, item 76)
+> 4. 32,768 tokens: add Workshop's minimum to COMPATIBILITY.md. If a model's own limit is lower, use its limit and show a plain note that Workshop's chat may not accept it. If a model won't fit in memory at 32,768, don't shrink it: explain plainly and suggest a smaller model.
+
+*Conductor's summary:* new COMPATIBILITY.md C-5.3: Workshop's chat agent declares `min_context: 32768` (`runvil-workshop`, `crates/workshop/agents/agents/chat.md`). SPEC.md S-11.4: a model found on disk loads with 32,768 tokens, or its own smaller limit, with a plain note in the load report's `memory_warning` (S-12.37), which the Local page now shows under the model's row (S-20.10; the page showed no load warnings before). When 32,768 does not fit, the context is never shortened (the retries of S-12.38 never shorten a context either): it loads partly on the CPU with S-12.36's plain warning suggesting a smaller model or quant, and when it cannot load at all, S-12.38's failure begins with a plain sentence saying the same.
+
 ---
 
 ## 4. Settled by the conductor (the owner may overrule)

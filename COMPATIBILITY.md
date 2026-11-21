@@ -303,6 +303,13 @@ Comment lines (starting `:`) and `event:`, `id:`, `retry:` lines are ignored. A 
 **Existing Gateway.** Yes; every inference entry has `context` and `thinking`.
 **Test idea.** Check every entry of the new Gateway's list passes `fetch_model_catalog`.
 
+### C-5.3 Workshop's chat needs at least 32,768 tokens of context
+
+**Contract.** Workshop's chat agent declares `min_context: 32768`: it does not accept a chat model whose `context` in the model list (C-5.1) is below 32,768 tokens. A model the Gateway offers for Workshop's chat must therefore report a `context` of at least 32,768 (the owner's decision, D-122; SPEC S-11.4).
+**Used by.** `runvil-workshop`: `crates/workshop/agents/agents/chat.md` (`min_context: 32768`).
+**Existing Gateway.** Not checked here.
+**Test idea.** Download a small model with no settings of its own, load it, and check its `context` in `GET /v1/models` is 32,768 (or the model's own smaller limit, with the note of SPEC S-11.4).
+
 ---
 
 ## 6. Web search
@@ -771,6 +778,7 @@ The owner's priority order: compatibility with every Runvil caller first, then t
 | C-4.5 | runvil-harness |
 | C-5.1 | runvil-harness, runvil-workshop |
 | C-5.2 | runvil-harness, runvil-workshop |
+| C-5.3 | runvil-workshop |
 | C-6.1 | runvil-harness, runvil-workshop |
 | C-6.2 | runvil-harness, runvil-docs |
 | C-7.1 | runvil-workshop |
