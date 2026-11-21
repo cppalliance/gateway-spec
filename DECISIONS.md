@@ -585,6 +585,11 @@ Each answer was applied to the documents on its own.
 
 *Conductor's summary:* SPEC.md S-20.7: the rail holds Local, Remote, Profiles, Secrets and Settings; `#/local` and `#/remote` are the two pages (their addresses are unchanged, so Workshop's `route: "#/local"`, C-8.2, still opens the Local page); "＋ Add a model" opens Discover from the Local page and the providers list from the Remote page, and "← Back" returns to the page it came from. S-20.9, S-20.10 and S-20.14 are renamed, and S-20.1 and S-20.5 name the pages. This is an adjustment to the owner's design (R-70), which section 20 now states.
 
+### D-104 Found and downloaded models: 32,768 tokens, 8-bit conversation memory (2026-11-21, item 75)
+> Downloaded models get a 32,768-token context with half-size (8-bit) conversation memory, because Workshop's chat requires at least 32,768 tokens. The spec says 8,192.
+
+*Conductor's summary:* SPEC.md S-11.4: a model found on disk with no `[[local_model]]` entry, which every finished download is (S-18.18), loads with a set context of 32,768 tokens and its keys and values in the `q8_0` format (S-11.8, which already falls back to `f16` for values when flash attention is off). The entry the page stages when the owner saves settings for such a model holds the same three values unless the owner set them (S-2.7, S-20.30, ENHANCEMENTS.md E-1.8), and S-19.4 says the same. Section 12's 8,192 floor for fitting a model whose entry sets no context is a different rule and is unchanged.
+
 ---
 
 ## 4. Settled by the conductor (the owner may overrule)
