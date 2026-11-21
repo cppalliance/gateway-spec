@@ -898,7 +898,7 @@ Model names that are not locations are shown as they are. Shown to key holders a
 ### S-3.15 Keys never reach the logs
 
 **Status:** planned, not yet built
-**What it does.** The Gateway's key, named keys, the sign-in cookie, provider keys, the Hugging Face token and the values in `.env` are never written to `gateway.log` (C-12.5), to the model servers' logs (S-1.12), to an error message or to the progress text (C-7.4). The `Authorization`, `x-api-key`, `Cookie` and `X-Runvil-HF-Token` headers are never logged, and the `key` of `/auth?key=` is logged as `<redacted>`. Every line of `gateway.log` also passes through the masking that the load-log routes apply (S-21), so a key written in the common forms (after `--api-key` and similar options, as `name=value` or `"name": "value"`, after `Bearer`, as `user:password@` in an address, or in the well-known key shapes) becomes `<redacted>`. How saved keys are shown on routes and pages: S-2.12.
+**What it does.** The Gateway's key, named keys, the sign-in cookie, provider keys, the Hugging Face token and the values in `.env` are never written to `gateway.log` (C-12.5), to the model servers' logs (S-1.12), to an error message or to the progress text (C-7.4). The `Authorization`, `x-api-key`, `Cookie` and `X-Runvil-HF-Token` headers are never logged, and the `key` of `/auth?key=` is logged as `<redacted>`. Every line of `gateway.log` also passes through the masking that the load-log routes apply (S-21), so a key written in the common forms (after `--api-key` and similar options, as `name=value` or `"name": "value"`, after `Bearer`, as `user:password@` in an address, or in the well-known key shapes), every copy of the Gateway's own key (S-21.28) and every password written in quotes (S-21.29) becomes `<redacted>`. How saved keys are shown on routes and pages: S-2.12.
 **Inputs.** Anything logged.
 **Outputs.** Log lines without keys.
 **Errors.** None.
@@ -8349,6 +8349,24 @@ Two more shapes: S-21.26.
 **Outputs.** None.
 **Errors.** None.
 **Related.** S-21.14, S-21.15.
+
+### S-21.28 Keys hidden in logs: the Gateway's own key, by its value
+
+**Status:** planned, not yet built
+**What it does.** Every line of `gateway.log`, of the model servers' logs as the log routes return or export them, and of every log route's answer, has each copy of the Gateway's own key (the key it serves with, C-1.2) replaced by `<redacted>`, wherever it stands in the line and whatever is written around it (inside an address, a word or a quoted value), letter case kept as is. This runs before the rules of S-21.11 to S-21.13 and S-21.26, so the key is hidden even when it is written in no form they know (the owner's decision, DECISIONS.md D-106).
+**Inputs.** A line; the Gateway's key.
+**Outputs.** The line with the key hidden.
+**Errors.** None.
+**Related.** S-3.15, S-21.11.
+
+### S-21.29 Keys hidden in logs: passwords in quotes
+
+**Status:** planned, not yet built
+**What it does.** A password written in double or single quotes is hidden whole, quotes kept: after the names `password` or `passwd` (ignoring letter case) followed by `=` or `:` with any spaces around it, and after the option `--password` followed by a space or `=`. So `password="my secret"` becomes `password="<redacted>"`, `passwd: 'a b'` becomes `passwd: '<redacted>'` and `--password "x y"` becomes `--password "<redacted>"`; backslash escapes inside the quotes are allowed, and a quote left open hides the rest of the line. This runs before S-21.11, whose rule stops a value at a quote (the owner's decision, DECISIONS.md D-106).
+**Inputs.** A line.
+**Outputs.** The line with quoted passwords hidden.
+**Errors.** None.
+**Related.** S-3.15, S-21.11, S-21.12.
 
 ## 22. Other engines
 

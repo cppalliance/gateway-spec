@@ -595,6 +595,11 @@ Each answer was applied to the documents on its own.
 
 *Conductor's summary:* SPEC.md S-1.1 now reads: (1) the command line, where `--version`, `--help` and `diagnostics` exit without touching the log; (2) the instance lock (C-3.3: "before any startup side effect"), so a second launch leaves the running Gateway's log alone; (3) logging starts and the previous log is rotated, still before the configuration is read (C-12.5); (4) on, unchanged. A failure before step 3 goes to standard error only. S-21.1 says rotation happens once the lock is held. Other sections' references to steps 4 to 7 are unchanged.
 
+### D-106 The log hides the Gateway's key by its value, and quoted passwords (2026-11-21, item 75)
+> The log hides the Gateway's own key by its exact value, and hides passwords written in quotes.
+
+*Conductor's summary:* two new behaviors in SPEC.md section 21. S-21.28: every copy of the Gateway's own key is hidden wherever it appears in a log line, before the other rules run. S-21.29: a password in double or single quotes after `password` or `passwd` (with `=` or `:`) or after `--password` is hidden whole, quotes kept; S-21.11's rule stopped such a value at the quote and so missed it. S-3.15 names both. Quoted values after the other names of S-21.11 (for example `api_key="..."` or `token='...'`) are not covered by this decision.
+
 ---
 
 ## 4. Settled by the conductor (the owner may overrule)
