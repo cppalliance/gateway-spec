@@ -665,6 +665,12 @@ Each answer was applied to the documents on its own.
 
 *Conductor's summary:* SPEC.md S-8.5 stands as written: reading progress restarts the first-word clock (S-8.3), so a long prompt that keeps progressing is never ended. Nothing changed.
 
+
+### D-121 The dictation details written out (2026-11-21, item 76)
+> 2. Write the dictation details (picking a speech build, speech error codes) into the spec now, in the spec's own words, with no details of how the old Gateway does it.
+
+*Conductor's summary:* SPEC.md S-23.4 no longer points to an outside guide: it says how `CUDA_VISIBLE_DEVICES` names cards (by number, by a `GPU-` identifier or its unique start, or a `MIG-` slice, which counts as its card; naming none, empty or `-1` hides all), and that an explicit `cuda` on a computer that cannot run it makes speech fail to load with a plain message pointing to `auto` or `cpu`. New S-23.10 lists every refused client event with its error type, code, `param` and message, and the two failure events of the Gateway's own. Those cases and codes are the ones Workshop's own test files expect (`runvil-workshop`, `crates/workshop/server/tests/fixtures/realtime/`), which the builder may read; S-23.7 points there instead of to the old Gateway's test files. Two limits came with them that S-23.7 had not named: audio more than 2 seconds behind the speech engine (`audio_queue_lag`), and no further appends to a take whose accurate pass has failed (`precommit_transcription_failed`). S-23.4's speech runtime line now cites R-53 instead of the old Gateway.
+
 ---
 
 ## 4. Settled by the conductor (the owner may overrule)
