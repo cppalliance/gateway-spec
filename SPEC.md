@@ -7621,7 +7621,7 @@ Each refusal and each file that could not be deleted is logged. Nothing outside 
 
 ## 20. The web pages
 
-This section covers the Settings page at `/config/`: a page built from the owner's own design (the screens Model hub, Add a model with Discover and the providers list, Profiles, Secrets and Settings, with the product named Runvil Gateway), opened either in a browser through the sign-in link or inside Workshop's panel through the bridge. The page's address, its files, panel mode, the bridge, the sign-in link and what Workshop's proxy forwards are part of the contract (C-8.1 to C-8.4), and its browser protections are section 3's (S-3.13, S-3.14); the behaviors below name those items and describe the screens, the routes each one calls, and what the page does on errors. The page calls only `/admin/...` routes defined in this specification (and, in a browser only, `POST /shutdown`); settings it changes are staged, reviewed, then applied (S-2.7 to S-2.10), while loading and unloading take effect at once.
+This section covers the Settings page at `/config/`: a page built from the owner's own design (the screens Local, Remote, Add a model with Discover and the providers list, Profiles, Secrets and Settings, with the product named Runvil Gateway), opened either in a browser through the sign-in link or inside Workshop's panel through the bridge. The page's address, its files, panel mode, the bridge, the sign-in link and what Workshop's proxy forwards are part of the contract (C-8.1 to C-8.4), and its browser protections are section 3's (S-3.13, S-3.14); the behaviors below name those items and describe the screens, the routes each one calls, and what the page does on errors. The page calls only `/admin/...` routes defined in this specification (and, in a browser only, `POST /shutdown`); settings it changes are staged, reviewed, then applied (S-2.7 to S-2.10), while loading and unloading take effect at once.
 
 ### S-20.1 The page and its files
 
@@ -7677,8 +7677,8 @@ Differences in panel mode: no stop button (S-20.28), no downloads roll-up in the
 | Screen | Routes |
 |---|---|
 | Every screen | `GET /admin/system` (S-12.10), `GET /admin/downloads` (S-18.16), `GET /admin/config-dirty` (S-2.8) |
-| Model hub, Local (S-20.9 to S-20.13) | `GET /admin/library` (S-9.7), `GET /admin/model-info?model=` (S-9.17), `POST /admin/load-model` (S-10.5), `GET /admin/load-progress?model=` (S-10.22), `POST /admin/unload-model` (S-10.8), `POST /admin/library/remove-preview` (S-19.28), `POST /admin/library/remove` (S-19.24), `POST /admin/downloads` (S-18.15) |
-| Model hub, Remote (S-20.14) | `GET /admin/config` (S-2.6), `GET /admin/endpoints` (S-16.26) |
+| Local page (S-20.9 to S-20.13) | `GET /admin/library` (S-9.7), `GET /admin/model-info?model=` (S-9.17), `POST /admin/load-model` (S-10.5), `GET /admin/load-progress?model=` (S-10.22), `POST /admin/unload-model` (S-10.8), `POST /admin/library/remove-preview` (S-19.28), `POST /admin/library/remove` (S-19.24), `POST /admin/downloads` (S-18.15) |
+| Remote page (S-20.14) | `GET /admin/config` (S-2.6), `GET /admin/endpoints` (S-16.26) |
 | Discover (S-20.15 to S-20.18) | `GET /admin/hf/search` (S-17.13), `GET /admin/hf/model/{owner}/{name}` and `.../readme` (S-17.14), `GET /admin/hf/model/{owner}/{name}/versions` (S-17.17), `POST /admin/downloads` (S-18.15), `DELETE /admin/downloads/{id}` (S-18.17) |
 | Add a model, Remote (S-20.19, S-20.20) | `GET /admin/cloud-models` (S-16.30), `POST /admin/cloud-models/refresh` (S-16.31), `GET /admin/endpoints`, `POST /admin/endpoints/{id}` (S-16.27), `DELETE /admin/endpoints/{id}` (S-16.28) |
 | Changes waiting to be applied (S-20.21) | `GET /admin/config-pending` (S-2.8), `PUT /admin/config` (S-2.7), `POST /admin/config-apply` (S-2.9), `POST /admin/config-revert` (S-2.10) |
@@ -7712,7 +7712,7 @@ Successes that finish something the owner asked for (a download done, a model re
 ### S-20.7 The frame, the screens and their addresses
 
 **Status:** planned, not yet built
-**What it does.** The page keeps the owner's layout: a title bar (the Runvil icon, "Runvil Gateway", the current screen's name with a "← Back" button on the Add a model screens, the downloads bar and four hardware pills, S-20.8); a narrow rail that can be widened, with Model hub, Profiles, Secrets and Settings; and the screen. Each screen has an address in the URL's hash, so Workshop's `route` (S-20.4) and the browser's back button work: `#/local` (Model hub, Local tab), `#/remote` (Model hub, Remote tab), `#/discover` (Add a model, Local), `#/providers` (Add a model, Remote), `#/profiles`, `#/secrets`, and `#/settings/<section>` with `system`, `gateway`, `workshop`, `dominions`, `endpoints`, `tools` or `about` (`#/settings` alone is `system`). An unknown address opens `#/local`. "＋ Add a model" on the Model hub opens Discover from the Local tab and the providers list from the Remote tab; "← Back" returns to the Model hub. The design's sample data (sample models, sample profiles, the built-in copy of the providers list, made-up hardware numbers) is not part of the page: everything shown comes from the Gateway.
+**What it does.** The page keeps the owner's layout: a title bar (the Runvil icon, "Runvil Gateway", the current screen's name with a "← Back" button on the Add a model screens, the downloads bar and four hardware pills, S-20.8); a narrow rail that can be widened, with Local, Remote, Profiles, Secrets and Settings, each its own item (the owner's decision, DECISIONS.md D-103: the design's Model hub with Local and Remote tabs becomes two separate pages); and the screen. Each screen has an address in the URL's hash, so Workshop's `route` (S-20.4) and the browser's back button work: `#/local` (the Local page), `#/remote` (the Remote page), `#/discover` (Add a model, Local), `#/providers` (Add a model, Remote), `#/profiles`, `#/secrets`, and `#/settings/<section>` with `system`, `gateway`, `workshop`, `dominions`, `endpoints`, `tools` or `about` (`#/settings` alone is `system`). An unknown address opens `#/local`. "＋ Add a model" on the Local page opens Discover, and on the Remote page the providers list; "← Back" returns to the page it was opened from. The design's sample data (sample models, sample profiles, the built-in copy of the providers list, made-up hardware numbers) is not part of the page: everything shown comes from the Gateway.
 **Inputs.** The hash; clicks.
 **Outputs.** The screens.
 **Errors.** None of its own.
@@ -7727,7 +7727,7 @@ Successes that finish something the owner asked for (a download done, a model re
 **Errors.** As S-20.6.
 **Related.** S-12.9, S-12.10, S-18.16, S-20.2, S-20.6.
 
-### S-20.9 Model hub, Local tab: the list
+### S-20.9 The Local page: the list
 
 **Status:** built, tested with the fake server only
 **What it does.** Lists every local model from `GET /admin/library` (S-9.7), in its order, with filters All, Downloaded (`downloaded` true) and Available (`downloaded` false) and the count of rows shown. Each row: a mark (the publisher's picture for a model with a `repo`, S-20.29, else the page's own mark), the `title` (cut at 30 characters with "…", the whole title on hover), the `author`, a "● Loaded" chip while `loaded`, and "Loading…" or "Downloading…" while its `state` says so. The list is asked for every 5 seconds while showing and redrawn only when the answer changed, so a click is never lost to a redraw. A selected row stays selected across redraws while it is listed.
@@ -7736,7 +7736,7 @@ Successes that finish something the owner asked for (a download done, a model re
 **Errors.** As S-20.6.
 **Related.** S-9.7, S-20.6, S-20.10.
 
-### S-20.10 Model hub, Local tab: a model's details
+### S-20.10 The Local page: a model's details
 
 **Status:** built, tested with the fake server only
 **What it does.** The selected model's panel shows its `title` and `author`; a "Vision" tag and its context ("<n>k context") from `GET /admin/model-info?model=<name>` (S-9.17: `vision`, `native_context`), asked once per selection; and one row with its `quant`, its size (`size_bytes` in GB) and a fit badge. The badge follows the owner's design: with need = size × 1.2, "Fits GPU" when need is below the first card's free memory, "Partial offload" when below its total memory, "CPU only" when below the computer's free memory, else "Too large" (memory from S-20.8). When the finer "fits on this computer" marks of S-20.40 are built, they replace this badge here and in Discover's version table (S-20.16) (the owner's decision). The row's button is "Load" (or "✓ Loaded" while loaded, S-20.11) for a downloaded model; for one not downloaded, "↓ Download" when it has a `repo` (S-20.18), else the note "File not found". Below: "Unload" while loaded (S-20.11), "Remove from disk" with "Frees <n> GB" (S-20.12), and, when the model's `state` is `failed`, its `error`.
@@ -7772,7 +7772,7 @@ Successes that finish something the owner asked for (a download done, a model re
 **Errors.** None of its own (a failed preview falls back to the size).
 **Related.** S-19.25, S-19.28, S-20.12.
 
-### S-20.14 Model hub, Remote tab
+### S-20.14 The Remote page
 
 **Status:** built, tested with the fake server only
 **What it does.** Lists the online models in effect: the `[[model]]` entries of `GET /admin/config`'s `config` (S-2.6, S-16.2), with their endpoint's key `status` and `hint` from `GET /admin/endpoints` (S-16.26). Filters: All, Chat, Image, Video, Speech to text, Text to speech, Embedding and Classify, each with its count, by the model's `kind`. Each row shows the model's `name`, its endpoint (`<endpoint id> · key set` when the key's `status` is `set`) and its context. The panel shows its name, tags (its context, "Vision" when `images` is true, its kind), "API", its `upstream` name, and "＋ Add API key" (which opens Secrets, S-20.23) when its endpoint's key is `missing` or `reenter`. The design's "Use model" / "In use" button is left out (the owner's decision): it has no meaning in the Gateway, where every connected model is always available. Removing models and connections: S-20.20, S-20.26, S-20.43.

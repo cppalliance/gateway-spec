@@ -578,6 +578,13 @@ Each answer was applied to the documents on its own.
 
 *Conductor's summary:* REQUIREMENTS.md R-93: issues and their comments only, never the pull requests, commits or files they link to; each test made from an issue names the spec ID it checks and the issue's address; where an issue and the documents differ, the documents win, and where the documents say nothing, the builder asks. R-4 names it as its one other exception.
 
+### D-103 Local and Remote as separate pages (2026-11-21, item 75)
+> Also: "Local page" and "Remote page" are not tabs. Decision 4 below changes that.
+
+> The model hub becomes two separate pages, Local and Remote, each with its own item in the left menu, instead of one page with tabs. Discover opens from the Local page ("Add a model").
+
+*Conductor's summary:* SPEC.md S-20.7: the rail holds Local, Remote, Profiles, Secrets and Settings; `#/local` and `#/remote` are the two pages (their addresses are unchanged, so Workshop's `route: "#/local"`, C-8.2, still opens the Local page); "＋ Add a model" opens Discover from the Local page and the providers list from the Remote page, and "← Back" returns to the page it came from. S-20.9, S-20.10 and S-20.14 are renamed, and S-20.1 and S-20.5 name the pages. This is an adjustment to the owner's design (R-70), which section 20 now states.
+
 ---
 
 ## 4. Settled by the conductor (the owner may overrule)
