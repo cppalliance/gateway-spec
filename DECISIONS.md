@@ -573,6 +573,11 @@ Each answer was applied to the documents on its own.
 
 *Conductor's summary:* REQUIREMENTS.md R-4 now says the builder reads nothing of the existing Gateway and works from COMPATIBILITY.md and Workshop's code; other Runvil repositories are used only where the documents say so (the Harness client's tests, the cloud model sheet's schema, the speech runtime's download). R-6, R-7, R-16, R-17, R-20 and R-26 keep their rules, written out in full, without "as the existing Gateway"; the toolchain, folder layout, crate names and the architecture-check crate's name are the builder's own, set in the proposal (R-27). R-28 and COMPATIBILITY.md C-16.3 are marked removed. R-53 and R-69 no longer point at the existing Gateway (the speech runtime is fetched by address only; the sheet's schema must equal the one `runvil-cloud-providers` derives). Also changed: R-1, R-8, R-19, R-24, section 4's heading, and two lines of SPEC.md (its naming note and the start of section 23). D-31, D-54 and D-85 carry a note pointing here.
 
+### D-102 Old bugs from GitHub issues (2026-11-21, item 75)
+> The builder may read GitHub issues in the public runvil repos to learn what old bugs were, and test the new Gateway against them, but not the linked fixes or code.
+
+*Conductor's summary:* REQUIREMENTS.md R-93: issues and their comments only, never the pull requests, commits or files they link to; each test made from an issue names the spec ID it checks and the issue's address; where an issue and the documents differ, the documents win, and where the documents say nothing, the builder asks. R-4 names it as its one other exception.
+
 ---
 
 ## 4. Settled by the conductor (the owner may overrule)
