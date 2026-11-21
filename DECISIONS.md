@@ -637,6 +637,12 @@ Each answer was applied to the documents on its own.
 
 *Conductor's summary:* checked: the install record's `backend` is always one of exactly these five (S-13.2), and the backend choice picks only among them (S-13.6; on Apple Silicon `cpu` is recorded as `metal`), so no build the Gateway installs is left out. SPEC.md S-13.2: a record naming any other build type counts like a missing record: the folder is not the Gateway's own install and is never used (what happens then: S-13.41, S-13.42). S-13.21 says this is how the `cuda-blackwell` build is recognized. The separate reading of a found program's libraries (S-12, which can also say `sycl` or `unknown`) is about programs found elsewhere, not install records, and is unchanged.
 
+
+### D-116 Several tool calls at once unless the app says otherwise (2026-11-21, item 76)
+> B. Question: should the Gateway ask llama.cpp for several tool calls in one reply? (A Runvil user reported a local model never gave several at once.) Answer: follow the app's request; when the app doesn't say, ask for several calls at once, as standard OpenAI behavior does.
+
+*Conductor's summary:* SPEC.md S-5.13 had left `parallel_tool_calls` out of the body sent to the model server, so the model server's own default (one call) applied. Now, when `tools` are sent, the chat body carries the caller's `parallel_tool_calls`, else `true`. S-7.22 adds the same for Responses requests (`true` added when the caller sent none); Anthropic requests already allow several unless `disable_parallel_tool_use` is `true`. One call is still enforced when the app asks for one (S-7.21, S-7.22). Unchanged: the model list's `parallel_tool_calls` capability field (S-9.2), which is the entry's own key and `false` when not set.
+
 ---
 
 ## 4. Settled by the conductor (the owner may overrule)

@@ -1395,6 +1395,7 @@ The rewritten body then goes through every later step as if the app had sent it.
 - `model`: as S-4.2 says;
 - passed as sent, when present and not `null`: `messages` (after S-5.21 to S-5.24), `stream`, `temperature`, `top_p`, `top_k`, `min_p`, `presence_penalty`, `frequency_penalty`, `tools` and `tool_choice` (after S-5.17, S-5.18, S-5.25 and section 7), `response_format` (after S-5.19), `chat_template_kwargs` (then changed as section 6 says);
 - `stream_options`: as sent, only when `stream` is `true`;
+- `parallel_tool_calls`: only when `tools` are sent: the caller's value when it is `true` or `false`, else `true`, so the model may make several tool calls in one reply, as OpenAI's own default allows (the owner's decision, DECISIONS.md D-116); section 7 still keeps one call when the caller sent `false` (S-7.21);
 - `max_tokens`: as S-5.14 says;
 - `stop`: a string becomes a one-item list; a list keeps only its non-empty strings; when nothing is left, or it is another kind of value, no `stop` is sent;
 - `repeat_penalty`: from `repetition_penalty`, else from `repeat_penalty`, when not `null`;
@@ -1403,7 +1404,7 @@ The rewritten body then goes through every later step as if the app had sent it.
 - `continue_final_message` and `add_generation_prompt`: only as S-5.22 says;
 - the thinking and sampling fields section 6 adds or turns into what the model's template understands.
 
-Left out, among others: `n` (S-5.27 asks once per answer), `logprobs` (`false` or `null`; S-5.10), `user`, `parallel_tool_calls` (section 7 acts on it), a caller's own `cache_prompt`, `reasoning_format`, llama-server's own extra fields (`grammar`, `json_schema`, `ignore_eos`, `n_probs`, `typical_p`, `mirostat` and the like; the owner's decision keeps them out, although llama-server knows them), the Gateway's own extension fields (S-4.3), and every field neither llama-server's chat route nor OpenAI defines. The order of the top-level fields in the built body carries no meaning; inside each field passed on, keys keep the caller's order (S-5.16).
+Left out, among others: `n` (S-5.27 asks once per answer), `logprobs` (`false` or `null`; S-5.10), `user`, a caller's own `cache_prompt`, `reasoning_format`, llama-server's own extra fields (`grammar`, `json_schema`, `ignore_eos`, `n_probs`, `typical_p`, `mirostat` and the like; the owner's decision keeps them out, although llama-server knows them), the Gateway's own extension fields (S-4.3), and every field neither llama-server's chat route nor OpenAI defines. The order of the top-level fields in the built body carries no meaning; inside each field passed on, keys keep the caller's order (S-5.16).
 This replaces the contract's "other request fields pass through unchanged" (C-4.1) for chats to local models, by the owner's decision; every field the Harness client sends (C-4.1) is on the list above, so the Harness is unaffected.
 **Inputs.** A chat-completions request to a local model.
 **Outputs.** The body the model server gets.
@@ -2232,7 +2233,7 @@ Whether a `response_format` is still sent depends on the result (S-5.19).
 - **Plain:** only the first tool call of each choice is kept, whether the model server or repair made it.
 - **Streamed:** in each event, `delta.tool_calls` pieces whose `index` is not 0 (a missing `index` counts as 0) are removed; a piece list left empty is removed from the delta, and the event is still sent. Events with nothing removed, comment lines and `[DONE]` pass unchanged.
 
-Without `parallel_tool_calls: false`, nothing is limited. `parallel_tool_calls` itself is not sent to the model server (S-5.13).
+Without `parallel_tool_calls: false`, nothing is limited. The model server is asked for one call or several as S-5.13 says (the caller's value, else several, D-116).
 **Inputs.** `parallel_tool_calls`; the reply.
 **Outputs.** At most one call.
 **Errors.** None.
@@ -2244,6 +2245,8 @@ Without `parallel_tool_calls: false`, nothing is limited. `parallel_tool_calls` 
 **What it does.** For a local model:
 - **`POST /v1/messages`** with `tool_choice.disable_parallel_tool_use: true`: in a plain reply only the first call is kept, whether it is a `tool_use` block the model server made or one repair made (S-7.13). In a streamed reply, the model server's own `tool_use` blocks pass as sent.
 - **`POST /v1/responses`** with `parallel_tool_calls: false`: in a plain reply only the first repaired call is kept (S-7.15).
+
+When the caller says nothing, several calls are asked for (the owner's decision, DECISIONS.md D-116): a Responses request with `tools` and no `parallel_tool_calls` reaches the model server with `parallel_tool_calls: true` added; an Anthropic request already allows several unless `disable_parallel_tool_use` is `true`, and reaches the model server as sent.
 **Inputs.** `tool_choice.disable_parallel_tool_use`, `parallel_tool_calls`; the reply.
 **Outputs.** At most one call where stated.
 **Errors.** None.
