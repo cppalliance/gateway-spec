@@ -81,6 +81,13 @@ R-10 to R-12 also cover the page's scripts, styles and fonts, and every data fil
 ### R-15 Nothing copied from the earlier proof of concept or from Unsloth
 No AGPL code, and nothing copied from the earlier proof of concept or from Unsloth (Unsloth Studio, its repositories, its install, its data files or its chat templates). This includes files that reached other projects from Unsloth: the existing Gateway's corrected Gemma 4 override templates state in their own header that they were vendored for Unsloth Studio, so they are neither copied nor used as a source (R-62).
 
+### R-94 The list for the later legal check
+Things the owner has recorded for the later legal check (DECISIONS.md D-114). They are not blocked by it; this list only keeps them in one place, beside the other items for that check: the data values flagged "only source is Studio" in SPEC.md, and the NPU engine's own terms (R-14).
+
+| # | Item | Recorded |
+|---|---|---|
+| 1 | The Settings page uses Runvil's icon, taken from Workshop's public code (`cppalliance/runvil-workshop`) | 2026-11-21 |
+
 ---
 
 ## 4. Conventions
@@ -350,7 +357,7 @@ The owner's design is a mock-up; served as it is, parts of it would be unsafe. R
 The design talks to Hugging Face straight from the browser (search, model pages, raw model cards, publisher pictures). Searches, model pages and cards go through the Gateway's routes instead (S-17.13, S-17.14, S-17.17); the page's policy allows connections only to its own address (S-3.13), and in Workshop's panel the page makes no request but the bridge (C-8.2).
 
 ### R-75 Model cards cleaned safely
-The design shows model cards as raw HTML through a cleaner that parses into a live element (so a picture's error handler can run before cleaning), misses several tags, removes only `javascript:` links, keeps `style`, and puts Markdown link addresses in unescaped. Cards are parsed in an inert document; only allow-listed tags and attributes stay; links stay only for `http(s):`, the page's own paths, anchors and `mailto:`; every `on…`, `style` and `data-` attribute is dropped (S-3.14).
+The design shows model cards as raw HTML through a cleaner that parses into a live element (so a picture's error handler can run before cleaning), misses several tags, removes only `javascript:` links, keeps `style`, and puts Markdown link addresses in unescaped. Cards are parsed in an inert document; only allow-listed tags and attributes stay; links stay only for `http(s):` addresses of other sites, anchors within the card and `mailto:`, and a link back to the Gateway itself (its paths, its own address, or one of the page's `#/...` screen addresses) is shown as plain text (S-3.14, D-113); every `on…`, `style` and `data-` attribute is dropped (S-3.14).
 
 ### R-76 Outside text shown as text
 Repo names, owners, tags, provider and model names, descriptions and error texts are joined into the design's HTML unescaped. All of it is shown as text, never as HTML (S-20.29).

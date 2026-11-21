@@ -622,6 +622,13 @@ Each answer was applied to the documents on its own.
 
 *Conductor's summary:* SPEC.md S-13.4 and REQUIREMENTS.md R-92 (stage 3) record that stages 1 and 2 installed one pinned, tested llama.cpp release, and that from stage 3 the Gateway follows the newest release as S-13.4 says (the owner's earlier decision there, "not a slower stable channel", stands).
 
+### D-114 The list for the later legal check (2026-11-21, item 75)
+> For the legal list (record only, for later):
+
+> 15. The page uses Runvil's icon taken from Workshop's public code.
+
+*Conductor's summary:* the spec had no single legal list, only flags spread through it, so REQUIREMENTS.md R-94 now holds one, which points to those flags and the NPU engine's terms. Its first row is the icon. The owner's item 16 (tools used only on the build laptop) arrived cut off and is not recorded yet.
+
 ---
 
 ## 4. Settled by the conductor (the owner may overrule)
@@ -656,6 +663,12 @@ Each answer was applied to the documents on its own.
 - **D-95** The early-cancel store keeps at most 1,024 values, each at most 256 characters; when full, the oldest is dropped (the simplest stated limits) (S-8.20, K-6).
 - **D-96** The home-network port stays the same across restarts, as configured: `[server] lan_port` has the fixed default 8090 instead of following the main listener's port, which changes at every start with the default `bind` (S-2.28).
 - **D-97** A clean-up rule for old model server logs goes on the "later" list; until then they are kept, as built. The Gateway's own log keeps five previous runs, as in the existing Gateway (S-1.12, S-21.1, K-57).
+
+Settled by the conductor on 2026-11-21, answering the builder's questions that the owner passed on with "Questions to answer and record" (item 75); the owner may overrule:
+
+- **D-111** *Question 12, as the owner passed it on: "When Hugging Face returns a server error (5xx), S-17.13 says the Gateway answers 502, but answer 8 says a backend's 5xx keeps its own status. Which applies to Hugging Face?"* S-17.13 applies: 502 `upstream_error`. The owner's answer 8 (COMPATIBILITY.md) is about the model servers and online providers that answer model requests, so that the Harness client can tell context overflow, quota and refusals apart (S-4.18). Hugging Face is not one of them; only the Settings page calls the search route. S-17.13 now says so.
+- **D-112** *Question 13: "Two spec sections name the error type differently for an error that arrives after a reply has started. Which is right?"* Two such places were found and both are settled. (a) Running out of room while generating, in a stream: S-8.25's error says `server_error` and `upstream_error`, while S-8.8, which it pointed to for streams, would read the type from the model server's error and could give `invalid_request_error`. S-8.25 is right: the event gets `server_error` and `upstream_error`, the same as a plain answer, since it is not the caller's mistake (S-8.23). S-8.8 and S-8.25 now say so. (b) S-8.8 says it follows S-4.18's rule but left out S-4.18's 401 and 403 (`authentication_error`); S-8.8 now includes them. If the builder meant another pair, the builder asks again with the two IDs.
+- **D-113** *Question 14: "The spec contradicts itself on links in a model description that point back at the Gateway's own pages. What should happen? (The build currently shows them as plain text.)"* Plain text, as built. S-3.14 kept "this page's own paths" as links while also saying nothing in a description may send a request carrying the page's sign-in, and a link to a Gateway path would carry it. S-3.14 and R-75 now keep links only to other sites (`http:` and `https:`), anchors within the text and `mailto:`. A path, an address with the Gateway's own scheme, host and port, or a `#/...` screen address is shown as plain text.
 
 ---
 
