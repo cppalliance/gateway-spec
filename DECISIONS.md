@@ -649,6 +649,22 @@ Each answer was applied to the documents on its own.
 
 *Conductor's summary:* rows 2 to 5 of REQUIREMENTS.md R-94. Recorded only: they are used on the build computer and never shipped, so R-10 to R-12 (licenses of what the Gateway ships and depends on) do not block them; the later legal check looks at them.
 
+
+### D-118 Rust, axum, the library list and the Boost license stay (2026-11-21, item 76)
+> 1. Keep Rust, axum, the library list and the Boost license.
+
+*Conductor's summary:* confirms what D-101's note under D-31 said: REQUIREMENTS.md R-6, R-7 and R-9 stand as written. Nothing changed.
+
+### D-119 The speech runtime still comes from Runvil's release page (2026-11-21, item 76)
+> 3. Keep the speech engine download from Runvil's releases page for now (the exception already accepted).
+
+*Conductor's summary:* REQUIREMENTS.md R-53 and SPEC.md S-23.4 stand as written: whisper.cpp release b4938 from the Runvil project's release page, fetched by address and checked by checksum only. Nothing changed.
+
+### D-120 The 20-minute clock restarts with each progress report (2026-11-21, item 76)
+> 8. Keep the spec's 20-minute rule (the clock restarts with each progress report).
+
+*Conductor's summary:* SPEC.md S-8.5 stands as written: reading progress restarts the first-word clock (S-8.3), so a long prompt that keeps progressing is never ended. Nothing changed.
+
 ---
 
 ## 4. Settled by the conductor (the owner may overrule)
