@@ -617,6 +617,11 @@ Each answer was applied to the documents on its own.
 
 *Conductor's summary:* REQUIREMENTS.md R-25 said each area of routes declares its routes "in one registry", which could be read as one central list. It now says no file lists every route, page or component: routes, and the Settings page's screens and components, each register themselves with a generic registry that knows no particular part, and the route list, access rules, page addresses and generated documents are read from the registries. Adding one never means editing a central list. This fits ENHANCEMENTS.md section 2 (documents generated from the code), which reads the same registry.
 
+### D-110 Following the newest llama.cpp release returns in stage 3 (2026-11-21, item 75)
+> The MVP pinned one tested llama.cpp build; following the newest build returns with the drop-in basics.
+
+*Conductor's summary:* SPEC.md S-13.4 and REQUIREMENTS.md R-92 (stage 3) record that stages 1 and 2 installed one pinned, tested llama.cpp release, and that from stage 3 the Gateway follows the newest release as S-13.4 says (the owner's earlier decision there, "not a slower stable channel", stands).
+
 ---
 
 ## 4. Settled by the conductor (the owner may overrule)

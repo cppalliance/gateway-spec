@@ -416,7 +416,7 @@ The owner's decision (DECISIONS.md D-100). The new Gateway is built in stages, i
 |---|---|---|
 | 1 | A small first version: Workshop connects to the new Gateway, downloads a small public model from Hugging Face, and chats with it | Done |
 | 2 | The Local page (S-20.9 to S-20.13, S-20.15 to S-20.18): browse, search and download models with progress, cancel and resume, load and unload, remove from disk, and model descriptions (the Hugging Face model card on the Discover screen, S-20.16) | Done |
-| 3 | The drop-in basics: everything in COMPATIBILITY.md that a later stage does not name | Next |
+| 3 | The drop-in basics: everything in COMPATIBILITY.md that a later stage does not name; and following the newest llama.cpp release again (SPEC S-13.4), in place of the one tested release pinned in stages 1 and 2 (D-110) | Next |
 | 4 | Secrets, online providers, the Remote page, web search, embeddings and rerank | |
 | 5 | Dictation | |
 | 6 | Everything else, and ENHANCEMENTS.md | |
