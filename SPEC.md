@@ -13,7 +13,7 @@ This file describes what the new Gateway does, behavior by behavior, seen from o
   The status records how far an earlier proof of concept got. The new Gateway builds every behavior here, whatever its status, unless it is marked as on the "later" list, in the order of REQUIREMENTS.md R-92 (the owner's build order).
 - "The model server" means `llama-server` from llama.cpp, which the Gateway starts and talks to for local models.
 - **Flag: only source is Studio (for the later legal check)** marks a data value (for example a recommended setting for a model family) for which no source from the model's makers was found; "Studio" is the program the proof of concept was modeled on. Where the makers publish a value, the spec uses the makers' value; a flagged value is kept as it is and will be reviewed in a later legal check.
-- Names of routes, settings, headers and environment variables follow the existing Gateway's style: management routes under `/admin/`, `gateway.toml` keys in snake_case, environment variables starting `RUNVIL_`, custom headers starting `X-Runvil-`.
+- Names of routes, settings, headers and environment variables follow the contract's style (COMPATIBILITY.md): management routes under `/admin/`, `gateway.toml` keys in snake_case, environment variables starting `RUNVIL_`, custom headers starting `X-Runvil-`.
 
 ## Sections
 
@@ -8596,7 +8596,7 @@ SGLang's driver minimum is the one CUDA 13 needs (NVIDIA's CUDA Toolkit release 
 
 ## 23. Live transcription and web search
 
-Workshop's dictation (C-9) and the web search route (C-6) are used by Runvil's programs, so they work as the existing Gateway's do: compatibility comes first (DECISIONS.md D-87). This section describes what stands behind those contract items: the speech engine, where its files come from, the `[stt]`, `[[stt_model]]` and `[tools.web_search]` settings, and what `/admin/status` shows. The existing Gateway's guide (runvil-docs `src/gateway/05-speech.md` and `src/gateway/11-serving-and-observing.md`) describes the same behavior at more length; the builder may read the existing Gateway's code to match it, but never copies it (REQUIREMENTS.md R-4).
+Workshop's dictation (C-9) and the web search route (C-6) are used by Runvil's programs, so they work as the existing Gateway's do: compatibility comes first (DECISIONS.md D-87). This section describes what stands behind those contract items: the speech engine, where its files come from, the `[stt]`, `[[stt_model]]` and `[tools.web_search]` settings, and what `/admin/status` shows.
 
 ### S-23.1 Live transcription is always part of the Gateway
 

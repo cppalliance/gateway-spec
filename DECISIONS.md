@@ -6,7 +6,7 @@ This file holds the owner's decisions for the new Gateway, in the owner's own wo
 
 - Each decision has an ID `D-<n>`, numbered through the whole file. IDs are never reused; a later decision adds a new number.
 - **Text in a quote block is the owner's, word for word.** Line breaks are joined; nothing else is changed. Where only part of a sentence or list is quoted, the left-out part is marked `[...]`. Each quote gives its date and its item number in the owner's log of instructions (kept with the earlier proof of concept, which the builder never sees). Where a quote is marked "Reworded by the owner, 2026-11-15 (item 68)", the owner's own new wording replaces words that named inside details (part 6).
-- Where a later instruction of the owner's changed an earlier one, only the version that wins is quoted.
+- Where a later instruction of the owner's changed an earlier one, only the version that wins is quoted. From D-100 on, an earlier decision that a later one changes keeps its quote, with a note under it naming the later decision, which wins.
 - **"Conductor's summary"** marks text that is *not* the owner's words: a plain statement of what the decision means for the new Gateway, written by the spec's conductor. Where the two seem to differ, the owner's words win, and the builder asks the owner (R-5).
 - Terms used in this file: "Studio" (in the owner's quotes and in part 2's list) and "the modeled program" (in the conductor's text) are the program the earlier proof of concept was modeled on; "the earlier proof of concept" is the owner's private first-pass port; "the existing Gateway" is `cppalliance/runvil-gateway` (C-16.3). In the owner's quotes, the earlier proof of concept appears as "the proof of concept", "our proof of concept", "this project" or "the old repo".
 - Some quotes named the earlier proof of concept, the modeled program's folders or files, or other inside details. The owner reworded them on 2026-11-15 (item 68); [part 6](#6-flagged-for-rewording) lists each change.
@@ -284,6 +284,8 @@ All 2026-11-15, item 65 (the owner's list for REQUIREMENTS.md). The other two ru
 ### D-31 Language, framework, license and conventions
 > Written in Rust, using the same framework (axum), the same kinds of libraries, the same license (Boost Software License 1.0) and the same conventions as the existing Gateway, so the two can fit together or merge later. The builder may read the runvil repos to match their interfaces and conventions (for example runvil-harness's AGENTS.md).
 
+*Changed by D-101 (2026-11-21):* the builder no longer reads or matches the existing Gateway's code, layout or conventions, and works from COMPATIBILITY.md and Workshop's code. Rust, the framework (axum), the libraries and the license stay, as REQUIREMENTS.md R-6, R-7 and R-9 state them in full.
+
 ### D-32 Compatibility, with tests
 > Everything in COMPATIBILITY.md must keep working unchanged, with tests for each item. Passing harness-gateway-client's own tests against the rewrite is a must.
 
@@ -392,6 +394,8 @@ D-44 to D-58 follow the decisions' numbers. For the eight accepted decisions and
 *"The gateway code" is written out as "the existing Gateway's code (cppalliance/runvil-gateway)", as the owner confirmed on 2026-11-15 (item 68, D-85).*
 
 *Conductor's summary:* the new Gateway is written from scratch. The builder may read the existing Gateway's code (and the other `runvil` repositories) to match interfaces and conventions, but copies none of it; the shapes, names and formats COMPATIBILITY.md fixes are matched exactly, with fresh code (R-4).
+
+*Changed by D-101 (2026-11-21):* the builder no longer reads the existing Gateway's code at all.
 
 ### D-55 Decision 12: an empty key
 *Conductor's summary (accepted recommendation):* an empty key is never allowed; the Gateway always has a non-empty key, made at first run if none is configured.
@@ -532,6 +536,8 @@ Each answer was applied to the documents on its own.
 
 *Conductor's summary:* D-54's quote and REQUIREMENTS.md R-4 say "the existing Gateway's code (cppalliance/runvil-gateway)".
 
+*Changed by D-101 (2026-11-21):* R-4 now quotes D-101 instead.
+
 ### D-86 The Workshop panel limitation in KNOWN-ISSUES.md
 > Add the Workshop panel limitation (monitor, logs, file locations and the Hugging Face token don't work inside the panel; they do in a browser opened from the tray) to KNOWN-ISSUES.md, so I know to expect it when testing.
 
@@ -561,6 +567,11 @@ Each answer was applied to the documents on its own.
 > Vinnie's additions changing earlier behavior later: fine, note it.
 
 *Conductor's summary:* REQUIREMENTS.md R-92 lists the six stages, marks stages 1 and 2 done, and notes that ENHANCEMENTS.md, built last, will change some behaviors built earlier. The detailed order within a stage comes from the owner's roadmap.
+
+### D-101 Start fresh, without the existing Gateway (2026-11-21, item 75)
+> Start fresh: the builder doesn't read or use the existing Gateway's code, layout or conventions; it uses COMPATIBILITY.md and Workshop's code. A later sprint may compare against the old Gateway. Update the rules that say to match the old Gateway (R-4, R-6, R-7, R-16, R-17, R-20, R-26, R-28, R-53, R-69, C-16.3) to match.
+
+*Conductor's summary:* REQUIREMENTS.md R-4 now says the builder reads nothing of the existing Gateway and works from COMPATIBILITY.md and Workshop's code; other Runvil repositories are used only where the documents say so (the Harness client's tests, the cloud model sheet's schema, the speech runtime's download). R-6, R-7, R-16, R-17, R-20 and R-26 keep their rules, written out in full, without "as the existing Gateway"; the toolchain, folder layout, crate names and the architecture-check crate's name are the builder's own, set in the proposal (R-27). R-28 and COMPATIBILITY.md C-16.3 are marked removed. R-53 and R-69 no longer point at the existing Gateway (the speech runtime is fetched by address only; the sheet's schema must equal the one `runvil-cloud-providers` derives). Also changed: R-1, R-8, R-19, R-24, section 4's heading, and two lines of SPEC.md (its naming note and the start of section 23). D-31, D-54 and D-85 carry a note pointing here.
 
 ---
 

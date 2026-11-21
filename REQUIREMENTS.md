@@ -7,7 +7,7 @@ This file holds the rules for whoever builds the new Gateway. [SPEC.md](SPEC.md)
 - Each rule has an ID `R-<n>`, numbered through the whole file. IDs are never reused; a later change adds new numbers.
 - Every rule is meant to be checked: by a test, by a tool run in CI, or by the owner reading the builder's proposal.
 - "The new Gateway's repository" is `cprevatte/gateway-v2` (private): the new Gateway's code is written there.
-- "The existing Gateway" means `cppalliance/runvil-gateway` (version 0.3.1, C-16.3). "The earlier proof of concept" means the owner's private first-pass port, which the builder never sees. "The fast suite" and "the real suite" are defined in R-46 and R-47.
+- "The existing Gateway" means `cppalliance/runvil-gateway` (version 0.3.1). The builder does not read it (R-4). "The earlier proof of concept" means the owner's private first-pass port, which the builder never sees. "The fast suite" and "the real suite" are defined in R-46 and R-47.
 - Where this file names Unsloth or Unsloth Studio, it does so only to say what must never be used or touched.
 
 ---
@@ -15,7 +15,7 @@ This file holds the rules for whoever builds the new Gateway. [SPEC.md](SPEC.md)
 ## 1. What the builder works from
 
 ### R-1 The builder's sources
-The builder works only from the documents in this repository, the owner's original design (the gist in R-70), and the owner's decisions in the owner's own words (DECISIONS.md). The builder never looks at the earlier proof of concept or at Unsloth Studio's code, data files, install or repositories.
+The builder works only from the documents in this repository, the owner's original design (the gist in R-70), the owner's decisions in the owner's own words (DECISIONS.md), and Workshop's code (R-4). The builder never looks at the earlier proof of concept or at Unsloth Studio's code, data files, install or repositories.
 
 ### R-2 Priority order
 Compatibility with every Runvil caller comes first (COMPATIBILITY.md, including "The owner's answers"), then the behavior in SPEC.md and ENHANCEMENTS.md. The existing Gateway's own behavior carries no weight where no Runvil program depends on it. Where SPEC.md and the contract disagree, the contract wins; where ENHANCEMENTS.md changes an `S-` item, ENHANCEMENTS.md wins.
@@ -23,8 +23,8 @@ Compatibility with every Runvil caller comes first (COMPATIBILITY.md, including 
 ### R-3 No extras
 The builder builds what the documents describe and nothing more. Following the owner's standing rule (DECISIONS.md), anything else the builder thinks useful is proposed to the owner as an item for the "later" list, not built. Items the documents put on the "later" list are not built in the first release.
 
-### R-4 Reading the existing Gateway, without copying it
-The builder may read every public `cppalliance/runvil*` repository to match interfaces and conventions. The owner's decision, in the owner's words: the builder "can reference the existing Gateway's code (cppalliance/runvil-gateway), but should not copy the code, because it could be a pile of AI slop that we don't want to perpetuate." ("The gateway code" written out as the owner confirmed, DECISIONS.md D-85.) So no source file, test, template, data file or page of the existing Gateway is copied, in whole or in part. Wire shapes, names, file formats and command-line options that COMPATIBILITY.md fixes are matched exactly, because they are the contract, but the code that produces them is written fresh.
+### R-4 Starting fresh, without the existing Gateway
+The owner's decision (DECISIONS.md D-101), in the owner's words: "the builder doesn't read or use the existing Gateway's code, layout or conventions; it uses COMPATIBILITY.md and Workshop's code." So nothing of `cppalliance/runvil-gateway` is read, copied or matched: no source file, test, template, data file, page, crate layout or convention. The builder may read Workshop's code (`cppalliance/runvil-workshop`) to see how Workshop calls the Gateway. Wire shapes, names, file formats and command-line options that COMPATIBILITY.md fixes are matched exactly, from COMPATIBILITY.md's own description, because they are the contract; the code that produces them is written fresh. Other Runvil repositories are used only where these documents say so: the Harness client and its tests (R-31 to R-33), the cloud model sheet's schema (R-69) and the speech runtime's download (R-53). A later sprint may compare the new Gateway with the existing one; that is the owner's to start.
 
 ### R-5 When the documents are unclear
 Where a document is unclear, or two documents disagree in a way R-2 does not settle, the builder stops and asks the owner, in plain language (the owner is not a developer). Neither side wins by default. The builder reports to the owner briefly and in plain language.
@@ -34,13 +34,13 @@ Where a document is unclear, or two documents disagree in a way R-2 does not set
 ## 2. Language, framework and libraries
 
 ### R-6 Rust, with a pinned toolchain
-The Gateway is written in Rust, edition 2024. `rust-toolchain.toml` pins the toolchain channel the existing Gateway pins (1.99 when this was written), with `rustfmt` and `clippy`; `[workspace.package]` states the oldest supported `rust-version`.
+The Gateway is written in Rust, edition 2024. `rust-toolchain.toml` pins a stable toolchain channel, named in the proposal (R-27), with `rustfmt` and `clippy`; `[workspace.package]` states the oldest supported `rust-version`.
 
-### R-7 The same framework and kinds of libraries as the existing Gateway
-The Gateway uses the existing Gateway's libraries for the same jobs, at the same major versions unless the owner agrees otherwise:
+### R-7 Framework and libraries
+The Gateway uses these libraries for these jobs, at these major versions unless the owner agrees otherwise:
 - HTTP server: `axum` 0.8 with `ws` and `multipart`, on `tokio`; `tower` for middleware.
 - HTTP client: `reqwest` 0.13 with `rustls` (one crypto backend), the operating system's trust store, and `system-proxy`.
-- JSON and settings: `serde`, `serde_json` with `float_roundtrip` and with `preserve_order` (or another way of handling JSON that keeps keys in order), so every request and reply object keeps its keys in the order they arrived, as SPEC S-4.2 and S-5.16 require (this differs from the existing Gateway, which builds without `preserve_order`; the spec wins, DECISIONS.md D-90), `toml` 1, `dotenvy` for `.env`, `schemars` for JSON schemas.
+- JSON and settings: `serde`, `serde_json` with `float_roundtrip` and with `preserve_order` (or another way of handling JSON that keeps keys in order), so every request and reply object keeps its keys in the order they arrived, as SPEC S-4.2 and S-5.16 require (DECISIONS.md D-90), `toml` 1, `dotenvy` for `.env`, `schemars` for JSON schemas.
 - Command line: `clap` 4 with `derive`.
 - Logging: `tracing` and `tracing-subscriber`.
 - Errors: `thiserror` 2 (R-21).
@@ -51,7 +51,7 @@ The Gateway uses the existing Gateway's libraries for the same jobs, at the same
 - Tests: `tempfile`, plus `cargo-nextest` as the test runner.
 
 ### R-8 New libraries
-A library the existing Gateway does not use may be added when no listed one does the job and its license meets R-10. Each one is named in the builder's code-organization proposal (R-27) or in the summary of the change that adds it, with its license and the reason.
+A library not listed in R-7 may be added when no listed one does the job and its license meets R-10. Each one is named in the builder's code-organization proposal (R-27) or in the summary of the change that adds it, with its license and the reason.
 
 ---
 
@@ -80,15 +80,15 @@ No AGPL code, and nothing copied from the earlier proof of concept or from Unslo
 
 ---
 
-## 4. Conventions shared with the existing Gateway
+## 4. Conventions
 
-These rules make the new Gateway fit beside the existing one, or merge with it later.
+These are the new Gateway's own conventions, written out in full, so the builder needs nothing from the existing Gateway (R-4).
 
 ### R-16 Workspace layout
-One Cargo workspace (resolver 3), crates under `crates/`, versions and shared dependencies declared once in `[workspace.package]` and `[workspace.dependencies]`, every crate `publish = false` and inheriting version, edition, license and repository from the workspace. The executable is named `runvil-gateway` (C-3.1), and a plain `cargo build` builds it. Crate names follow the existing Gateway's style: product crates `gateway-*`, crates shared with other Runvil programs `shared-*` or `gateway-api-*`, build tooling `build-*` (including `build-xtask` for the architecture checks).
+One Cargo workspace (resolver 3), versions and shared dependencies declared once in `[workspace.package]` and `[workspace.dependencies]`, every crate `publish = false` and inheriting version, edition, license and repository from the workspace. The executable is named `runvil-gateway` (C-3.1), and a plain `cargo build` builds it. The folder layout and the crates' names are the builder's own, set in the proposal (R-27).
 
 ### R-17 Lints
-The workspace lint table is the existing Gateway's, and every crate has `[lints] workspace = true`:
+The workspace lint table is as follows, and every crate has `[lints] workspace = true`:
 - Rust: `unsafe_code` and `unsafe_op_in_unsafe_fn` denied; `missing_docs`, `missing_debug_implementations`, `unreachable_pub`, `future_incompatible` and `rust_2018_idioms` warned.
 - Rustdoc: broken and private intra-doc links and unescaped backticks denied.
 - Clippy: `all` and `pedantic` denied; `unwrap_used`, `expect_used`, `todo`, `exit`, `allow_attributes`, `allow_attributes_without_reason`, `undocumented_unsafe_blocks`, `missing_safety_doc` and the `disallowed_*` lints denied; `dbg_macro` warned; `doc_markdown` and `assert_is_empty` allowed.
@@ -105,12 +105,12 @@ Every change passes, locally and in CI:
 - `cargo fmt --all --check`;
 - `RUSTDOCFLAGS="-D warnings" cargo doc --workspace --no-deps --all-features`;
 - `cargo deny check` (R-13);
-- `cargo test -p build-xtask` (R-20);
+- the architecture checks (R-20);
 - a build without default features, if the Gateway has optional features.
 Git hooks in `.githooks/` run the formatting check before a commit and the rest before a push; nextest's settings are in `.config/nextest.toml`.
 
 ### R-20 Architecture checks
-`build-xtask` runs the workspace's architecture checks as ordinary tests (`cargo test -p build-xtask`, and `cargo xtask tidy` prints the same report). At least the existing Gateway's: every crate inherits the workspace lints; only crates on an allowlist may contain `unsafe` code, each block documented; no doctests; no Rust file over 500 lines (split into private child modules); `Debug` spelled one way (`fmt::Debug`). The ID check of R-36 is added beside them.
+A build-tool crate (named in the proposal, R-27) runs the workspace's architecture checks as ordinary tests, and one command prints the same report. At least these: every crate inherits the workspace lints; only crates on an allowlist may contain `unsafe` code, each block documented; no doctests; no Rust file over 500 lines (split into private child modules); `Debug` spelled one way (`fmt::Debug`). The ID check of R-36 is added beside them.
 
 ### R-21 Error handling
 - Each library crate reports failures with its own typed errors made with `thiserror`. A third-party error is wrapped so a public error type never names another library's type. `anyhow` is used only in build scripts and tooling.
@@ -128,13 +128,13 @@ Every public item has a doc comment. Each crate has a `README.md` (a paragraph o
 - Tests that change environment variables (shared by the whole test program) run one at a time.
 
 ### R-24 The API principle
-Every route follows the public standard it is modeled on, and every addition is named as an extension, documented beside the standard shape, and opt-in (C-16.1, and `crates/gateway/README.md` in the existing Gateway).
+Every route follows the public standard it is modeled on, and every addition is named as an extension, documented beside the standard shape, and opt-in (C-16.1).
 
 ### R-25 One route registry
 Each area of routes owns its routes and declares them in one registry, so the route list, the access rules (SPEC section 3) and the generated documents (ENHANCEMENTS section 2) come from one place and cannot drift apart.
 
 ### R-26 Releases and version
-Releases are made with `cargo-dist` and follow C-13.1 and C-13.2. The first release's version is at least 0.3.1 (C-13.3); the exact number is decided at release.
+Releases have exactly the tags and files C-13.1 and C-13.2 require. Those are the files `cargo-dist` makes, so `cargo-dist` is the expected tool; the proposal (R-27) may name another only if it makes the same files. The first release's version is at least 0.3.1 (C-13.3); the exact number is decided at release.
 
 ---
 
@@ -143,8 +143,8 @@ Releases are made with `cargo-dist` and follow C-13.1 and C-13.2. The first rele
 ### R-27 A proposal before any code
 Before writing code, the builder proposes how to organize it, for the owner's approval: the crates (each with a name and a paragraph on what it owns and what it leaves to others), the main modules of each, which SPEC, COMPATIBILITY and ENHANCEMENTS sections each crate covers, which crates depend on which, the fake programs and test helpers, the test-only settings of R-49, where the ID check of R-36 reads the documents from, and the new libraries of R-8 with their licenses. It is written in plain language. No code is written until the owner approves it; later changes to the organization go to the owner the same way.
 
-### R-28 Fitting with the existing Gateway
-The proposal says where its crates match the existing Gateway's split (C-16.3: `app`, `config`, `local`, `logging`, `progress`, `protocol`, `routing`, `web-search`, `stt`, the discovery and API-types crates, the loopback check) and where it differs, and why, so the two could be merged later.
+### R-28 Fitting with the existing Gateway (removed)
+Removed by the owner's decision of 2026-11-21 (DECISIONS.md D-101): the builder starts fresh and does not match the existing Gateway's split of the code (R-4). A later sprint may compare the two.
 
 ---
 
@@ -260,7 +260,7 @@ llama.cpp builds come only from llama.cpp's official releases at https://github.
 Every file the Gateway downloads is checked against the checksum its publisher publishes before it is installed or used: llama.cpp files against the SHA-256 `digest` GitHub publishes for each release file; model files against the SHA-256 Hugging Face or ModelScope publishes, where given (SPEC section 18); `https` links against their `sha256` pin (S-18.37); `cloudflared` against Cloudflare's published checksum. A llama.cpp file without a published checksum is not installed. A mismatch removes the downloaded file and fails with the reason. Adding any download whose source publishes no checksum needs the owner's OK.
 
 ### R-53 Programs only from their makers
-Programs the Gateway downloads and runs come only from their makers' official releases, over HTTPS: llama.cpp from `ggml-org`, `cloudflared` from Cloudflare's official releases, the engines from the sources SPEC section 22 names. The one exception is the speech runtime: whisper.cpp release b4938 from the builds the existing Gateway uses, on the Runvil project's own release page (`cppalliance/runvil-gateway`, tag `whisper-lib-b4938`), so live transcription works as it does today (SPEC S-23.4, DECISIONS.md D-87); its files are checked against the SHA-256 GitHub publishes for them (R-52).
+Programs the Gateway downloads and runs come only from their makers' official releases, over HTTPS: llama.cpp from `ggml-org`, `cloudflared` from Cloudflare's official releases, the engines from the sources SPEC section 22 names. The one exception is the speech runtime: whisper.cpp release b4938 from the builds on the Runvil project's own release page (`cppalliance/runvil-gateway`, tag `whisper-lib-b4938`), so live transcription works as it does today (SPEC S-23.4, DECISIONS.md D-87); its files are checked against the SHA-256 GitHub publishes for them (R-52). They are fetched by their addresses only; nothing else of that repository is read (R-4).
 
 ### R-54 Tests of installs
 The fast suite tests installs against the fake GitHub of R-46. One real test (R-47) installs llama.cpp from the official releases into a temporary folder, never into the owner's folders or `~/.runvil`.
@@ -322,7 +322,7 @@ Besides those SPEC.md lists, these are hidden (compared whole, ignoring letter c
 `.unsloth` (R-55) and `.studio_links` (R-56).
 
 ### R-69 The cloud model sheet's schema (C-14.1, C-14.2)
-The Gateway's copy of the sheet's types produces a schema file whose `$defs` equal the existing one's for schema version 1, generated from the types and checked by a test. Where the file lives, and so where `runvil-cloud-providers`' pin points, is decided at release (owner's answer 10). Sheet tests use saved copies and fakes; nothing is downloaded from the real sheet in the fast suite.
+The Gateway's copy of the sheet's types produces a schema file whose `$defs` equal those `runvil-cloud-providers` derives from its own types for schema version 1 (C-14.2), generated from the types and checked by a test. Where the file lives, and so where `runvil-cloud-providers`' pin points, is decided at release (owner's answer 10). Sheet tests use saved copies and fakes; nothing is downloaded from the real sheet in the fast suite.
 
 ---
 

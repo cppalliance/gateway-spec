@@ -680,15 +680,9 @@ No Runvil repository other than `runvil-gateway` itself calls these. They are li
 **Existing Gateway.** Yes.
 **Test idea.** Golden-JSON tests for each shape, copied from the callers' own tests.
 
-### C-16.3 Existing Gateway's license, framework and conventions (for reference)
+### C-16.3 Existing Gateway's license, framework and conventions (removed)
 
-**Contract.** Not a wire contract; listed so the new Gateway can match them.
-- License: Boost Software License 1.0 (`LICENSE`), copyright The C++ Alliance, Inc.
-- Language and framework: Rust (toolchain pinned to 1.99 in `rust-toolchain.toml`), axum 0.8 with `ws` and `multipart`, tokio, reqwest 0.13 with rustls, serde, clap 4, toml, tracing; tray via `tray-icon`/`muda` (Windows, macOS) and `ksni` (Linux).
-- Main crates: `crates/gateway/app` (the binary `runvil-gateway`), `config`, `config-ui`, `local`, `logging`, `progress`, `protocol`, `routing`, `web-search`, `stt/*`; shared `crates/gateway-api-discovery`, `crates/gateway-api-types`, `crates/shared-loopback`, `crates/shared-ui`, `crates/shared-error-source`; build tools `crates/build-*`.
-- Conventions: root `AGENTS.md` (test with `cargo nextest run --workspace --all-features`; architecture checks with `cargo test -p build-xtask`; rustdoc warnings fail CI); per-crate `AGENTS.md` in `crates/gateway/app`, `config`, `logging`, `progress`, `stt/engine`, `stt/whisper-ffi`, `crates/gateway-api-discovery`, `crates/shared-loopback`, `crates/shared-ui`; per-crate `README.md`; `crates/gateway/README.md` (API principle); `clippy.toml`, `rustfmt.toml`, `deny.toml` (dependency licenses), `.config/nextest.toml`, `.githooks/`; design notes under `vibe/`; route registry rule in `crates/gateway/app/src/lib.rs` (each route area owns its routes and declares them in `registry.rs`); tests in kebab-case `-tests.rs` siblings. The Harness's conventions are in `runvil-harness` `AGENTS.md` and `decisions/`. No `CONTRIBUTING` file exists in `runvil-gateway` (`runvil-docs` has one, for the docs).
-**Used by.** Owner's requirement for the rewrite (REQUIREMENTS.md, to be written).
-**Existing Gateway.** Yes.
+**Removed** by the owner's decision of 2026-11-21 (DECISIONS.md D-101). This entry listed the existing Gateway's license, framework, crates and conventions so the new Gateway could match them. The builder now starts fresh and does not read or match them (REQUIREMENTS.md R-4); the new Gateway's own license, language, libraries and conventions are in REQUIREMENTS.md sections 2 to 4. A later sprint may compare the two Gateways.
 **Test idea.** Not applicable.
 
 ---
@@ -811,5 +805,5 @@ The owner's priority order: compatibility with every Runvil caller first, then t
 | C-15.1 to C-15.7 | no caller outside runvil-gateway (runvil-docs describes them) |
 | C-16.1 | runvil-workshop, runvil-harness |
 | C-16.2 | runvil-workshop, runvil-harness |
-| C-16.3 | reference only |
+| C-16.3 | removed (D-101) |
 | C-17.1 | runvil-harness |
