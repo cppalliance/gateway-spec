@@ -133,8 +133,8 @@ Every public item has a doc comment. Each crate has a `README.md` (a paragraph o
 ### R-24 The API principle
 Every route follows the public standard it is modeled on, and every addition is named as an extension, documented beside the standard shape, and opt-in (C-16.1).
 
-### R-25 One route registry
-Each area of routes owns its routes and declares them in one registry, so the route list, the access rules (SPEC section 3) and the generated documents (ENHANCEMENTS section 2) come from one place and cannot drift apart.
+### R-25 Parts register themselves
+Vinnie's rule, which the owner adopted (DECISIONS.md D-109): no file lists every route, page or component. Each part registers itself with a generic registry: each area of routes registers its own routes with their access rules, and each screen and component of the Settings page registers itself with the page's own registry. The registry knows nothing of any particular part. The route list, the access rules (SPEC section 3), the page's screens and their addresses (S-20.7) and the generated documents (ENHANCEMENTS section 2) are all read from the registries, so they come from one place and cannot drift apart. Adding a route, a screen or a component means adding its own file and its registration, never editing a central list.
 
 ### R-26 Releases and version
 Releases have exactly the tags and files C-13.1 and C-13.2 require. Those are the files `cargo-dist` makes, so `cargo-dist` is the expected tool; the proposal (R-27) may name another only if it makes the same files. The first release's version is at least 0.3.1 (C-13.3); the exact number is decided at release.

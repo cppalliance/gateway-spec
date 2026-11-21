@@ -612,6 +612,11 @@ Each answer was applied to the documents on its own.
 
 *Conductor's summary:* REQUIREMENTS.md R-92 lists the three as required now, in every stage. SPEC.md S-3.18 (the `Origin` check) says it is required now; its "planned, not yet built" tag only says it was not built before. New S-2.33: every settings file is written to a temporary file in the same folder and renamed into place (several files already said so: S-2.7, S-2.9, S-2.13, S-3.16). The time limits were already in the spec with the owner's numbers: `[timeouts] first_token_seconds` 1200 (S-8.5) and `stream_stall_seconds` 120 (S-8.6), with prompt-reading progress keeping a reply in the "not started" phase (S-8.3, S-8.5), and connect and read limits on calls to model servers, providers, Hugging Face, ModelScope, GitHub, the cloud model sheet and web search in their own sections. D-30's summary, which lists request-origin checks as planned, is changed by this decision.
 
+### D-109 Parts register themselves (2026-11-21, item 75)
+> The server follows Vinnie's rule: no file lists every route, page or component; each part registers itself with a generic registry.
+
+*Conductor's summary:* REQUIREMENTS.md R-25 said each area of routes declares its routes "in one registry", which could be read as one central list. It now says no file lists every route, page or component: routes, and the Settings page's screens and components, each register themselves with a generic registry that knows no particular part, and the route list, access rules, page addresses and generated documents are read from the registries. Adding one never means editing a central list. This fits ENHANCEMENTS.md section 2 (documents generated from the code), which reads the same registry.
+
 ---
 
 ## 4. Settled by the conductor (the owner may overrule)
