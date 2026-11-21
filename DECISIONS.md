@@ -277,6 +277,8 @@ Owner's words: D-42 (item 65, item 12).
 
 *Conductor's summary:* the online-provider extras, several named keys, request-origin checks, shutdown from the page, favourites, home-network access, the Cloudflare address and the log viewer page are in SPEC.md as "planned, not yet built"; so are SGLang, vLLM, AMD and the features that need paid keys.
 
+*Changed by D-108 (2026-11-21):* the request-origin check (S-3.18) is required now. The order in which everything is built is in D-100.
+
 ### 3.2 Rules for the builder
 
 All 2026-11-15, item 65 (the owner's list for REQUIREMENTS.md). The other two rules in that list (temporary folders; the fast and real suites never at once) are D-10 and D-11.
@@ -604,6 +606,11 @@ Each answer was applied to the documents on its own.
 > The /health reply is {"status":"ok"} until the full version is built.
 
 *Conductor's summary:* SPEC.md S-4.15: until its full body (`models`, `hf_relay`, `version`) is built, `GET /health` answers 200 with exactly `{"status":"ok"}`, still without a key and with the `Host` check. The contract (C-2.1) holds either way, since callers ignore the body. The Settings page learns the Hugging Face relay's path from `hf_relay` (S-17.11), so a page that browses through a Hugging Face address other than Hugging Face's own needs the full body.
+
+### D-108 Required now: cross-site blocking, safe saving, time limits (2026-11-21, item 75)
+> Blocking cross-site requests is required now, not "planned". Settings files are saved safely (temporary file, then rename). Requests and calls to other servers have time limits; a chat reply that never starts is ended after 20 minutes (reading a long prompt counts here, so it's never cut short), and one that stalls mid-answer after 2 minutes.
+
+*Conductor's summary:* REQUIREMENTS.md R-92 lists the three as required now, in every stage. SPEC.md S-3.18 (the `Origin` check) says it is required now; its "planned, not yet built" tag only says it was not built before. New S-2.33: every settings file is written to a temporary file in the same folder and renamed into place (several files already said so: S-2.7, S-2.9, S-2.13, S-3.16). The time limits were already in the spec with the owner's numbers: `[timeouts] first_token_seconds` 1200 (S-8.5) and `stream_stall_seconds` 120 (S-8.6), with prompt-reading progress keeping a reply in the "not started" phase (S-8.3, S-8.5), and connect and read limits on calls to model servers, providers, Hugging Face, ModelScope, GitHub, the cloud model sheet and web search in their own sections. D-30's summary, which lists request-origin checks as planned, is changed by this decision.
 
 ---
 

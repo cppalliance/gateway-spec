@@ -746,6 +746,15 @@ A key's value is still checked as its entry says (a key with no effect only for 
 **Errors.** As S-2.4 and S-2.5.
 **Related.** C-7, C-12.3, C-15.7, S-2.4, S-2.5, S-2.21, S-2.23, S-9.2, S-9.3, S-11, S-11.25, S-13.21, S-14.34, S-15.30, S-16, S-16.2, S-18.37, S-23.2, S-23.3, S-23.8.
 
+### S-2.33 Settings files are saved safely
+
+**Status:** planned, not yet built
+**What it does.** Every settings file the Gateway writes (`gateway.toml`, also when written on first run, C-12.1; `gateway.state.toml`; `gateway.secrets.toml` and its `.previous` copy; the staged `.next` files; the named-key file of S-3.16) is first written in full to a temporary file in the same folder, then renamed over the old file in one step, so a crash or a power cut leaves either the old file or the new one, never half of one. Where a rename cannot replace a file, the old file is kept under a backup name and put back if the new one cannot be put in place, as S-2.9 says for `gateway.toml`. This holds from the first stage on (the owner's decision, DECISIONS.md D-108; REQUIREMENTS.md R-92).
+**Inputs.** Any write of a settings file.
+**Outputs.** The new file, whole, or the old one.
+**Errors.** A failed write or rename leaves the old file and is reported as the write's own behavior says.
+**Related.** C-12.1, C-12.2, S-2.1, S-2.7, S-2.9, S-2.13, S-3.16.
+
 ## 3. Access and security
 
 This section says who may call what: the one API key, the few routes programs on this computer may use without it, the Settings page's sign-in link and cookie, the routes kept to this computer, and what the Gateway hides from callers or refuses to let browsers do. The key itself, loopback trust, the sign-in hand-off, the loopback-only tier and the `Host` check are part of the contract (C-1.5, C-8.3, C-10); the behaviors below name those items and describe what goes beyond them or how the owner's decisions narrow them. The error envelope is the contract's (C-11.1); the pages' screens are in section 20.
@@ -931,7 +940,7 @@ Model names that are not locations are shown as they are. Shown to key holders a
 ### S-3.18 Checking where every request comes from
 
 **Status:** planned, not yet built
-**What it does.** Every request whose `Origin` header names a website is checked, whatever key or cookie it carries, not only keyless ones (S-3.2): it is let through only when the origin is the Gateway's own address (`http://` or `https://` followed by the request's `Host`), a website on the allow-list (S-3.19), or the public address while it runs (S-3.21). Requests without an `Origin` header (programs, `curl`, the Harness client, Workshop's server) are unaffected. So a web page open in the owner's browser cannot quietly use the Gateway, even if it learned a key.
+**What it does.** Every request whose `Origin` header names a website is checked, whatever key or cookie it carries, not only keyless ones (S-3.2): it is let through only when the origin is the Gateway's own address (`http://` or `https://` followed by the request's `Host`), a website on the allow-list (S-3.19), or the public address while it runs (S-3.21). Requests without an `Origin` header (programs, `curl`, the Harness client, Workshop's server) are unaffected. So a web page open in the owner's browser cannot quietly use the Gateway, even if it learned a key. This check is required now, in every stage, not later (the owner's decision, DECISIONS.md D-108; REQUIREMENTS.md R-92); its status tag only says it was not built before.
 **Inputs.** The `Origin` and `Host` headers; `[server] cors_origins`; the public address.
 **Outputs.** None of its own.
 **Errors.** 403, type `authentication_error`, code `origin_not_allowed`, `Requests from <origin> are not allowed: add it to server.cors_origins to let that website call the Gateway.`, before the route runs.
