@@ -677,6 +677,12 @@ Each answer was applied to the documents on its own.
 
 *Conductor's summary:* new COMPATIBILITY.md C-5.3: Workshop's chat agent declares `min_context: 32768` (`runvil-workshop`, `crates/workshop/agents/agents/chat.md`). SPEC.md S-11.4: a model found on disk loads with 32,768 tokens, or its own smaller limit, with a plain note in the load report's `memory_warning` (S-12.37), which the Local page now shows under the model's row (S-20.10; the page showed no load warnings before). When 32,768 does not fit, the context is never shortened (the retries of S-12.38 never shorten a context either): it loads partly on the CPU with S-12.36's plain warning suggesting a smaller model or quant, and when it cannot load at all, S-12.38's failure begins with a plain sentence saying the same.
 
+
+### D-123 The ID check counts only the stages built so far (2026-11-21, item 76)
+> 5. The test check counts only the stages built so far.
+
+*Conductor's summary:* REQUIREMENTS.md R-36: until the last stage of R-92 is done, the check fails only when an ID of a finished stage has no test; the builder keeps the list of each finished stage's IDs in the new Gateway's repository, and the other IDs without a test are listed in the check's report without failing. R-35 (every ID gets a test) still holds once everything is built.
+
 ---
 
 ## 4. Settled by the conductor (the owner may overrule)

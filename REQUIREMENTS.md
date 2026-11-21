@@ -190,7 +190,7 @@ A test holds `gateway.json.lock` in a temporary run folder (C-3.4), starts the b
 Every `S-`, `C-` and `E-` ID has at least one automated test that names it. The ID goes into the test function's name in lower case, with `_` for `-` and `.`, at the start (for example `s10_12_unload_waits_for_replies`, `c3_4_launch_with_workshop_lock_held`, `e1_2_stale_revision_refused`); one test may name several IDs. This holds whatever the ID's status tag, "planned, not yet built" included.
 
 ### R-36 The ID check
-An architecture check (R-20) reads every ID from SPEC.md, COMPATIBILITY.md and ENHANCEMENTS.md and fails when an ID has no test naming it, or when a test names an ID that does not exist. IDs a document marks as on the "later" list are tested as R-29 says.
+An architecture check (R-20) reads every ID from SPEC.md, COMPATIBILITY.md and ENHANCEMENTS.md and fails when an ID has no test naming it, or when a test names an ID that does not exist. IDs a document marks as on the "later" list are tested as R-29 says. Until the last stage of R-92 is done, the check counts only the IDs of the stages built so far (the owner's decision, DECISIONS.md D-123): the builder keeps the list of IDs each finished stage covers in the new Gateway's repository, the check fails when one of those has no test, and it lists the other IDs without a test in its report without failing.
 
 ### R-37 Tables get a test per row
 Where an entry gives a table of cases (errors and their statuses, settings, refusals), each row has its own test or its own case in a test.
