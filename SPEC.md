@@ -4253,7 +4253,7 @@ The Gateway never looks in another app's install folder or private folder: a set
 **What it does.** The program's own llama.cpp install is the folder `<cache_dir>/llama.cpp` (S-2.16), which only a hand edit can move (S-2.11) and which may not overlap the Hugging Face cache (S-2.20). An install writes a record, `runvil-llama.json`, inside it: `tag` (the release), `backend` (`cpu`, `cuda`, `rocm`, `vulkan` or `metal`), `asset` (the build file's name), `sha256`, `size_bytes`, `binary` (the program's path relative to the folder, with `/`), `installed_at` (UTC, `YYYY-MM-DDTHH:MM:SSZ`), `backend_choice` (S-13.19) and, when set, `backend_choice_unavailable: true`. Beside the folder, and only there, the Gateway uses three working folders of its own: `<cache_dir>/llama.cpp.download`, `<cache_dir>/llama.cpp.staging` and `<cache_dir>/llama.cpp.rollback`.
 **Inputs.** `[local] cache_dir`.
 **Outputs.** The install and its record.
-**Errors.** None of its own; a record that is missing or cannot be read means the folder is not counted as an install (S-13.1).
+**Errors.** None of its own; a record that is missing or cannot be read, or whose `backend` is not exactly one of the five above (`cpu`, `cuda`, `rocm`, `vulkan`, `metal`), means the folder is not counted as an install of the Gateway's own and is never used (S-13.1, S-13.41, S-13.42; the owner's decision, DECISIONS.md D-115). The Gateway's own installs only ever write those five (S-13.6), so no build it installed is left out.
 **Related.** S-2.11, S-2.16, S-2.20, S-13.1, S-13.14, S-13.19.
 
 ### S-13.3 Builds come only from llama.cpp's official releases
@@ -4432,7 +4432,7 @@ Among CUDA builds, the one with the highest CUDA version whose major number is a
 ### S-13.21 `[local] llama_backend` from the existing format
 
 **Status:** planned, not yet built
-**What it does.** An existing `gateway.toml` may hold `[local] llama_backend` (`auto`, `cuda-blackwell`, `cuda` or `vulkan`), with which the existing Gateway chose the build it downloaded at start (C-12.3). It is accepted, kept when the file is written, and has no effect, since builds are installed only when someone asks (S-13.20); a log line at start-up says so once. The existing Gateway's own `cuda-blackwell` build is never installed or used, since it is not an official llama.cpp release (the owner's decision: official releases only, R-51); NVIDIA cards get the official `cuda` builds of S-13.7.
+**What it does.** An existing `gateway.toml` may hold `[local] llama_backend` (`auto`, `cuda-blackwell`, `cuda` or `vulkan`), with which the existing Gateway chose the build it downloaded at start (C-12.3). It is accepted, kept when the file is written, and has no effect, since builds are installed only when someone asks (S-13.20); a log line at start-up says so once. The existing Gateway's own `cuda-blackwell` build is never installed or used, since it is not an official llama.cpp release; it is recognized by S-13.2's rule: a folder whose record names any build type other than the five standard ones is not the Gateway's own install (DECISIONS.md D-115) (the owner's decision: official releases only, R-51); NVIDIA cards get the official `cuda` builds of S-13.7.
 **Inputs.** `[local] llama_backend`.
 **Outputs.** A log line.
 **Errors.** Another value: a problem of S-2.4, `local.llama_backend must be auto, cuda-blackwell, cuda, or vulkan`.

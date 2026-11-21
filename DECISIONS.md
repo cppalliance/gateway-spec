@@ -629,6 +629,13 @@ Each answer was applied to the documents on its own.
 
 *Conductor's summary:* the spec had no single legal list, only flags spread through it, so REQUIREMENTS.md R-94 now holds one, which points to those flags and the NPU engine's terms. Its first row is the icon. The owner's item 16 (tools used only on the build laptop) arrived cut off and is not recorded yet.
 
+
+### D-115 Only the five standard build types count as the Gateway's own llama.cpp (2026-11-21, item 76)
+> A. Decision: a llama.cpp install record whose build type isn't one of the five standard ones (cpu, cuda, rocm, vulkan, metal) is treated as "not ours", so it's never used. Check that these names match how the Gateway labels its own install records, so no legitimate build is excluded.
+
+> C. Question: the spec says the "cuda-blackwell" build is never used but not how to recognize it. Answer: item A is the rule.
+
+*Conductor's summary:* checked: the install record's `backend` is always one of exactly these five (S-13.2), and the backend choice picks only among them (S-13.6; on Apple Silicon `cpu` is recorded as `metal`), so no build the Gateway installs is left out. SPEC.md S-13.2: a record naming any other build type counts like a missing record: the folder is not the Gateway's own install and is never used (what happens then: S-13.41, S-13.42). S-13.21 says this is how the `cuda-blackwell` build is recognized. The separate reading of a found program's libraries (S-12, which can also say `sycl` or `unknown`) is about programs found elsewhere, not install records, and is unchanged.
 ---
 
 ## 4. Settled by the conductor (the owner may overrule)
