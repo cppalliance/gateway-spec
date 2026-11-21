@@ -907,7 +907,7 @@ Model names that are not locations are shown as they are. Shown to key holders a
 ### S-3.15 Keys never reach the logs
 
 **Status:** planned, not yet built
-**What it does.** The Gateway's key, named keys, the sign-in cookie, provider keys, the Hugging Face token and the values in `.env` are never written to `gateway.log` (C-12.5), to the model servers' logs (S-1.12), to an error message or to the progress text (C-7.4). The `Authorization`, `x-api-key`, `Cookie` and `X-Runvil-HF-Token` headers are never logged, and the `key` of `/auth?key=` is logged as `<redacted>`. Every line of `gateway.log` also passes through the masking that the load-log routes apply (S-21), so a key written in the common forms (after `--api-key` and similar options, as `name=value` or `"name": "value"`, after `Bearer`, as `user:password@` in an address, or in the well-known key shapes), every copy of the Gateway's own key (S-21.28) and every password written in quotes (S-21.29) becomes `<redacted>`. How saved keys are shown on routes and pages: S-2.12.
+**What it does.** The Gateway's key, named keys, the sign-in cookie, provider keys, the Hugging Face token and the values in `.env` are never written to `gateway.log` (C-12.5), to the model servers' logs (S-1.12), to an error message or to the progress text (C-7.4). The `Authorization`, `x-api-key`, `Cookie` and `X-Runvil-HF-Token` headers are never logged, and the `key` of `/auth?key=` is logged as `<redacted>`. Every line of `gateway.log` also passes through the masking that the load-log routes apply (S-21), so a key written in the common forms (after `--api-key` and similar options, as `name=value` or `"name": "value"`, after `Bearer`, as `user:password@` in an address, or in the well-known key shapes), every copy of the Gateway's own key (S-21.28) and every password or other secret written in quotes (S-21.29) becomes `<redacted>`. How saved keys are shown on routes and pages: S-2.12.
 **Inputs.** Anything logged.
 **Outputs.** Log lines without keys.
 **Errors.** None.
@@ -8373,12 +8373,12 @@ Two more shapes: S-21.26.
 **Errors.** None.
 **Related.** S-3.15, S-21.11.
 
-### S-21.29 Keys hidden in logs: passwords in quotes
+### S-21.29 Keys hidden in logs: passwords and other secrets in quotes
 
 **Status:** planned, not yet built
-**What it does.** A password written in double or single quotes is hidden whole, quotes kept: after the names `password` or `passwd` (ignoring letter case) followed by `=` or `:` with any spaces around it, and after the option `--password` followed by a space or `=`. So `password="my secret"` becomes `password="<redacted>"`, `passwd: 'a b'` becomes `passwd: '<redacted>'` and `--password "x y"` becomes `--password "<redacted>"`; backslash escapes inside the quotes are allowed, and a quote left open hides the rest of the line. This runs before S-21.11, whose rule stops a value at a quote (the owner's decision, DECISIONS.md D-106).
+**What it does.** A secret written in double or single quotes is hidden whole, quotes kept: after any name of S-21.11's list or S-21.12's list (`api_key`, `api-key`, `apikey`, `access_token`, `hf_token`, `token`, `secret`, `password`, `passwd`, `authorization`, `cookie`, `sig`, each optionally starting `x-`, ignoring letter case) followed by `=` or `:` with any spaces around it, and after any option of S-21.11's list (`--api-key`, `--hf-token`, `--token`, `--password`, `--secret`) followed by a space or `=`. So `password="my secret"` becomes `password="<redacted>"`, `api_key='abc'` becomes `api_key='<redacted>'`, `token: "x y"` becomes `token: "<redacted>"` and `--password "x y"` becomes `--password "<redacted>"`; backslash escapes inside the quotes are allowed, and a quote left open hides the rest of the line. A name is matched only as a whole word, so `tokens="12"` is left alone. This runs before S-21.11, whose rule stops a value at a quote (the owner's decisions, DECISIONS.md D-106 and D-125).
 **Inputs.** A line.
-**Outputs.** The line with quoted passwords hidden.
+**Outputs.** The line with quoted secrets hidden.
 **Errors.** None.
 **Related.** S-3.15, S-21.11, S-21.12.
 

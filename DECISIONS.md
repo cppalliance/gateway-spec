@@ -689,6 +689,12 @@ Each answer was applied to the documents on its own.
 
 *Conductor's summary:* SPEC.md S-3.18: until S-3.19's allow-list (`[server] cors_origins`) is built, the refusal's message is only `Requests from <origin> are not allowed.`; its status, type and code are unchanged.
 
+
+### D-125 Quoted values after every secret name are hidden (2026-11-21, item 76)
+> 7. Log hiding also hides quoted values after other secret names (api_key, token, secret and similar).
+
+*Conductor's summary:* SPEC.md S-21.29 now covers every name of S-21.11's and S-21.12's lists and every option of S-21.11's list, not only passwords: a quoted value after one of them is hidden whole, quotes kept. Names match as whole words only. S-3.15 names it.
+
 ---
 
 ## 4. Settled by the conductor (the owner may overrule)
