@@ -401,3 +401,21 @@ A change never renumbers or reuses an ID. A new behavior gets the next free numb
 
 ### R-90 The code never rewrites the spec
 When the code and a spec document disagree, the builder says so and asks the owner which is right; the builder never edits a spec document to match the code on its own.
+
+---
+
+## 15. The order of work
+
+### R-92 The build order
+The owner's decision (DECISIONS.md D-100). The new Gateway is built in stages, in this order:
+
+| Stage | What it builds | State |
+|---|---|---|
+| 1 | A small first version: Workshop connects to the new Gateway, downloads a small public model from Hugging Face, and chats with it | Done |
+| 2 | The Local page (S-20.9 to S-20.13, S-20.15 to S-20.18): browse, search and download models with progress, cancel and resume, load and unload, remove from disk, and model descriptions (the Hugging Face model card on the Discover screen, S-20.16) | Done |
+| 3 | The drop-in basics: everything in COMPATIBILITY.md that a later stage does not name | Next |
+| 4 | Secrets, online providers, the Remote page, web search, embeddings and rerank | |
+| 5 | Dictation | |
+| 6 | Everything else, and ENHANCEMENTS.md | |
+
+The detailed order within each stage comes from the owner's roadmap. A stage that comes later is not a lower priority in the sense of R-2: once built, everything in COMPATIBILITY.md wins as R-2 says. ENHANCEMENTS.md, built last, changes some `S-` behaviors (R-2); behaviors built in earlier stages are changed then, with their tests, and the owner has agreed to that. Every behavior's status tag in SPEC.md and ENHANCEMENTS.md says how far earlier work got, not where the new Gateway stands; this table is the new Gateway's state.

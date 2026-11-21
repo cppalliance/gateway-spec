@@ -547,6 +547,21 @@ Each answer was applied to the documents on its own.
 
 *Conductor's summary:* REQUIREMENTS.md did not say which language the web pages use; R-91 now requires TypeScript for the Settings page and any other page the Gateway serves, compiled to JavaScript files the Gateway serves itself, with the type check passing in CI.
 
+### D-100 The build order (2026-11-21, items 74 and 75)
+2026-11-21, item 74:
+> Stages: stage 1 was a small MVP (Workshop connects to the new Gateway, downloads a small public model from Hugging Face, and chats with it). "MVP 2" is the Local page: browse, search and download models with progress, cancel and resume, load and unload, remove from disk, and model descriptions. Both are done. After that come the drop-in basics; then secrets, online providers, the Remote page, web search, embeddings and rerank; then dictation; then everything else and ENHANCEMENTS. I'll choose the detailed [...]
+
+2026-11-21, item 75:
+> Decision 1 ends: "I'll choose the detailed order from a roadmap."
+
+> "Drop-in basics": yes, your meaning is right. Everything Runvil's programs rely on (COMPATIBILITY.md) that a later stage doesn't name.
+
+> "Model descriptions": the Hugging Face model card, shown on the Discover screen, as the spec already says. No change to the Local list.
+
+> Vinnie's additions changing earlier behavior later: fine, note it.
+
+*Conductor's summary:* REQUIREMENTS.md R-92 lists the six stages, marks stages 1 and 2 done, and notes that ENHANCEMENTS.md, built last, will change some behaviors built earlier. The detailed order within a stage comes from the owner's roadmap.
+
 ---
 
 ## 4. Settled by the conductor (the owner may overrule)
