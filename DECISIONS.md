@@ -683,6 +683,12 @@ Each answer was applied to the documents on its own.
 
 *Conductor's summary:* REQUIREMENTS.md R-36: until the last stage of R-92 is done, the check fails only when an ID of a finished stage has no test; the builder keeps the list of each finished stage's IDs in the new Gateway's repository, and the other IDs without a test are listed in the check's report without failing. R-35 (every ID gets a test) still holds once everything is built.
 
+
+### D-124 The cross-site message names no allow-list until it is built (2026-11-21, item 76)
+> 6. The cross-site error message doesn't mention the allow-list until it's built.
+
+*Conductor's summary:* SPEC.md S-3.18: until S-3.19's allow-list (`[server] cors_origins`) is built, the refusal's message is only `Requests from <origin> are not allowed.`; its status, type and code are unchanged.
+
 ---
 
 ## 4. Settled by the conductor (the owner may overrule)

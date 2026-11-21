@@ -943,7 +943,7 @@ Model names that are not locations are shown as they are. Shown to key holders a
 **What it does.** Every request whose `Origin` header names a website is checked, whatever key or cookie it carries, not only keyless ones (S-3.2): it is let through only when the origin is the Gateway's own address (`http://` or `https://` followed by the request's `Host`), a website on the allow-list (S-3.19), or the public address while it runs (S-3.21). Requests without an `Origin` header (programs, `curl`, the Harness client, Workshop's server) are unaffected. So a web page open in the owner's browser cannot quietly use the Gateway, even if it learned a key. This check is required now, in every stage, not later (the owner's decision, DECISIONS.md D-108; REQUIREMENTS.md R-92); its status tag only says it was not built before.
 **Inputs.** The `Origin` and `Host` headers; `[server] cors_origins`; the public address.
 **Outputs.** None of its own.
-**Errors.** 403, type `authentication_error`, code `origin_not_allowed`, `Requests from <origin> are not allowed: add it to server.cors_origins to let that website call the Gateway.`, before the route runs.
+**Errors.** 403, type `authentication_error`, code `origin_not_allowed`, `Requests from <origin> are not allowed: add it to server.cors_origins to let that website call the Gateway.`, before the route runs. Until the allow-list of S-3.19 is built, the message is only `Requests from <origin> are not allowed.`, since it would name a setting that does not exist yet (the owner's decision, DECISIONS.md D-124).
 **Related.** C-4.4, S-3.2, S-3.19, S-3.21.
 
 ### S-3.19 Allowing chosen websites
