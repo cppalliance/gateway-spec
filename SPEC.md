@@ -1168,6 +1168,8 @@ Loading and unloading need the key or the sign-in cookie (S-3.6).
 - `version` (S-4.14): only for a request that carries the key or the sign-in cookie, or that S-3.2 would let in without a key; a missing or wrong key just leaves it out.
 - `hf_base_url`: planned, S-17.30.
 
+Until this full body is built, `GET /health` answers 200 with exactly `{"status":"ok"}`, with the same `Host` check and no key needed (the owner's decision, DECISIONS.md D-107); C-2.1's callers ignore the body, so either form keeps the contract.
+
 **Inputs.** `GET /health`; the request's credentials.
 **Outputs.** The body above, with `Content-Length` (C-2.2).
 **Errors.** None of its own: a refused `Host` gets S-3.5's 403.

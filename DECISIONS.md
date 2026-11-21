@@ -600,6 +600,11 @@ Each answer was applied to the documents on its own.
 
 *Conductor's summary:* two new behaviors in SPEC.md section 21. S-21.28: every copy of the Gateway's own key is hidden wherever it appears in a log line, before the other rules run. S-21.29: a password in double or single quotes after `password` or `passwd` (with `=` or `:`) or after `--password` is hidden whole, quotes kept; S-21.11's rule stopped such a value at the quote and so missed it. S-3.15 names both. Quoted values after the other names of S-21.11 (for example `api_key="..."` or `token='...'`) are not covered by this decision.
 
+### D-107 A short `/health` body for now (2026-11-21, item 75)
+> The /health reply is {"status":"ok"} until the full version is built.
+
+*Conductor's summary:* SPEC.md S-4.15: until its full body (`models`, `hf_relay`, `version`) is built, `GET /health` answers 200 with exactly `{"status":"ok"}`, still without a key and with the `Host` check. The contract (C-2.1) holds either way, since callers ignore the body. The Settings page learns the Hugging Face relay's path from `hf_relay` (S-17.11), so a page that browses through a Hugging Face address other than Hugging Face's own needs the full body.
+
 ---
 
 ## 4. Settled by the conductor (the owner may overrule)
