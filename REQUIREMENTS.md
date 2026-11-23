@@ -190,7 +190,7 @@ A test holds `gateway.json.lock` in a temporary run folder (C-3.4), starts the b
 Every `S-`, `C-` and `E-` ID has at least one automated test that names it. The ID goes into the test function's name in lower case, with `_` for `-` and `.`, at the start (for example `s10_12_unload_waits_for_replies`, `c3_4_launch_with_workshop_lock_held`, `e1_2_stale_revision_refused`); one test may name several IDs. This holds whatever the ID's status tag, "planned, not yet built" included.
 
 ### R-36 The ID check
-An architecture check (R-20) reads every ID from SPEC.md, COMPATIBILITY.md and ENHANCEMENTS.md and fails when an ID has no test naming it, or when a test names an ID that does not exist. IDs a document marks as on the "later" list are tested as R-29 says. Until the last stage of R-92 is done, the check counts only the IDs of the stages built so far (the owner's decision, DECISIONS.md D-123): the builder keeps the list of IDs each finished stage covers in the new Gateway's repository, the check fails when one of those has no test, and it lists the other IDs without a test in its report without failing.
+An architecture check (R-20) reads every ID from SPEC.md, COMPATIBILITY.md and ENHANCEMENTS.md and fails when an ID has no test naming it, or when a test names an ID that does not exist. IDs a document marks as on the "later" list are tested as R-29 says. Until all the work of R-92 is done, the check counts only the IDs of the work built so far (the owner's decision, DECISIONS.md D-123; since D-130 the owner's roadmap, not the stages, sets the order): the builder keeps the list of IDs each finished piece of the roadmap covers in the new Gateway's repository, the check fails when one of those has no test, and it lists the other IDs without a test in its report without failing.
 
 ### R-37 Tables get a test per row
 Where an entry gives a table of cases (errors and their statuses, settings, refusals), each row has its own test or its own case in a test.
@@ -421,17 +421,17 @@ When the code and a spec document disagree, the builder says so and asks the own
 ## 15. The order of work
 
 ### R-92 The build order
-The owner's decision (DECISIONS.md D-100). The new Gateway is built in stages, in this order:
+The owner's decisions (DECISIONS.md D-100, D-130). The stages below are a guide, not a rule. **The owner's roadmap decides the order of work**: `ROADMAP-ORDER.md` in the new Gateway's repository. It may pull items forward from a later stage, leave parts of an earlier stage for later (for example, building for one operating system first and the others late), and split a stage's work into groups of its own. Where the roadmap and this table differ, the roadmap wins, and the builder needs no change to this document to follow it. The roadmap, not this table, records where the work stands.
 
-| Stage | What it builds | State |
-|---|---|---|
-| 1 | A small first version: Workshop connects to the new Gateway, downloads a small public model from Hugging Face, and chats with it | Done |
-| 2 | The Local page (S-20.9 to S-20.13, S-20.15 to S-20.18): browse, search and download models with progress, cancel and resume, load and unload, remove from disk, and model descriptions (the Hugging Face model card on the Discover screen, S-20.16) | Done |
-| 3 | The drop-in basics: everything in COMPATIBILITY.md that a later stage does not name; and following the newest llama.cpp release again (SPEC S-13.4), in place of the one tested release pinned in stages 1 and 2 (D-110) | Next |
-| 4 | Secrets, online providers, the Remote page, web search, embeddings and rerank | |
-| 5 | Dictation | |
-| 6 | Everything else, and ENHANCEMENTS.md | |
+| Stage | What it covers |
+|---|---|
+| 1 | A small first version: Workshop connects to the new Gateway, downloads a small public model from Hugging Face, and chats with it (done) |
+| 2 | The Local page (S-20.9 to S-20.13, S-20.15 to S-20.18): browse, search and download models with progress, cancel and resume, load and unload, remove from disk, and model descriptions (the Hugging Face model card on the Discover screen, S-20.16) (done) |
+| 3 | The drop-in basics: everything in COMPATIBILITY.md that a later stage does not name; and following the newest llama.cpp release again (SPEC S-13.4), in place of the one tested release pinned in stages 1 and 2 (D-110) |
+| 4 | Secrets, online providers, the Remote page, web search, embeddings and rerank |
+| 5 | Dictation |
+| 6 | Everything else, and ENHANCEMENTS.md |
 
-The detailed order within each stage comes from the owner's roadmap. A stage that comes later is not a lower priority in the sense of R-2: once built, everything in COMPATIBILITY.md wins as R-2 says. ENHANCEMENTS.md, built last, changes some `S-` behaviors (R-2); behaviors built in earlier stages are changed then, with their tests, and the owner has agreed to that. Every behavior's status tag in SPEC.md and ENHANCEMENTS.md says how far earlier work got, not where the new Gateway stands; this table is the new Gateway's state.
+A stage that comes later is not a lower priority in the sense of R-2: once built, everything in COMPATIBILITY.md wins as R-2 says. ENHANCEMENTS.md, mostly built last, changes some `S-` behaviors (R-2); behaviors built earlier are changed then, with their tests, and the owner has agreed to that. An ENHANCEMENTS.md item the roadmap pulls forward is built as ENHANCEMENTS.md describes it, with the `S-` behaviors it changes. Every behavior's status tag in SPEC.md and ENHANCEMENTS.md says how far earlier work got, not where the new Gateway stands.
 
 **Required now, in every stage, whatever stage their area belongs to** (the owner's decision, DECISIONS.md D-108): blocking cross-site requests (SPEC S-3.18); saving settings files safely (S-2.33); and the time limits on requests and on calls to other servers, among them a reply that never starts ending after 20 minutes, with reading a long prompt counted as not started so it is never cut short (S-8.5, S-8.3), and a reply that stalls mid-answer ending after 2 minutes (S-8.6); the connect and read limits each call to another server has in its own section.

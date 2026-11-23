@@ -570,6 +570,8 @@ Each answer was applied to the documents on its own.
 
 *Conductor's summary:* REQUIREMENTS.md R-92 lists the six stages, marks stages 1 and 2 done, and notes that ENHANCEMENTS.md, built last, will change some behaviors built earlier. The detailed order within a stage comes from the owner's roadmap.
 
+*Changed by D-130 (2026-11-23):* the stages are a guide; the owner's roadmap decides the order of all work, and may pull items forward from later stages.
+
 ### D-101 Start fresh, without the existing Gateway (2026-11-21, item 75)
 > Start fresh: the builder doesn't read or use the existing Gateway's code, layout or conventions; it uses COMPATIBILITY.md and Workshop's code. A later sprint may compare against the old Gateway. Update the rules that say to match the old Gateway (R-4, R-6, R-7, R-16, R-17, R-20, R-26, R-28, R-53, R-69, C-16.3) to match.
 
@@ -683,6 +685,8 @@ Each answer was applied to the documents on its own.
 
 *Conductor's summary:* REQUIREMENTS.md R-36: until the last stage of R-92 is done, the check fails only when an ID of a finished stage has no test; the builder keeps the list of each finished stage's IDs in the new Gateway's repository, and the other IDs without a test are listed in the check's report without failing. R-35 (every ID gets a test) still holds once everything is built.
 
+*Changed by D-130 (2026-11-23):* with the roadmap deciding the order, "the stages built so far" reads as the roadmap's work finished so far; R-36 now says so.
+
 
 ### D-124 The cross-site message names no allow-list until it is built (2026-11-21, item 76)
 > 6. The cross-site error message doesn't mention the allow-list until it's built.
@@ -694,6 +698,12 @@ Each answer was applied to the documents on its own.
 > 7. Log hiding also hides quoted values after other secret names (api_key, token, secret and similar).
 
 *Conductor's summary:* SPEC.md S-21.29 now covers every name of S-21.11's and S-21.12's lists and every option of S-21.11's list, not only passwords: a quoted value after one of them is hidden whole, quotes kept. Names match as whole words only. S-3.15 names it.
+
+
+### D-130 The roadmap decides the order of work (2026-11-23, item 77)
+> 3. Relax R-92: the stage rule is a guide, and my roadmap (ROADMAP-ORDER.md in the build repo) decides the order of work, including pulling items forward from later
+
+*Conductor's summary:* REQUIREMENTS.md R-92 keeps the six stages as a guide only. The owner's roadmap, `ROADMAP-ORDER.md` in the new Gateway's repository, decides the order of all work: it may pull items forward from a later stage (ENHANCEMENTS.md items too, built as that document describes them), leave parts of an earlier stage for later (such as Linux and macOS after Windows), and group work its own way; where it and R-92 differ, the roadmap wins, and it, not R-92, records where the work stands. Unchanged: COMPATIBILITY.md still wins once built (R-2), and the items D-108 made required now stay required in every stage. R-36 (D-123) now counts the roadmap's finished work instead of finished stages, and SPEC.md's "How to read" points to the roadmap. This also answers the builder's question 9.
 
 ---
 

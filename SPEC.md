@@ -10,7 +10,7 @@ This file describes what the new Gateway does, behavior by behavior, seen from o
   - **built, tested with the fake server only**: built before and tried only against a stand-in model server;
   - **built, untested**: built before but never tried (it needs other hardware, another operating system, or a paid key; see QA.md);
   - **planned, not yet built**: never built; only what the user sees is described.
-  The status records how far an earlier proof of concept got. The new Gateway builds every behavior here, whatever its status, unless it is marked as on the "later" list, in the order of REQUIREMENTS.md R-92 (the owner's build order).
+  The status records how far an earlier proof of concept got. The new Gateway builds every behavior here, whatever its status, unless it is marked as on the "later" list, in the order of the owner's roadmap (REQUIREMENTS.md R-92).
 - "The model server" means `llama-server` from llama.cpp, which the Gateway starts and talks to for local models.
 - **Flag: only source is Studio (for the later legal check)** marks a data value (for example a recommended setting for a model family) for which no source from the model's makers was found; "Studio" is the program the proof of concept was modeled on. Where the makers publish a value, the spec uses the makers' value; a flagged value is kept as it is and will be reviewed in a later legal check.
 - Names of routes, settings, headers and environment variables follow the contract's style (COMPATIBILITY.md): management routes under `/admin/`, `gateway.toml` keys in snake_case, environment variables starting `RUNVIL_`, custom headers starting `X-Runvil-`.
