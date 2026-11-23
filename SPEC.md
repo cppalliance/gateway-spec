@@ -299,6 +299,15 @@ Every local model the profile names is loaded, even when they are more than `[lo
 **Errors.** None: a location that cannot be worked out is `null`, and a file that cannot be looked at is `exists: false`.
 **Related.** C-1.2, C-3.5, C-3.6, C-12.1, C-15.7, S-21.1.
 
+### S-1.28 The tray when serving stopped on an error
+
+**Status:** planned, not yet built
+**What it does.** When the Gateway shows a tray (C-3.9) and serving stops on an error (its listener cannot be bound at step 5 of S-1.1, or fails later), the tray's status line reads exactly `Error - serving stopped`, as the contract has it, and a second disabled line right below it gives the reason in one short plain line, for example `Port 52011 is in use` (the owner's proposal, accepted, DECISIONS.md D-133). The reason line names no file path or key; the full reason, with its chain of causes, goes to the log (S-21.1). The tray's Settings item is disabled while serving is stopped, since no page can open.
+**Inputs.** The error that stopped serving.
+**Outputs.** The tray's two lines; the log's lines.
+**Errors.** None of its own.
+**Related.** C-3.9, S-1.1, S-21.1.
+
 ## 2. Settings and where they live
 
 Every setting lives in one file, `gateway.toml`, in the existing Gateway's format (C-12.1 to C-12.3), extended with the new settings listed here; the profile selection stays in `gateway.state.toml` (C-12.2), and `${VAR}` values come from the environment and a sibling `.env`. Settings are changed by staging an edit, reviewing it, then applying it, which writes `gateway.toml`; loading and unloading models takes effect at once and is not a setting (S-10). This section gives each setting's meaning, default and when a change takes effect; where a setting belongs to another section's feature, that section describes the behavior.
