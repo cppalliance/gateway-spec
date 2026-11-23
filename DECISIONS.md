@@ -645,6 +645,8 @@ Each answer was applied to the documents on its own.
 
 *Conductor's summary:* SPEC.md S-5.13 had left `parallel_tool_calls` out of the body sent to the model server, so the model server's own default (one call) applied. Now, when `tools` are sent, the chat body carries the caller's `parallel_tool_calls`, else `true`. S-7.22 adds the same for Responses requests (`true` added when the caller sent none); Anthropic requests already allow several unless `disable_parallel_tool_use` is `true`. One call is still enforced when the app asks for one (S-7.21, S-7.22). Unchanged: the model list's `parallel_tool_calls` capability field (S-9.2), which is the entry's own key and `false` when not set.
 
+*Changed by D-141 (2026-11-23):* the model list's field now defaults to `true` for a chat entry, and an entry that sets `false` is the default for its requests.
+
 
 ### D-117 Build-computer tools on the legal list (2026-11-21, item 76)
 > D. Legal list: tools used only on the build laptop, never shipped, whose licenses aren't on the allowed list: npm (Artistic-2.0), Google Chrome, and two small pieces inside Playwright (Blue Oak 1.0.0 and CC-BY-4.0).
