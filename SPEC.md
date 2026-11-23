@@ -61,7 +61,7 @@ This section covers how the Gateway starts, serves and stops, and how it starts,
 A request that would start a model server while step 6 is still running waits until it has finished; during step 7, S-13.41 says how such requests are answered.
 **Inputs.** The command line, the configuration file, the environment.
 **Outputs.** A serving Gateway, and a log line giving the address it serves on.
-**Errors.** A failure before step 5 (configuration unreadable or invalid, the bind address already in use, and the like): the reason, with its full chain of causes, goes to the log file (to standard error only, for a failure before step 3), no discovery file is written, and the process exits with a non-zero status. Nothing that fails from step 5 on stops the Gateway (S-1.3, S-1.4).
+**Errors.** A failure before step 5 (configuration unreadable or invalid, the bind address already in use, and the like): the reason, with its full chain of causes, goes to the log file (to standard error only, for a failure before step 3), no discovery file is written, and the process exits with a non-zero status. A listener that cannot be bound at step 5 (the bind address already in use, for example) is handled the same way, except that a Gateway showing a tray stays in it as S-1.28 says. Nothing else that fails from step 5 on stops the Gateway (S-1.3, S-1.4).
 **Related.** C-1.2, C-2.1, C-2.3, C-3.2 to C-3.6, C-3.9, C-12.1, C-12.2, C-12.5, S-2, S-13.
 
 ### S-1.2 Start-up models load after the Gateway is already answering
@@ -303,10 +303,12 @@ Every local model the profile names is loaded, even when they are more than `[lo
 
 **Status:** planned, not yet built
 **What it does.** When the Gateway shows a tray (C-3.9) and serving stops on an error (its listener cannot be bound at step 5 of S-1.1, or fails later), the tray's status line reads exactly `Error - serving stopped`, as the contract has it, and a second disabled line right below it gives the reason in one short plain line, for example `Port 52011 is in use` (the owner's proposal, accepted, DECISIONS.md D-133). The reason line names no file path or key; the full reason, with its chain of causes, goes to the log (S-21.1). The tray's Settings item is disabled while serving is stopped, since no page can open.
-**Inputs.** The error that stopped serving.
-**Outputs.** The tray's two lines; the log's lines.
+
+The Gateway then stays in the tray, showing these lines, until the owner chooses Quit (the owner's choice, DECISIONS.md D-135), so the reason can be read. While it stays, it holds nothing that would stop a fresh Gateway from starting: its model servers are stopped (as S-1.24 stops them), its discovery file is removed if it wrote one (C-1.2), and the instance lock is released (C-3.3), since it no longer serves. So Workshop's relaunch (C-3.8) or the owner starting the Gateway again brings up a fresh one, which serves if the cause is gone. As soon as another Gateway starts (takes the instance lock), the stopped one leaves the tray and exits by itself, so at most one Gateway icon is shown. Quit exits with a non-zero status. A Gateway without a tray (`--no-tray`, or no desktop, C-3.6) does not stay: it logs the reason and exits at once with a non-zero status.
+**Inputs.** The error that stopped serving; Quit; another Gateway starting.
+**Outputs.** The tray's two lines; the log's lines; the exit.
 **Errors.** None of its own.
-**Related.** C-3.9, S-1.1, S-21.1.
+**Related.** C-1.2, C-3.3, C-3.6, C-3.8, C-3.9, S-1.1, S-1.24, S-21.1.
 
 ## 2. Settings and where they live
 
