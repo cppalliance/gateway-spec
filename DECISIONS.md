@@ -707,6 +707,12 @@ Each answer was applied to the documents on its own.
 
 *Conductor's summary:* REQUIREMENTS.md R-92 keeps the six stages as a guide only. The owner's roadmap, `ROADMAP-ORDER.md` in the new Gateway's repository, decides the order of all work: it may pull items forward from a later stage (ENHANCEMENTS.md items too, built as that document describes them), leave parts of an earlier stage for later (such as Linux and macOS after Windows), and group work its own way; where it and R-92 differ, the roadmap wins, and it, not R-92, records where the work stands. Unchanged: COMPATIBILITY.md still wins once built (R-2), and the items D-108 made required now stay required in every stage. R-36 (D-123) now counts the roadmap's finished work instead of finished stages, and SPEC.md's "How to read" points to the roadmap. This also answers the builder's question 9.
 
+
+### D-152 Online providers one type at a time (2026-11-23, item 78)
+> For online providers (feature 29a), build one provider type at a time, each ending with a build I can try: OpenAI-style first (it covers OpenAI and the many providers that use the same style), then Anthropic, then Gemini. Update ROADMAP-ORDER.md to match.
+
+*Conductor's summary:* an order of work, which the owner's roadmap holds (R-92, D-130): the online providers' core is built in three parts, each ending with a build the owner can try: `protocol = "openai"` connections first (S-16), then `anthropic`, then `gemini`. Nothing in the spec's behaviors changes; each part builds the S-16 behaviors of its own type, and the behaviors shared by all three (connections, keys, the model list, the cloud sheet) come with the first. The spec side never changes the new Gateway's repository, so the builder updates `ROADMAP-ORDER.md` itself.
+
 ---
 
 ## 4. Settled by the conductor (the owner may overrule)
