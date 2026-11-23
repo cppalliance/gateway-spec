@@ -3381,6 +3381,7 @@ This section covers each local model's load settings: the keys of its `[[local_m
 |---|---|---|---|---|
 | `context` | Context size in tokens, 1 to 1,048,576 | Picked by the Gateway | no | S-11.4 |
 | `parallel` | Request slots, 1 to 64 | The model server's own number | no | S-11.5 |
+| `source` | The model's file: a path, an `https` link with its `sha256`, or `org/repo:QUANT` (DECISIONS.md D-151) | Required | no | S-9, S-18, S-19 |
 | `gpu_layers` | `"auto"`, or a whole number from -1 to 2147483647 | `"auto"` | yes | S-11.6, S-11.7 |
 | `flash_attention` | `true` or `false` | `true` | no | S-11.8 |
 | `cache_type_k`, `cache_type_v` | Memory format of the conversation memory's keys and values | The model server's own (`f16`) | yes | S-11.8 |
@@ -3400,7 +3401,7 @@ This section covers each local model's load settings: the keys of its `[[local_m
 | `images`, `[local_model.multimodal_projector]` | Pictures and audio | As S-14 says | as S-14 says | S-14 |
 | `engine` | Which engine runs the model: `llama-cpp`, `sglang`, `vllm` or `npu` (planned) | `llama-cpp` | yes | S-22.14 |
 
-The entry's other keys are not load settings: `name` and `source` (S-9, S-18, S-19), `kind`, `description`, `thinking`, `max_output`, `parallel_tool_calls` (S-9), the sampling defaults (S-6), `sha256` (S-18), `vram_gb` and `dominion` (S-11.25). The load route takes only the settings marked "yes" (and those its section allows); any other field in its body is ignored (S-10.5). `"auto"` for `gpu_layers` is the same as leaving it out. A `gateway.toml` written by the existing Gateway keeps loading (C-12.3), and a key it leaves out takes the "Left out" value above, not the existing Gateway's own default (the owner's decision; for example the full-size conversation memory format, not a compressed one, and automatic card placement, not 99 layers).
+The entry's other keys are not load settings: `name` (S-9), `kind`, `description`, `thinking`, `max_output`, `parallel_tool_calls` (S-9), the sampling defaults (S-6), `sha256` (S-18), `vram_gb` and `dominion` (S-11.25). The load route takes only the settings marked "yes" (and those its section allows); any other field in its body is ignored (S-10.5). `"auto"` for `gpu_layers` is the same as leaving it out. A `gateway.toml` written by the existing Gateway keeps loading (C-12.3), and a key it leaves out takes the "Left out" value above, not the existing Gateway's own default (the owner's decision; for example the full-size conversation memory format, not a compressed one, and automatic card placement, not 99 layers).
 **Inputs.** `[[local_model]]` entries; load route calls.
 **Outputs.** The settings each load uses; `load_settings` in the model's details (S-9.17).
 **Errors.** The checks of S-11.2.
