@@ -7549,7 +7549,7 @@ Each refusal and each file that could not be deleted is logged. Nothing outside 
 ### S-19.40 Models in other Hugging Face caches
 
 **Status:** planned, not yet built
-**What it does.** Besides the cache in use, the models in Hugging Face caches the Gateway knows of are listed too, read only as S-19.6 says: the default cache (`<home>/.cache/huggingface/hub`) when another one is set, and an older cache location some tools used. A model downloaded by another tool into the default cache then stays listed after the cache was moved. The earlier cache locations remembered in S-2.17 are not listed: that list is used only for cache sizes (DECISIONS.md D-139); a folder the owner still wants listed can be added as a scan folder (S-19).
+**What it does.** Besides the cache in use, the models in Hugging Face caches the Gateway knows of are listed too, read only as S-19.6 says: the default cache (`<home>/.cache/huggingface/hub`) when another one is set; no other location (DECISIONS.md D-140). A model downloaded by another tool into the default cache then stays listed after the cache was moved. The earlier cache locations remembered in S-2.17 are not listed: that list is used only for cache sizes (DECISIONS.md D-139); a folder the owner still wants listed can be added as a scan folder (S-19).
 **Inputs.** Those caches.
 **Outputs.** Their models.
 **Errors.** None of its own.
