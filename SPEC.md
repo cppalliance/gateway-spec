@@ -7386,8 +7386,8 @@ Every type is `invalid_request_error` unless given. Access: this computer only (
 
 **Status:** planned, not yet built
 **What it does.** Says, before the owner confirms, how many bytes Remove from disk would free for a repo or one of its versions. Nothing is deleted. The models counted are the listed models whose repo (the `org/repo` of a `[[local_model]]` `source` or of a download, or of a version found in the Hugging Face cache) equals `repo`, letter case ignored, and, with `version`, whose quant label equals it, letter case ignored. For each such model that Remove from disk would delete (`removable`, S-19.14), its files and its download record count, each once (where it really leads, inside the models folder, or, for a version downloaded into a folder the owner chose, inside its own subfolder, S-19.24) and only when no other listed model uses it (S-19.25). Every other model counts 0 (S-19.26).
-**Inputs.** `{"repo": "<org>/<repo>", "version": "<label>"}`; `version` optional, and blank after trimming means the whole repo.
-**Outputs.** 200 `{"repo": <as sent>, "version": <trimmed, or null>, "freed_bytes": <n>}`; 0 when no model matches.
+**Inputs.** `{"repo": "<org>/<repo>", "version": "<label>"}`; `version` optional: left out, null, empty or only spaces means the whole repo. A `version` with other text is never trimmed: with spaces around it, it is refused (below).
+**Outputs.** 200 `{"repo": <as sent>, "version": <as sent, or null for the whole repo>, "freed_bytes": <n>}`; 0 when no model matches.
 **Errors.** 400 `malformed_request`: the body is not JSON or has no text `repo`; `repo` not a valid repo name (`name` or `owner/name`, each part as S-17.17's rule): `Invalid repo: '<repo>'`; `version` not a valid version name (1 to 512 characters, no control character, no surrounding spaces, no empty, `.` or `..` part between `/`): `Invalid version: '<version>'`. Access: this computer only (S-3.4), with the key or the sign-in cookie (S-3.6).
 **Related.** S-3.4, S-3.6, S-17.17, S-19.14, S-19.24 to S-19.26.
 
