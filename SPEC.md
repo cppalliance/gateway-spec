@@ -4416,9 +4416,10 @@ Among CUDA builds, the one with the highest CUDA version whose major number is a
 **Errors.** The release has no libraries file for that CUDA version: that CUDA build counts as not published (S-13.7).
 **Related.** S-13.7, S-13.10, S-13.11.
 
-### S-13.18 Building llama.cpp from source
+### S-13.18 Building llama.cpp from source (on the "later" list)
 
 **Status:** planned, not yet built
+**On the "later" list** (DECISIONS.md D-138): not part of the first release. GitHub publishes no checksum for a release's source, so a source download cannot meet S-13.11's rule that nothing unchecked is installed; before this is built, the owner approves a way to check the source. Until then, a computer with no fitting ready-made build gets S-13.7's error, a build that fails its try gets S-13.13's, and the old install stays. The rest of this entry says what it will do once built.
 **What it does.** When the release has no ready-made build that fits this computer, or the ready-made build fails its try (S-13.13), the Gateway can build llama.cpp from that same official release's source code, so unusual computers still get a working model server. It needs build tools already on the computer (a C++ compiler and CMake; for CUDA, NVIDIA's toolkit) and never installs them. The result is tried and put in place like a ready-made build (S-13.13, S-13.14), and the record says it was built here.
 **Inputs.** The release's source; the build tools.
 **Outputs.** A working install.

@@ -751,7 +751,7 @@ Any computer with about 2.5 GB free; for video, FFmpeg's `ffmpeg` and `ffprobe` 
   - *Expected:* the load works on the processor with `cpu_fallback` `vulkan_startup_crash`, `vulkan_startup_stall` or `vulkan_no_device` and the warning of S-13.37 in the log; a processor-only copy exists while it runs and goes on unload; the next load tries the card again; a build chosen by hand never falls back. A QA engineer may also write a real test of this against a copy of a real Vulkan install.
 
 - [ ] **Q-101. Building llama.cpp from source** — covers S-13.18 — priority **low**
-  - *Status:* planned.
+  - *Status:* planned; on the "later" list (DECISIONS.md D-138). Until it is built, check only that such a computer gets S-13.7's or S-13.13's error and keeps its old install.
   - *Needs:* a computer with no fitting ready-made build (or one whose build fails its try), with a C++ compiler and CMake already installed (NVIDIA's toolkit for CUDA).
   - *Steps:* install llama.cpp; load a model.
   - *Expected:* built from the same official release's source, tried and put in place like a ready-made build, the record saying it was built here; nothing installed that wasn't there.
