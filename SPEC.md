@@ -1406,7 +1406,7 @@ The rewritten body then goes through every later step as if the app had sent it.
 - `model`: as S-4.2 says;
 - passed as sent, when present and not `null`: `messages` (after S-5.21 to S-5.24), `stream`, `temperature`, `top_p`, `top_k`, `min_p`, `presence_penalty`, `frequency_penalty`, `tools` and `tool_choice` (after S-5.17, S-5.18, S-5.25 and section 7), `response_format` (after S-5.19), `chat_template_kwargs` (then changed as section 6 says);
 - `stream_options`: as sent, only when `stream` is `true`;
-- `parallel_tool_calls`: only when `tools` are sent: the caller's value when it is `true` or `false`, else `true`, so the model may make several tool calls in one reply, as OpenAI's own default allows (the owner's decision, DECISIONS.md D-116); section 7 still keeps one call when the caller sent `false` (S-7.21);
+- `parallel_tool_calls`: only when `tools` are sent: the caller's value when it is `true` or `false`, else the model entry's own `parallel_tool_calls` when it sets one (S-9.2), else `true`, so the model may make several tool calls in one reply, as OpenAI's own default allows (the owner's decision, DECISIONS.md D-116; the entry's key, D-141); section 7 keeps one call whenever the value sent is `false` (S-7.21);
 - `max_tokens`: as S-5.14 says;
 - `stop`: a string becomes a one-item list; a list keeps only its non-empty strings; when nothing is left, or it is another kind of value, no `stop` is sent;
 - `repeat_penalty`: from `repetition_penalty`, else from `repeat_penalty`, when not `null`;
@@ -2240,11 +2240,11 @@ Whether a `response_format` is still sent depends on the result (S-5.19).
 ### S-7.21 One call at a time on a chat
 
 **Status:** built, tested with the fake server only
-**What it does.** For a chat to a local model with `parallel_tool_calls: false` (status 200 replies only):
+**What it does.** For a chat to a local model with `parallel_tool_calls: false`, sent by the caller or, when the caller says nothing, taken from the model's entry (S-5.13) (status 200 replies only):
 - **Plain:** only the first tool call of each choice is kept, whether the model server or repair made it.
 - **Streamed:** in each event, `delta.tool_calls` pieces whose `index` is not 0 (a missing `index` counts as 0) are removed; a piece list left empty is removed from the delta, and the event is still sent. Events with nothing removed, comment lines and `[DONE]` pass unchanged.
 
-Without `parallel_tool_calls: false`, nothing is limited. The model server is asked for one call or several as S-5.13 says (the caller's value, else several, D-116).
+Otherwise nothing is limited. The model server is asked for one call or several as S-5.13 says (the caller's value, else the entry's, else several, D-116, D-141).
 **Inputs.** `parallel_tool_calls`; the reply.
 **Outputs.** At most one call.
 **Errors.** None.
@@ -2257,7 +2257,7 @@ Without `parallel_tool_calls: false`, nothing is limited. The model server is as
 - **`POST /v1/messages`** with `tool_choice.disable_parallel_tool_use: true`: in a plain reply only the first call is kept, whether it is a `tool_use` block the model server made or one repair made (S-7.13). In a streamed reply, the model server's own `tool_use` blocks pass as sent.
 - **`POST /v1/responses`** with `parallel_tool_calls: false`: in a plain reply only the first repaired call is kept (S-7.15).
 
-When the caller says nothing, several calls are asked for (the owner's decision, DECISIONS.md D-116): a Responses request with `tools` and no `parallel_tool_calls` reaches the model server with `parallel_tool_calls: true` added; an Anthropic request already allows several unless `disable_parallel_tool_use` is `true`, and reaches the model server as sent.
+When the caller says nothing, several calls are asked for (the owner's decision, DECISIONS.md D-116): a Responses request with `tools` and no `parallel_tool_calls` reaches the model server with `parallel_tool_calls` added, `true` unless the model's entry sets `false` (S-9.2), which then also keeps one call as above; an Anthropic request already allows several unless `disable_parallel_tool_use` is `true`, and reaches the model server as sent.
 **Inputs.** `tool_choice.disable_parallel_tool_use`, `parallel_tool_calls`; the reply.
 **Outputs.** At most one call where stated.
 **Errors.** None.
@@ -2699,7 +2699,7 @@ The order is: local models (the `[[local_model]]` entries in the file's order, t
 - `description`: the entry's `description` key when it is set; else `""` (the owner's decision: nothing automatic, also for models found on disk);
 - `context`: the context size the model server runs with, as reported when the model was loaded, else the size the load was planned with (S-10, S-12). It is always above 0: a model whose context size is not known is left out of the list rather than listed without one (C-5.2);
 - `thinking`: as S-6.21 says;
-- the contract's capability fields (C-5.1): `images` (true when the model is a vision model by S-9.16 and its `images` key is not `false`), `parallel_tool_calls` (the entry's key; `false` when not set), and, only when set in its entry, `max_output` and `default_temperature` (S-6.9). No effort or voice fields (S-6.21);
+- the contract's capability fields (C-5.1): `images` (true when the model is a vision model by S-9.16 and its `images` key is not `false`), `parallel_tool_calls` (whether the Gateway asks the model server for several tool calls in one reply when the caller does not say, S-5.13: the entry's key; when not set, `true` for a `chat` entry, following D-116, and `false` for an `embedding` or `classifier` entry, which makes no tool calls), and, only when set in its entry, `max_output` and `default_temperature` (S-6.9). No effort or voice fields (S-6.21);
 - beside the contract's fields (callers ignore fields they do not know, C-16.2): `quant` (S-9.16; left out when not known), `native_context` (the context length in the model file's header, when above 0) and `max_context` (the largest context that fits on the graphics card, from the load's plan, S-12; left out when there was no plan).
 A model found on disk has no `[[local_model]]` entry and takes the defaults above.
 **Inputs.** The model's `[[local_model]]` entry (keys `kind`, `description`, `images`, `parallel_tool_calls`, `max_output`, `default_temperature`, `thinking`); its state and load report; its file header as read at load.
