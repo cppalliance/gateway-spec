@@ -2370,7 +2370,7 @@ Requests that are not streamed are not asked for progress.
 ### S-8.6 The stall time limit
 
 **Status:** built, tested with the fake server only
-**What it does.** Once any body bytes of a relayed reply have arrived, a gap longer than `[timeouts] stream_stall_seconds` between chunks from the model server or provider ends the reply. The Gateway's keep-alive comments do not reset this clock. A streamed reply gets the error event of S-8.7 and ends; a plain reply's body is cut off with nothing added. The model server's request is dropped, so it stops working on it.
+**What it does.** Once the first word of a relayed reply has arrived (S-8.5), a gap longer than `[timeouts] stream_stall_seconds` between chunks from the model server or provider ends the reply. The Gateway's keep-alive comments do not reset this clock. Before the first word only S-8.5's limit applies, so the time a model server spends reading a long prompt, with or without progress events, is never cut short by this one (the owner's decision). A streamed reply gets the error event of S-8.7 and ends; a plain reply's body is cut off with nothing added. The model server's request is dropped, so it stops working on it.
 **Inputs.** `[timeouts] stream_stall_seconds` (whole seconds, default 120, at least 1; S-2.22).
 **Outputs.** The reply, or its end.
 **Errors.** In a stream: S-8.7's event, `the reply stalled for <N> s`, code `stream_stall_timeout`.
