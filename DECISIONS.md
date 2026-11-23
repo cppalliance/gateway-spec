@@ -577,6 +577,8 @@ Each answer was applied to the documents on its own.
 
 *Conductor's summary:* REQUIREMENTS.md R-4 now says the builder reads nothing of the existing Gateway and works from COMPATIBILITY.md and Workshop's code; other Runvil repositories are used only where the documents say so (the Harness client's tests, the cloud model sheet's schema, the speech runtime's download). R-6, R-7, R-16, R-17, R-20 and R-26 keep their rules, written out in full, without "as the existing Gateway"; the toolchain, folder layout, crate names and the architecture-check crate's name are the builder's own, set in the proposal (R-27). R-28 and COMPATIBILITY.md C-16.3 are marked removed. R-53 and R-69 no longer point at the existing Gateway (the speech runtime is fetched by address only; the sheet's schema must equal the one `runvil-cloud-providers` derives). Also changed: R-1, R-8, R-19, R-24, section 4's heading, and two lines of SPEC.md (its naming note and the start of section 23). D-31, D-54 and D-85 carry a note pointing here.
 
+*Changed by D-153 (2026-11-23):* one exception: Vinnie's transcription code, exactly the paths REQUIREMENTS.md R-95 lists, may be read and ported from the existing Gateway.
+
 ### D-102 Old bugs from GitHub issues (2026-11-21, item 75)
 > The builder may read GitHub issues in the public runvil repos to learn what old bugs were, and test the new Gateway against them, but not the linked fixes or code.
 
@@ -712,6 +714,14 @@ Each answer was applied to the documents on its own.
 > For online providers (feature 29a), build one provider type at a time, each ending with a build I can try: OpenAI-style first (it covers OpenAI and the many providers that use the same style), then Anthropic, then Gemini. Update ROADMAP-ORDER.md to match.
 
 *Conductor's summary:* an order of work, which the owner's roadmap holds (R-92, D-130): the online providers' core is built in three parts, each ending with a build the owner can try: `protocol = "openai"` connections first (S-16), then `anthropic`, then `gemini`. Nothing in the spec's behaviors changes; each part builds the S-16 behaviors of its own type, and the behaviors shared by all three (connections, keys, the model list, the cloud sheet) come with the first. The spec side never changes the new Gateway's repository, so the builder updates `ROADMAP-ORDER.md` itself.
+
+
+### D-153 Vinnie's transcription code is ported from the existing Gateway (2026-11-23, item 79)
+> Vinnie wants his voice transcription code from the existing Gateway (github.com/cppalliance/runvil-gateway) migrated into the new Gateway. This is an exception to the start-fresh rule, for that code only.
+
+> [...] the builder may read and port exactly these paths, and nothing else from the old Gateway; it must record which files it read.
+
+*Conductor's summary:* an exception to D-101 and REQUIREMENTS.md R-4, for live transcription (speech to text) only. REQUIREMENTS.md R-95 lists the paths, in `cppalliance/runvil-gateway` at commit `52fd92dbf53d3f5f513ceb8cb05ddfd51de1688d` (2026-11-19): the whole `crates/gateway/stt/` folder (the whisper.cpp binding, the speech engine, the whisper back end and the transcription service with its realtime WebSocket, audio handling and tests), the `[stt]` settings file, the two files that pick the whisper.cpp runtime build, the transcription-only tests in the app crate, and the two build workflows for the whisper runtime. The builder may read, copy and adapt exactly these files and nothing else of that repository; files shared with other features (text to speech, start-up, the configuration as a whole, the Settings page and the like) are not on the list, so the pieces that connect the ported code to the rest of the new Gateway are written fresh. The builder keeps a list in the new Gateway's repository of every file it read from the existing Gateway, with the commit it read it at. Nothing else changes: COMPATIBILITY.md and SPEC.md still say what the Gateway does (R-2), and where the ported code does something different from them, the builder asks the owner (R-5). The existing Gateway's license is the Boost Software License 1.0 with The C++ Alliance, Inc. as copyright holder, the same as the new Gateway's (R-9). The commit history shows the files' current lines are about 97% Vinnie Falco's; the rest are mostly Will Pak's (the whisper runtime builds for Windows and CUDA), with a little from two other contributors. Vinnie's design notes about this code (the existing Gateway's `vibe/` records) are not on the list.
 
 ---
 
