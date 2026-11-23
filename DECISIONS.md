@@ -723,6 +723,10 @@ Each answer was applied to the documents on its own.
 
 *Conductor's summary:* an exception to D-101 and REQUIREMENTS.md R-4, for live transcription (speech to text) only. REQUIREMENTS.md R-95 lists the paths, in `cppalliance/runvil-gateway` at commit `52fd92dbf53d3f5f513ceb8cb05ddfd51de1688d` (2026-11-19): the whole `crates/gateway/stt/` folder (the whisper.cpp binding, the speech engine, the whisper back end and the transcription service with its realtime WebSocket, audio handling and tests), the `[stt]` settings file, the two files that pick the whisper.cpp runtime build, the transcription-only tests in the app crate, and the two build workflows for the whisper runtime. The builder may read, copy and adapt exactly these files and nothing else of that repository; files shared with other features (text to speech, start-up, the configuration as a whole, the Settings page and the like) are not on the list, so the pieces that connect the ported code to the rest of the new Gateway are written fresh. The builder keeps a list in the new Gateway's repository of every file it read from the existing Gateway, with the commit it read it at. Nothing else changes: COMPATIBILITY.md and SPEC.md still say what the Gateway does (R-2), and where the ported code does something different from them, the builder asks the owner (R-5). The existing Gateway's license is the Boost Software License 1.0 with The C++ Alliance, Inc. as copyright holder, the same as the new Gateway's (R-9). The commit history shows the files' current lines are about 97% Vinnie Falco's; the rest are mostly Will Pak's (the whisper runtime builds for Windows and CUDA), with a little from two other contributors. Vinnie's design notes about this code (the existing Gateway's `vibe/` records) are not on the list.
 
+> Keep them all
+
+*Conductor's summary:* the owner's answer (2026-11-23, item 80) when asked whether the files that others helped write stay on the list. Every path in R-95 stays, Will Pak's and the other contributors' parts included. Nothing else changes.
+
 ---
 
 ## 4. Settled by the conductor (the owner may overrule)
