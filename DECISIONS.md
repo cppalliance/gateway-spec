@@ -727,6 +727,8 @@ Each answer was applied to the documents on its own.
 
 *Conductor's summary:* the owner's answer (2026-11-23, item 80) when asked whether the files that others helped write stay on the list. Every path in R-95 stays, Will Pak's and the other contributors' parts included. Nothing else changes.
 
+*Re-checked (2026-11-26, item 81):* the owner sent the same request again. The existing Gateway had moved on to commit `c3dcf65b79608fed4389772942b3d2d78940aeb3` (2026-11-25), but none of its changes since `52fd92d` touch transcription, so R-95's list and its commit stay as they are.
+
 ---
 
 ## 4. Settled by the conductor (the owner may overrule)
